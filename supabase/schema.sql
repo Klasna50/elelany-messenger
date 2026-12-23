@@ -313,11 +313,6 @@ create policy conversations_select on public.conversations
   for select to authenticated
   using (created_by = auth.uid() or public.is_conversation_member(id, auth.uid()));
 
-drop policy if exists conversations_insert on public.conversations;
-create policy conversations_insert on public.conversations
-  for insert to authenticated
-  with check (created_by = auth.uid() or created_by is null);
-
 drop policy if exists conversations_update on public.conversations;
 create policy conversations_update on public.conversations
   for update to authenticated
@@ -334,15 +329,6 @@ drop policy if exists members_select on public.conversation_members;
 create policy members_select on public.conversation_members
   for select to authenticated
   using (public.is_conversation_member(conversation_id, auth.uid()));
-
-drop policy if exists members_insert on public.conversation_members;
-create policy members_insert on public.conversation_members
-  for insert to authenticated
-  with check (
-    user_id = auth.uid()
-    or public.is_conversation_creator(conversation_id, auth.uid())
-    or public.is_conversation_member(conversation_id, auth.uid())
-  );
 
 drop policy if exists members_delete on public.conversation_members;
 create policy members_delete on public.conversation_members
@@ -369,12 +355,6 @@ create policy messages_insert on public.messages
     sender_id = auth.uid()
     and public.is_conversation_member(conversation_id, auth.uid())
   );
-
-drop policy if exists messages_update on public.messages;
-create policy messages_update on public.messages
-  for update to authenticated
-  using (sender_id = auth.uid())
-  with check (sender_id = auth.uid());
 
 drop policy if exists messages_delete on public.messages;
 create policy messages_delete on public.messages
@@ -529,31 +509,7 @@ insert into storage.buckets (id, name, public)
 values ('chat-uploads', 'chat-uploads', true)
 on conflict (id) do nothing;
 
--- Public read for both buckets
-drop policy if exists "public read avatars" on storage.objects;
-create policy "public read avatars" on storage.objects
-  for select using (bucket_id = 'avatars');
-
-drop policy if exists "public read chat-uploads" on storage.objects;
-create policy "public read chat-uploads" on storage.objects
-  for select using (bucket_id = 'chat-uploads');
-
--- Authenticated users may upload/update/delete their own files
-drop policy if exists "auth write avatars" on storage.objects;
-create policy "auth write avatars" on storage.objects
-  for insert to authenticated with check (bucket_id = 'avatars');
-
-drop policy if exists "auth update avatars" on storage.objects;
-create policy "auth update avatars" on storage.objects
-  for update to authenticated using (bucket_id = 'avatars');
-
-drop policy if exists "auth write chat-uploads" on storage.objects;
-create policy "auth write chat-uploads" on storage.objects
-  for insert to authenticated with check (bucket_id = 'chat-uploads');
-
-drop policy if exists "auth update chat-uploads" on storage.objects;
-create policy "auth update chat-uploads" on storage.objects
-  for update to authenticated using (bucket_id = 'chat-uploads');
+-- File access rules are in section 9.
 
 -- ---------------------------------------------------------------------
 -- 8. CONTACT REQUESTS
@@ -782,6 +738,185 @@ exception
   when duplicate_object then null;
 end;
 $$;
+
+
+-- ---------------------------------------------------------------------
+-- 9. WHO MAY ADD PEOPLE, CHANGE CHATS AND TOUCH FILES
+-- ---------------------------------------------------------------------
+-- Last, because it needs contact_requests from section 8. Permissive rules
+-- add up, so never add a looser INSERT, UPDATE or file SELECT rule elsewhere.
+
+-- 9.1 Who may be added to a chat ---------------------------------------------
+-- Before: any account could add itself to any chat, or add anyone to a chat.
+-- Now: only someone in the chat (or who made it) may add people, and only
+-- people they already share a chat or an accepted contact request with.
+create or replace function public.can_add_conversation_member(conv_id uuid, new_user uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1
+    from public.conversations c
+    where c.id = conv_id
+      and case
+        when new_user = auth.uid() then
+          -- Yourself: only into a chat you own. created_by counts only while
+          -- the chat has no other owner, so a removed creator cannot return.
+          -- Already being a member is fine: re-opening a chat re-saves the row.
+          coalesce(c.owner_id, c.created_by) = auth.uid()
+          or exists (
+            select 1 from public.conversation_members m
+            where m.conversation_id = c.id and m.user_id = auth.uid()
+          )
+        else
+          (
+            coalesce(c.owner_id, c.created_by) = auth.uid()
+            or exists (
+              select 1 from public.conversation_members m
+              where m.conversation_id = c.id and m.user_id = auth.uid()
+            )
+          )
+          and (
+            exists (
+              select 1
+              from public.conversation_members mine
+              join public.conversation_members theirs
+                on theirs.conversation_id = mine.conversation_id
+              where mine.user_id = auth.uid() and theirs.user_id = new_user
+            )
+            or exists (
+              select 1 from public.contact_requests r
+              where r.status = 'accepted'
+                and ((r.requester_id = auth.uid() and r.recipient_id = new_user)
+                  or (r.requester_id = new_user and r.recipient_id = auth.uid()))
+            )
+          )
+      end
+      -- A one-to-one chat only ever holds its two people.
+      and (
+        c.type = 'group'
+        or new_user::text = any (string_to_array(c.direct_key, ':'))
+      )
+  );
+$$;
+
+revoke all on function public.can_add_conversation_member(uuid, uuid) from public, anon;
+grant execute on function public.can_add_conversation_member(uuid, uuid) to authenticated;
+
+drop policy if exists members_insert on public.conversation_members;
+create policy members_insert on public.conversation_members
+  for insert to authenticated
+  with check (public.can_add_conversation_member(conversation_id, user_id));
+
+-- An older rule let people edit their own membership row, which was enough to
+-- move themselves into another chat. The app still needs it for re-opening a
+-- chat, so it stays, but only for chats you are already in.
+create or replace function public.already_in_conversation(conv_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1 from public.conversation_members m
+    where m.conversation_id = conv_id and m.user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.already_in_conversation(uuid) from public, anon;
+grant execute on function public.already_in_conversation(uuid) to authenticated;
+
+drop policy if exists conversation_members_update_own on public.conversation_members;
+create policy conversation_members_update_own on public.conversation_members
+  for update to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid() and public.already_in_conversation(conversation_id));
+
+revoke update on public.conversation_members from anon, authenticated;
+grant update (conversation_id, user_id) on public.conversation_members to authenticated;
+
+-- 9.2 Making and changing chats -----------------------------------------------
+-- You can only make a one-to-one chat that you are part of.
+drop policy if exists conversations_insert_authenticated on public.conversations; -- older duplicate
+drop policy if exists conversations_insert on public.conversations;
+create policy conversations_insert on public.conversations
+  for insert to authenticated
+  with check (
+    created_by = auth.uid()
+    and (owner_id is null or owner_id = auth.uid())
+    and (
+      (type = 'group' and direct_key is null)
+      or (type = 'direct' and auth.uid()::text = any (string_to_array(direct_key, ':')))
+    )
+  );
+
+-- Members may rename a chat or change its picture, but not make themselves
+-- its owner. These two columns are the only ones the app changes.
+revoke update on public.conversations from anon, authenticated;
+grant update (title, avatar_url) on public.conversations to authenticated;
+
+-- 9.3 Messages ----------------------------------------------------------------
+-- Editing a message can no longer move it into a chat you are not in.
+drop policy if exists messages_update_own_within_2_hours on public.messages; -- older duplicate
+drop policy if exists messages_update on public.messages;
+create policy messages_update on public.messages
+  for update to authenticated
+  using (sender_id = auth.uid())
+  with check (
+    sender_id = auth.uid()
+    and public.is_conversation_member(conversation_id, auth.uid())
+  );
+
+-- 9.4 Files -------------------------------------------------------------------
+-- File links already in chats keep working: both buckets stay public, and a
+-- public link does not use these rules. What stops is LISTING everyone's files
+-- and overwriting other people's.
+-- Chat files are stored as <chat id>/<user id>/<file>.
+drop policy if exists "Anyone can read chat files" on storage.objects;                -- older duplicate
+drop policy if exists "Authenticated users can upload chat files" on storage.objects; -- older duplicate
+drop policy if exists "Uploaders can update own chat files" on storage.objects;       -- not used by the app
+drop policy if exists "public read chat-uploads" on storage.objects;
+drop policy if exists "own read chat-uploads" on storage.objects;
+create policy "own read chat-uploads" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'chat-uploads' and split_part(name, '/', 2) = auth.uid()::text);
+
+drop policy if exists "auth write chat-uploads" on storage.objects;
+create policy "auth write chat-uploads" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'chat-uploads'
+    and split_part(name, '/', 2) = auth.uid()::text
+    and exists (
+      select 1 from public.conversation_members m
+      where m.user_id = auth.uid() and m.conversation_id::text = split_part(name, '/', 1)
+    )
+  );
+
+drop policy if exists "auth update chat-uploads" on storage.objects;
+
+-- Profile and group pictures are stored as <user id>/...
+drop policy if exists avatars_public_select on storage.objects; -- older duplicate
+drop policy if exists "public read avatars" on storage.objects;
+drop policy if exists "own read avatars" on storage.objects;
+create policy "own read avatars" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'avatars' and split_part(name, '/', 1) = auth.uid()::text);
+
+drop policy if exists "auth write avatars" on storage.objects;
+create policy "auth write avatars" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'avatars' and split_part(name, '/', 1) = auth.uid()::text);
+
+drop policy if exists "auth update avatars" on storage.objects;
+create policy "auth update avatars" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'avatars' and split_part(name, '/', 1) = auth.uid()::text)
+  with check (bucket_id = 'avatars' and split_part(name, '/', 1) = auth.uid()::text);
 
 
 -- =====================================================================

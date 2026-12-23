@@ -5,6 +5,7 @@ import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow 
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
 import { FLOWER_STICKERS } from "./flowerStickers";
 import { FLOWER_STICKERS_2 } from "./flowerStickers2";
+import { sanitizeMessageHtml } from "./messageHtml";
 // Settings button artwork: the still frame is shown grayscaled, and the
 // animated APNG (same koala) takes over on hover.
 import koalaStatic from "./assets/ui/koala-static.png";
@@ -1242,6 +1243,14 @@ const BUILTIN_STICKER_SRC_BY_ID: Record<string, string> = (() => {
   return map;
 })();
 
+const BUILTIN_STICKER_SRCS = new Set(Object.values(BUILTIN_STICKER_SRC_BY_ID));
+
+// The only way message HTML should reach the page, the composer, the clipboard
+// or another chat.
+function safeMessageHtml(html: string): string {
+  return sanitizeMessageHtml(html, BUILTIN_STICKER_SRCS);
+}
+
 function resolveBuiltinStickerSrc(html: string): string {
   if (!html || !/data-sticker=/i.test(html)) return html;
   return html.replace(/<img\b[^>]*\bdata-sticker=["']([^"']+)["'][^>]*>/gi, (tag: string, id: string) => {
@@ -1685,8 +1694,6 @@ function SplashScreen() {
   );
 }
 
-// Where the "remember me" credentials live, on this device only. Cleared on an
-// explicit sign-out (see clearRememberedLogin). Also see [[elelany-project]].
 // A `position: fixed` element is positioned relative to the nearest ancestor
 // that establishes a containing block (any transform / filter / backdrop-filter
 // / will-change / contain), NOT the viewport. The app shell uses backdrop-blur,
@@ -1806,21 +1813,21 @@ function useDraggablePopover(storageKey: string) {
 
 const REMEMBER_LOGIN_KEY = "elelany_remember_login_v1";
 
-function loadRememberedLogin(): { email: string; password: string } | null {
+// Only the email is remembered. Staying signed in is the job of the Supabase
+// session, which renews itself; the password is never written to the device.
+function loadRememberedEmail(): string {
   try {
     const raw = window.localStorage.getItem(REMEMBER_LOGIN_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { email?: string; password?: string };
-    if (!parsed.email) return null;
-    return { email: parsed.email, password: parsed.password || "" };
+    if (!raw) return "";
+    return String((JSON.parse(raw) as { email?: string }).email || "");
   } catch {
-    return null;
+    return "";
   }
 }
 
-function saveRememberedLogin(email: string, password: string) {
+function saveRememberedEmail(email: string) {
   try {
-    window.localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify({ email, password }));
+    window.localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify({ email }));
   } catch {
     // Storage can be unavailable (private mode); remembering is best-effort.
   }
@@ -1834,18 +1841,21 @@ function clearRememberedLogin() {
   }
 }
 
+// Versions up to 1.1.49 also stored the password here in plain text. Runs on
+// every launch, signed in or not, so it is wiped by the first updated start.
+(() => {
+  const email = loadRememberedEmail();
+  if (email) saveRememberedEmail(email);
+  else clearRememberedLogin();
+})();
+
 function AuthScreen() {
-  const remembered = loadRememberedLogin();
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
-  const [email, setEmail] = useState(remembered?.email || "");
-  const [password, setPassword] = useState(remembered?.password || "");
+  const [email, setEmail] = useState(loadRememberedEmail);
+  const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [status, setStatus] = useState("");
-  // Default on, so the common case is "stay signed in" — this also means a
-  // reinstall or an app update signs the user straight back in.
   const [remember, setRemember] = useState(true);
-  const [autoSigningIn, setAutoSigningIn] = useState(Boolean(remembered?.email && remembered.password));
-  const autoAttemptedRef = useRef(false);
 
   const signIn = async (targetEmail: string, targetPassword: string) => {
     const { error } = await supabase.auth.signInWithPassword({
@@ -1853,35 +1863,12 @@ function AuthScreen() {
       password: targetPassword,
     });
 
-    if (error) {
-      // A saved-but-now-wrong password shouldn't trap the user in a retry loop.
-      if (!remember) clearRememberedLogin();
-      return error;
-    }
+    if (error) return error;
 
-    if (remember) saveRememberedLogin(targetEmail, targetPassword);
+    if (remember) saveRememberedEmail(targetEmail);
     else clearRememberedLogin();
     return null;
   };
-
-  // If credentials were remembered, sign in on load without making the user
-  // click. Runs once; on failure it just reveals the prefilled form.
-  useEffect(() => {
-    if (autoAttemptedRef.current) return;
-    autoAttemptedRef.current = true;
-
-    if (!remembered?.email || !remembered.password) {
-      setAutoSigningIn(false);
-      return;
-    }
-
-    (async () => {
-      const error = await signIn(remembered.email, remembered.password);
-      if (error) setStatus(error.message);
-      setAutoSigningIn(false);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const submit = async () => {
     setStatus("");
@@ -1902,7 +1889,7 @@ function AuthScreen() {
         },
       });
 
-      if (!error && remember) saveRememberedLogin(email, password);
+      if (!error && remember) saveRememberedEmail(email);
       setStatus(error ? error.message : "Account created. Check your email if confirmation is enabled.");
       return;
     }
@@ -1960,6 +1947,9 @@ function AuthScreen() {
         <input
           className="mb-3 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-orange-200"
           placeholder="Email"
+          type="email"
+          name="email"
+          autoComplete="username"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
@@ -1968,6 +1958,8 @@ function AuthScreen() {
           className="mb-3 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-orange-200"
           placeholder="Password"
           type="password"
+          name="password"
+          autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={(e) => {
@@ -1986,17 +1978,16 @@ function AuthScreen() {
             }}
           />
           <span>
-            Remember me on this device
-            <span className="block text-[12px] text-slate-400">Stay signed in and skip login next time. Only use on your own device.</span>
+            Remember my email on this device
+            <span className="block text-[12px] text-slate-400">You stay signed in until you sign out. Your password is never saved here.</span>
           </span>
         </label>
 
         <button
           className="w-full rounded-2xl bg-orange-300 px-4 py-3 font-semibold text-white hover:bg-orange-400 disabled:opacity-60"
           onClick={submit}
-          disabled={autoSigningIn}
         >
-          {autoSigningIn ? "Signing in…" : mode === "sign-in" ? "Sign in" : "Create account"}
+          {mode === "sign-in" ? "Sign in" : "Create account"}
         </button>
 
         {mode === "sign-in" ? (
@@ -2127,7 +2118,7 @@ function MessageBubble({
   const copyMessageToClipboard = () => {
     const source = message.body_html || textToHtml(message.body_text);
     const text = htmlToText(source).trim() || message.body_text || "";
-    const html = renderTwemojiHtml(resolveBuiltinStickerSrc(source));
+    const html = safeMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(source)));
     return writeToClipboard(html, text);
   };
 
@@ -2167,7 +2158,10 @@ function MessageBubble({
   const senderName = message.profiles?.display_name || "User";
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
-  const messageHtml = renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml));
+  const messageHtml = useMemo(
+    () => safeMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml))),
+    [rawMessageHtml]
+  );
   const isStickerMessage = isStickerMessageRow(message);
   const isAttachmentMessage = isAttachmentMessageRow(message);
   const isAnimatedEmojiOnlyMessage = isAnimatedEmojiOnlyHtml(messageHtml);
@@ -7840,9 +7834,10 @@ export default function App() {
   const uploadComposerScreenshots = async (html: string, conversationId: string, userId: string) => {
     if (!html.includes("data-screenshot-composer")) return html;
 
-    const container = document.createElement("div");
+    // A template is inert: nothing in it loads or runs while it is edited.
+    const container = document.createElement("template");
     container.innerHTML = html;
-    const screenshots = Array.from(container.querySelectorAll<HTMLImageElement>("img[data-screenshot-composer='true']"));
+    const screenshots = Array.from(container.content.querySelectorAll<HTMLImageElement>("img[data-screenshot-composer='true']"));
 
     for (const image of screenshots) {
       const src = image.getAttribute("src") || "";
@@ -8079,7 +8074,7 @@ export default function App() {
     setShowEmojiPicker(false);
     setShowStickerPicker(false);
     setStickerManagerOpen(false);
-    setEditorContent(message.body_html || textToHtml(message.body_text));
+    setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
     window.setTimeout(() => {
       editorRef.current?.focus();
@@ -8383,7 +8378,7 @@ export default function App() {
   const forwardMessageToConversation = async (targetConversationId: string) => {
     if (!session || !forwardingMessage) return;
 
-    const originalHtml = forwardingMessage.body_html || textToHtml(forwardingMessage.body_text);
+    const originalHtml = safeMessageHtml(forwardingMessage.body_html || textToHtml(forwardingMessage.body_text));
     const originalText = htmlToText(originalHtml).trim() || forwardingMessage.body_text || "Message";
 
     const { error } = await supabase.from("messages").insert({
@@ -10195,7 +10190,7 @@ export default function App() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={() => { clearRememberedLogin(); supabase.auth.signOut(); }}>
+                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
                   Sign out
                 </button>
               </div>
@@ -11174,7 +11169,7 @@ export default function App() {
                   </>
                 ) : null}
 
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] md:hidden" onClick={() => { clearRememberedLogin(); supabase.auth.signOut(); }}>
+                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] md:hidden" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
                   Sign out
                 </button>
               </div>
