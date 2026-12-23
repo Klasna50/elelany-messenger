@@ -1,9 +1,28 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Second line of defence behind sanitizeMessageHtml: even if a message slipped
+// markup through, the browser refuses to run any script that is not one of the
+// app's own files. Build only, because the dev server needs inline scripts.
+const contentSecurityPolicy: Plugin = {
+  name: "elelany-content-security-policy",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "meta",
+      attrs: {
+        "http-equiv": "Content-Security-Policy",
+        content: "script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      },
+      injectTo: "head-prepend",
+    },
+  ],
+};
+
 export default defineConfig({
   plugins: [
+    contentSecurityPolicy,
     react(),
     VitePWA({
       // Ship new versions instantly, matching the website's update behaviour:

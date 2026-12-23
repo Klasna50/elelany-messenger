@@ -267,6 +267,14 @@ function createMainWindow() {
     return { action: "deny" };
   });
 
+  // Nothing may replace the app itself inside its window: a link that tries to
+  // opens in the real browser instead. (Reloading is not a navigation here.)
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.split("#")[0] === mainWindow.webContents.getURL().split("#")[0]) return;
+    event.preventDefault();
+    if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
+  });
+
   // Electron shows no context menu by default, so right-clicking the composer
   // did nothing. Build the usual Cut/Copy/Paste menu for editable fields, Copy
   // for any selected text, and — when right-clicking a misspelled word —
