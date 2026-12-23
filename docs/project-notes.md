@@ -203,7 +203,7 @@ PROCESS that works well here: the chat UI is behind the user's login and I canno
 RELEASE LOOP (unchanged, works): `npm version patch --no-git-tag-version` → read the printed version → stage files EXPLICITLY (never `git add -A`) → commit → `git tag vX.Y.Z` → push main + tag → CI builds desktop + deploys web. Confirm with `curl -s "https://api.github.com/repos/Klasna50/elelany-messenger/actions/runs?per_page=1"`.
 GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS anonymously on this public repo, so it is NOT a valid auth test — only a push is. The user re-saved a new token in the macOS keychain; pushes work again.
 
-## 2026-12-23 — message cleaning, remember-me and sign-out (not released yet)
+## 2026-12-23 — message cleaning, remember-me and sign-out (v1.1.50)
 - ALL message HTML must go through `safeMessageHtml()` (`src/messageHtml.ts`, DOMPurify) as the LAST step before it is shown, edited, copied or forwarded. Rewriting the string after cleaning can undo it. A new kind of message markup needs its tag/attribute/style added to the allowlists there, or it will be stripped.
 - The production build carries a Content-Security-Policy (`vite.config.ts`): no inline scripts and no scripts from other sites. The dev server does not have it, so check script changes with `npm run build` + `npm run preview`.
 - "Remember me" now keeps only the EMAIL (replaces the v1.1.11 behaviour). Staying signed in relies on the Supabase session. Old saved passwords are wiped on first launch.
