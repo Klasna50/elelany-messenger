@@ -6,6 +6,8 @@ import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
 import { FLOWER_STICKERS } from "./flowerStickers";
 import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
+import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 // Settings button artwork: the still frame is shown grayscaled, and the
 // animated APNG (same koala) takes over on hover.
 import koalaStatic from "./assets/ui/koala-static.png";
@@ -1139,6 +1141,8 @@ function shortenText(value: string, maxLength = 160): string {
 }
 
 function getMessagePreviewText(message: MessageRow): string {
+  const fileName = attachedFileName(message.body_html || "");
+  if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(message.body_html || textToHtml(message.body_text)).trim() || message.body_text || "";
   if (raw) return shortenText(raw, 180);
   if ((message.body_html || "").includes("data-animated-emoji=")) return "Animated emoji";
@@ -1152,6 +1156,8 @@ function getMessagePreviewText(message: MessageRow): string {
 // running them together. (line-clamp can't clamp pre-line text, so we cap the
 // lines here and the container hard-clips the height.)
 function getMessagePreviewMultiline(message: MessageRow): string {
+  const fileName = attachedFileName(message.body_html || "");
+  if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(message.body_html || textToHtml(message.body_text)).trim();
   if (raw) {
     // Tidy spaces/tabs and blank-line runs, but preserve single line breaks.
@@ -1428,6 +1434,8 @@ function formatFileSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// Each upload gets its own folder, so the last part of its address stays the
+// plain file name: that is what a photo is called when saved from the browser.
 function sanitizeStorageFileName(fileName: string): string {
   return fileName.replace(/[^a-zA-Z0-9._-]/g, "-");
 }
@@ -1451,8 +1459,8 @@ function buildAttachmentHtml({
   fileType: string;
   fileSize: number;
 }): string {
-  const safeUrl = escapeHtml(fileUrl);
-  const safeName = escapeHtml(fileName);
+  const safeUrl = escapeHtml(fileType.startsWith("image/") ? fileUrl : withDownloadName(fileUrl, fileName));
+  const safeName = escapeHtml(displayFileName(fileName));
   const safeSize = escapeHtml(formatFileSize(fileSize));
   const safeType = escapeHtml(fileType || "file");
   const subtitle = [safeType.split("/")[0].toUpperCase(), safeSize].filter(Boolean).join(" • ");
@@ -1461,7 +1469,7 @@ function buildAttachmentHtml({
     return `<div data-attachment="image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;"><a href="${safeUrl}" target="_blank" rel="noreferrer"><img data-attachment-image="true" src="${safeUrl}" alt="Attachment image" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /></a></div>`;
   }
 
-  return `<a data-attachment="file" href="${safeUrl}" target="_blank" rel="noreferrer" download="${safeName}" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);text-decoration:none;color:#334155;"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">File</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${subtitle || "FILE"}</span></span></a>`;
+  return `<a data-attachment="file" href="${safeUrl}" target="_blank" rel="noreferrer" download="${safeName}" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);text-decoration:none;color:#334155;"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${subtitle || "FILE"}</span></span></a>`;
 }
 
 
@@ -1486,7 +1494,7 @@ function buildPendingAttachmentHtml({
   status: "uploading" | "sending" | "error";
   error?: string;
 }): string {
-  const safeName = escapeHtml(fileName);
+  const safeName = escapeHtml(displayFileName(fileName));
   const safeSize = escapeHtml(formatFileSize(fileSize));
   const safeType = escapeHtml(fileType || "file");
   const typeLabel = [safeType.split("/")[0].toUpperCase(), safeSize].filter(Boolean).join(" • ");
@@ -1498,7 +1506,7 @@ function buildPendingAttachmentHtml({
     return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</div></div>`;
   }
 
-  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">File</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</span></span></div>`;
+  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</span></span></div>`;
 }
 
 function sanitizeStickerPacks(value: unknown): StickerPack[] {
@@ -2159,9 +2167,10 @@ function MessageBubble({
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const messageHtml = useMemo(
-    () => safeMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml))),
+    () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml)))),
     [rawMessageHtml]
   );
+  const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
   const isAttachmentMessage = isAttachmentMessageRow(message);
   const isAnimatedEmojiOnlyMessage = isAnimatedEmojiOnlyHtml(messageHtml);
@@ -2248,7 +2257,7 @@ function MessageBubble({
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
             />
-
+            {linkUrl ? <LinkPreviewCard url={linkUrl} /> : null}
           </div>
         )}
 
@@ -3414,7 +3423,8 @@ export default function App() {
     if (!scroller || !activeConversation) return;
 
     const handleMediaLoad = (event: Event) => {
-      if (!(event.target instanceof HTMLImageElement)) return;
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       if (distanceFromBottom < 600) scrollToConversationBottom("auto");
@@ -7088,7 +7098,7 @@ export default function App() {
         continue;
       }
 
-      const filePath = `${conversationId}/${session.user.id}/${Date.now()}-${crypto.randomUUID()}-${sanitizeStorageFileName(file.name)}`;
+      const filePath = `${conversationId}/${session.user.id}/${Date.now()}-${crypto.randomUUID()}/${sanitizeStorageFileName(file.name)}`;
       const { error: uploadError } = await supabase.storage
         .from(CHAT_UPLOAD_BUCKET)
         .upload(filePath, file, {
@@ -7850,7 +7860,7 @@ export default function App() {
         throw new Error(`Screenshot is larger than ${formatFileSize(MAX_ATTACHMENT_SIZE_BYTES)}.`);
       }
 
-      const filePath = `${conversationId}/${userId}/${Date.now()}-${crypto.randomUUID()}-${sanitizeStorageFileName(fileName)}`;
+      const filePath = `${conversationId}/${userId}/${Date.now()}-${crypto.randomUUID()}/${sanitizeStorageFileName(fileName)}`;
       const { error: uploadError } = await supabase.storage
         .from(CHAT_UPLOAD_BUCKET)
         .upload(filePath, blob, {
@@ -10020,6 +10030,14 @@ export default function App() {
           display: block !important;
         }
 
+        .elelany-lato .message-copy a:not([data-attachment]) {
+          color: inherit;
+          text-decoration: underline;
+          text-underline-offset: 3px;
+          overflow-wrap: anywhere;
+          cursor: pointer;
+        }
+
         .elelany-lato .attachment-message-content,
         .elelany-lato .attachment-message-content * {
           box-sizing: border-box;
@@ -10028,6 +10046,10 @@ export default function App() {
         .elelany-lato .attachment-message-content [data-attachment="image"] a,
         .elelany-lato .attachment-message-content [data-attachment="file"] {
           text-decoration: none !important;
+        }
+
+        .elelany-lato .attachment-message-content [data-attachment-icon] {
+          flex-shrink: 0;
         }
 
         .elelany-lato .attachment-message-content img[data-attachment-image] {

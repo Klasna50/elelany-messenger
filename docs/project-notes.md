@@ -209,3 +209,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - "Remember me" now keeps only the EMAIL (replaces the v1.1.11 behaviour). Staying signed in relies on the Supabase session. Old saved passwords are wiped on first launch.
 - "Sign out" uses `scope: "local"`: it signs out this device only. The Supabase default signs out every device.
 - Desktop: `will-navigate` is blocked in `electron/main.cjs`; links open in the system browser.
+
+## 2026-12-23 — links, link previews and file names
+- Links in messages were never clickable and previews never existed before this. `src/messageLinks.ts` adds links and file names when a message is SHOWN (stored messages are not changed, so old ones benefit too). It must run before `safeMessageHtml()`.
+- Previews: `LinkPreviewCard` asks `/.netlify/functions/link-preview` on the website, also from the desktop apps. The function needs a signed-in user's token and refuses private network addresses (`netlify/functions/link-preview/preview.mjs`). It ships with the normal web deploy. A plain `npm run dev` has no function, so no cards appear there.
+- `npm run build` writes `netlify/functions/link-preview/generated-config.mjs` (Supabase address and public key, git-ignored). Deploying without building first breaks previews.
+- Downloads: browsers ignore the `download` attribute on files from another site, so file links carry Supabase's `?download=<name>`. A click therefore downloads a PDF instead of opening it in the browser.
+- Uploads are stored as `<chat>/<user>/<time>-<id>/<file name>`, so a photo saved from the browser keeps its name. The storage rules only look at the first two parts.
