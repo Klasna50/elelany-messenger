@@ -60,7 +60,11 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Open it on a simulated phone
+        env:
+          # avdmanager and the emulator otherwise look in different folders.
+          ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -68,6 +72,7 @@ jobs:
           (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 10; kill -0 $! || { cat emulator.log; exit 1; }
           adb="$ANDROID_HOME/platform-tools/adb"
           timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           "$adb" install android/app/build/outputs/apk/debug/app-debug.apk
@@ -77,6 +82,12 @@ jobs:
           "$adb" exec-out screencap -p > android.png
           "$adb" logcat -d > android.log
           "$adb" shell pidof com.elelany.messenger
+          # A small copy in the log, to look at without downloading anything.
+          convert android.png -resize 360x -quality 60 small.jpg && echo "SCREEN $(base64 -w0 small.jpg)"
+
+      - name: Show what went wrong
+        if: failure()
+        run: tail -n 40 emulator.log; grep -E "AndroidRuntime|Capacitor|chromium" android.log | tail -n 40 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -125,6 +136,9 @@ jobs:
           sleep 25
           xcrun simctl io "$phone" screenshot ios.png
           xcrun simctl spawn "$phone" launchctl list | grep com.elelany.messenger
+          # A small copy in the log, to look at without downloading anything.
+          sips -s format jpeg -s formatOptions 60 --resampleWidth 360 ios.png --out small.jpg > /dev/null
+          echo "SCREEN $(base64 -i small.jpg | tr -d '\n')"
 
       - uses: actions/upload-artifact@v4
         if: always()
