@@ -1,10 +1,11 @@
+import { isPhoneApp, WEB_APP_URL } from "./platform";
 import { supabase } from "./supabaseClient";
 
 export type LinkPreviewData = { title: string; description: string; site: string; image: string };
 
 // A browser may not read other websites, so the app's own site does it. The
-// desktop apps run from file:// and need the full address.
-const ENDPOINT = `${window.location.protocol === "https:" ? "" : "https://elelany-messenger.netlify.app"}/.netlify/functions/link-preview`;
+// desktop and phone apps run from their own files and need the full address.
+const ENDPOINT = `${window.location.protocol === "https:" && !isPhoneApp ? "" : WEB_APP_URL}/.netlify/functions/link-preview`;
 
 const requests = new Map<string, Promise<LinkPreviewData | null>>();
 

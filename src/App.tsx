@@ -1,5 +1,7 @@
+import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { isPhoneApp, phoneStoreName, publicAppUrl } from "./platform";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -1940,13 +1942,9 @@ function AuthScreen() {
       return;
     }
 
-    // In the desktop app the page origin is file://, which Supabase can't redirect
-    // to, so recovery links always point at the web app.
-    const redirectTo = window.location.origin.startsWith("http")
-      ? window.location.origin
-      : "https://elelany-messenger.netlify.app";
-
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    // Supabase can't redirect into the desktop and phone apps, so their recovery
+    // links point at the web app.
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: publicAppUrl });
 
     setStatus(
       error
@@ -3401,6 +3399,25 @@ export default function App() {
     const result = await desktop.checkForUpdates();
     if (result?.status === "error") setUpdateStatusText(result.message || "Could not check for updates.");
   };
+
+  // Android's back button: close what is open, then the chat, then leave the app.
+  // An open photo or file has its own history entry, so "back" closes it.
+  const goBackRef = useRef<() => boolean>(() => false);
+  goBackRef.current = () => {
+    if (settingsOpen) setSettingsOpen(false);
+    else if (mobilePane === "chat") setMobilePane("list");
+    else return false;
+    return true;
+  };
+
+  useEffect(() => {
+    if (!isPhoneApp) return;
+    const listener = PhoneApp.addListener("backButton", ({ canGoBack }) => {
+      if (canGoBack) window.history.back();
+      else if (!goBackRef.current()) void PhoneApp.minimizeApp();
+    });
+    return () => void listener.then((handle) => handle.remove());
+  }, []);
 
   // Search the whole conversation history on the server, so results aren't
   // limited to the messages currently loaded in the flow.
@@ -9315,7 +9332,7 @@ export default function App() {
       return;
     }
 
-    const appLink = window.location.origin;
+    const appLink = publicAppUrl;
     const inviterName = currentProfile?.display_name || session?.user.email?.split("@")[0] || "me";
     const subject = "Join me on Elelany";
     const body = [
@@ -10303,7 +10320,7 @@ export default function App() {
       <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-screen p-0 sm:p-4 md:p-6`} style={themeStyle}>
       {/* Full bleed on a phone; the floating card look starts at sm. 100dvh
           rather than vh so the browser's own chrome doesn't crop the composer. */}
-      <div className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none border-0 bg-[#f4f4f4] shadow-2xl backdrop-blur sm:h-[92vh] sm:rounded-[28px] sm:border sm:border-slate-100">
+      <div className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] border-0 bg-[#f4f4f4] shadow-2xl backdrop-blur sm:h-[92vh] sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
           className={`relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
@@ -10353,7 +10370,7 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[104px] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
@@ -11239,15 +11256,17 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="truncate text-[12px] text-slate-500">{updateStatusText || "Updates install automatically."}</div>
+                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? `Updates come from ${phoneStoreName}.` : updateStatusText || "Updates install automatically."}</div>
                     </div>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                      onClick={checkForUpdatesFromSettings}
-                    >
-                      Check for updates
-                    </button>
+                    {isPhoneApp ? null : (
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                        onClick={checkForUpdatesFromSettings}
+                      >
+                        Check for updates
+                      </button>
+                    )}
                   </div>
                 </div>
                 </div>

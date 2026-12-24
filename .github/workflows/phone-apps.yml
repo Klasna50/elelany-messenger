@@ -1,0 +1,135 @@
+name: Build phone apps
+
+# Builds the iPhone and Android apps and opens each one once on a simulated
+# phone. It publishes nothing: the results are attached to the run.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "ios/**"
+      - "android/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "capacitor.config.json"
+      - "package-lock.json"
+      - ".github/workflows/phone-apps.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+  VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+  MOBILE_BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # Capacitor's tools need Node 24 or newer.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+
+      - name: Build a test app
+        run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elelany-android-test
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Open it on a simulated phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          "$adb" install android/app/build/outputs/apk/debug/app-debug.apk
+          "$adb" logcat -c
+          "$adb" shell am start -W -n com.elelany.messenger/.MainActivity
+          sleep 25
+          "$adb" exec-out screencap -p > android.png
+          "$adb" logcat -d > android.log
+          "$adb" shell pidof com.elelany.messenger
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screen
+          path: |
+            android.png
+            android.log
+            emulator.log
+
+  ios:
+    # Capacitor 9 needs Xcode 27, which has its own machine image.
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+
+      - name: Build a test app
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios \
+            MARKETING_VERSION="$(node -p "require('./package.json').version")" \
+            CURRENT_PROJECT_VERSION="$MOBILE_BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO build | tee xcodebuild.log | grep -E "error:|warning: .*App/|BUILD"
+
+      - name: Open it on a simulated iPhone
+        run: |
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0));
+            console.log(Object.values(devices).flat().find((d) => /^iPhone/.test(d.name)).udid)')
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone"
+          xcrun simctl install "$phone" build-ios/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$phone" com.elelany.messenger
+          sleep 25
+          xcrun simctl io "$phone" screenshot ios.png
+          xcrun simctl spawn "$phone" launchctl list | grep com.elelany.messenger
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screen
+          path: |
+            ios.png
+            xcodebuild.log

@@ -236,3 +236,13 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Draw reuses the screenshot editor (`editingPhotoRef`). The result is a new picture in the message box, as JPEG; the original message is never changed.
 - Share uses the browser's own share sheet, or the Mac share menu in the desktop app (`elelany:share-file`). Where neither exists, such as the Windows app, the button is hidden.
 - Mac builds run on `macos-15-intel`: electron-builder 25 passes the certificate password as the keychain password, which the image behind `macos-latest` refuses since December 2026.
+
+## 2026-12-24 — iPhone and Android apps (Capacitor 9)
+- `ios/` and `android/` wrap the same web build as the website and the desktop apps. App id `com.elelany.messenger`; it can never change once it is in a store. iPhone only, no iPad layout yet.
+- Capacitor 9 needs Node 24 and Xcode 27. `npm run phone:sync` builds the web app and copies it into both projects. The version comes from `package.json`, the build number from the workflow run.
+- `.github/workflows/phone-apps.yml` builds both on a pull request and opens each on a simulated phone, with a screenshot attached to the run. It publishes nothing and does not touch the release workflow.
+- Use `src/platform.ts` to tell where the app runs. Android serves the app from `https://localhost`, so "the address starts with http" does not mean "this is the website".
+- Capacitor packages are dev dependencies on purpose, so electron-builder does not pack them into the desktop apps.
+- Icons and launch pictures: `python3 build/make_mobile_icons.py`.
+- Still needed for the stores: notifications, account deletion in the app, reporting, blocking that the server enforces (today it is only kept on the device), a privacy policy page, a demo account for the reviewers.
+- Calls use STUN only, with no TURN server, so some calls on mobile data will not connect.
