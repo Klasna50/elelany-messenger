@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Signing fails on macos-latest, see docs/project-notes.md (2026-12-24).
+          - os: macos-15-intel
             target: --mac
           - os: windows-latest
             target: --win

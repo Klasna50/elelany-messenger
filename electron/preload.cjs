@@ -20,6 +20,9 @@ const api = {
   // produced an empty image and nothing showed on Windows.
   setUnreadBadge: (count, images) => ipcRenderer.send("elelany:set-unread-badge", { count, ...(images || {}) }),
 
+  // The Mac share menu for a chat file.
+  shareFile: (url, name) => ipcRenderer.invoke("elelany:share-file", { url, name }),
+
   // Version + updates.
   getVersion: () => ipcRenderer.invoke("elelany:get-version"),
   checkForUpdates: () => ipcRenderer.invoke("elelany:check-for-updates"),

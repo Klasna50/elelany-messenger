@@ -8,7 +8,8 @@ import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
 import { LinkPreviewCard } from "./LinkPreviewCard";
-import { AttachmentViewer, viewerItemsFromClick, type ViewerItem } from "./AttachmentViewer";
+import { attachmentItems, attachmentKeyFromClick } from "./attachmentItems";
+import { AttachmentViewer } from "./AttachmentViewer";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
 import pinkHeart from "./assets/stickers/sticker-pink-heart.png";
@@ -880,6 +881,8 @@ const ANIMATED_EMOJI_BASE_URL = "https://ddsuhlptcpihdmcwacns.supabase.co/storag
 const INITIAL_MESSAGE_DAYS = 3;
 const OLDER_MESSAGE_PAGE_SIZE = 70;
 const LATEST_MESSAGE_SYNC_SIZE = 40;
+// How many of a chat's newest files the viewer lists.
+const VIEWER_FILE_LIMIT = 300;
 
 // Live updates bring messages and calls. These checks are only the safety net:
 // rare while live updates work, frequent while they do not.
@@ -2794,7 +2797,12 @@ export default function App() {
   const [typingUserName, setTypingUserName] = useState("");
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const directChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const [openAttachment, setOpenAttachment] = useState<{ items: ViewerItem[]; index: number } | null>(null);
+  const [openAttachmentKey, setOpenAttachmentKey] = useState("");
+  // The chat's files from before the loaded messages, for the open viewer.
+  const [olderAttachmentMessages, setOlderAttachmentMessages] = useState<MessageRow[]>([]);
+  const [olderAttachmentsLoading, setOlderAttachmentsLoading] = useState(false);
+  const [starredMessageIds, setStarredMessageIds] = useState<string[]>([]);
+  const editingPhotoRef = useRef(false);
   const directChannelLiveRef = useRef(false);
   const syncActiveChatNowRef = useRef<(() => void) | null>(null);
   const callChannelLiveRef = useRef(false);
@@ -2921,6 +2929,7 @@ export default function App() {
   const activityStorageKey = currentUserId ? `elelany-activity-viewed-at-${currentUserId}` : "";
   const chatSortStorageKey = currentUserId ? `elelany-chat-sort-${currentUserId}` : "";
   const manualUnreadStorageKey = currentUserId ? `elelany-manual-unread-chats-${currentUserId}` : "";
+  const starredMessagesStorageKey = currentUserId ? `elelany-starred-messages-${currentUserId}` : "";
   const favoriteChatsStorageKey = currentUserId ? `elelany-favorite-chats-${currentUserId}` : "";
   const mutedChatsStorageKey = currentUserId ? `elelany-muted-chats-${currentUserId}` : "";
   const hiddenChatsStorageKey = currentUserId ? `elelany-hidden-chats-${currentUserId}` : "";
@@ -7597,6 +7606,7 @@ export default function App() {
     setScreenshotSnipRect(null);
     setScreenshotSnipSourceImage("");
     setScreenshotSnippingActive(false);
+    editingPhotoRef.current = false;
 
     const nativeSnippingWindow = window as unknown as {
       elelany?: { startScreenSnip?: () => Promise<string | { dataUrl?: string } | null> };
@@ -7951,8 +7961,10 @@ export default function App() {
   const pasteScreenshotToComposer = () => {
     const canvas = screenshotCanvasRef.current;
     if (!canvas || !screenshotImage) return;
-    const dataUrl = canvas.toDataURL("image/png");
-    const fileName = `screenshot-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+    // Photos stay JPEG: as PNG they would be many times larger.
+    const isPhoto = editingPhotoRef.current;
+    const dataUrl = isPhoto ? canvas.toDataURL("image/jpeg", 0.88) : canvas.toDataURL("image/png");
+    const fileName = `${isPhoto ? "photo" : "screenshot"}-${new Date().toISOString().replace(/[:.]/g, "-")}.${isPhoto ? "jpg" : "png"}`;
     insertHtmlIntoEditor(buildScreenshotComposerHtml(dataUrl, fileName));
     setScreenshotEditorOpen(false);
     setScreenshotImage("");
@@ -7960,7 +7972,7 @@ export default function App() {
     setScreenshotHistory([]);
     setScreenshotCrop(null);
     setScreenshotStatus("");
-    setAttachmentStatus("Screenshot added to composer. Click Send when ready.");
+    setAttachmentStatus(`${isPhoto ? "Photo" : "Screenshot"} added to composer. Click Send when ready.`);
     window.setTimeout(() => setAttachmentStatus(""), 2400);
   };
 
@@ -7989,7 +8001,7 @@ export default function App() {
         .upload(filePath, blob, {
           cacheControl: "3600",
           upsert: false,
-          contentType: "image/png",
+          contentType: blob.type || "image/png",
         });
 
       if (uploadError) throw uploadError;
@@ -7998,7 +8010,7 @@ export default function App() {
       const attachmentHtml = buildAttachmentHtml({
         fileUrl: publicUrlData.publicUrl,
         fileName,
-        fileType: "image/png",
+        fileType: blob.type || "image/png",
         fileSize: blob.size,
       });
 
@@ -9078,6 +9090,73 @@ export default function App() {
       return acc;
     }, {});
   }, [reactions]);
+
+  useEffect(() => {
+    setStarredMessageIds(starredMessagesStorageKey ? loadStringList(starredMessagesStorageKey) : []);
+  }, [starredMessagesStorageKey]);
+
+  const toggleStarredMessage = (messageId: string) => {
+    const next = starredMessageIds.includes(messageId)
+      ? starredMessageIds.filter((id) => id !== messageId)
+      : [...starredMessageIds, messageId];
+    setStarredMessageIds(next);
+    saveStringList(starredMessagesStorageKey, next);
+  };
+
+  const viewerItems = (rows: MessageRow[]) =>
+    rows
+      .filter((message) => (message.body_html || "").includes("data-attachment="))
+      .flatMap((message) => attachmentItems(message, safeMessageHtml(enhanceMessageHtml(message.body_html))));
+
+  const openViewerItems = useMemo(() => {
+    if (!openAttachmentKey) return [];
+    const byId = new Map([...olderAttachmentMessages, ...messages].map((message) => [String(message.id), message]));
+    const rows = Array.from(byId.values())
+      .filter((message) => message.conversation_id === activeConversation?.id && !deletedMessageIdsRef.current.has(String(message.id)))
+      .sort((a, b) => getMessageCreatedMs(a) - getMessageCreatedMs(b));
+    return viewerItems(rows);
+  }, [openAttachmentKey, olderAttachmentMessages, messages, activeConversation?.id]);
+
+  const openAttachmentViewer = async (key: string) => {
+    const conversationId = activeConversation?.id;
+    if (!conversationId) return;
+
+    setOlderAttachmentMessages([]);
+    setOlderAttachmentsLoading(true);
+    setOpenAttachmentKey(key);
+
+    const { data, error } = await supabase
+      .from("messages")
+      .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
+      .eq("conversation_id", conversationId)
+      .like("body_html", "%data-attachment=%")
+      .order("created_at", { ascending: false })
+      .limit(VIEWER_FILE_LIMIT);
+
+    setOlderAttachmentsLoading(false);
+    // The files already on screen still work without the older ones.
+    if (error) console.warn("Older files could not be loaded", error);
+    else setOlderAttachmentMessages((data || []) as unknown as MessageRow[]);
+  };
+
+  // Draw on a photo from the chat. The result goes into the message box as a new
+  // picture; the original message stays as it is.
+  const openPhotoEditor = async (picture: Blob) => {
+    const source = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(picture);
+    });
+    editingPhotoRef.current = true;
+    setScreenshotImage(source);
+    setScreenshotBaseImage(source);
+    setScreenshotHistory([]);
+    setScreenshotCrop(null);
+    setScreenshotTool("pen");
+    setScreenshotEditorOpen(true);
+    setScreenshotStatus("Draw on the photo, then paste it into the composer to send it.");
+  };
 
   const pendingUploadsForActiveConversation = useMemo(
     () => pendingUploads.filter((item) => item.conversationId === activeConversation?.id),
@@ -11532,10 +11611,10 @@ export default function App() {
             onClick={(event) => {
               // Ctrl/Cmd-click keeps its usual meaning: open outside the app.
               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-              const found = viewerItemsFromClick(event.target, event.currentTarget);
-              if (!found) return;
+              const key = attachmentKeyFromClick(event.target);
+              if (!key || !viewerItems(messages).some((item) => item.key === key)) return;
               event.preventDefault();
-              setOpenAttachment(found);
+              openAttachmentViewer(key);
             }}
             onWheel={handleMessagesWheel}
             onDragEnter={handleAttachmentDragEnter}
@@ -12652,12 +12731,12 @@ export default function App() {
         ) : null}
 
         {screenshotEditorOpen ? (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[30px] border border-orange-100 bg-white shadow-2xl">
-              <div className="flex flex-col gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 px-5 py-4 md:flex-row md:items-center md:justify-between">
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm max-md:p-0">
+            <div className="flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[30px] max-md:h-full max-md:max-h-none max-md:rounded-none border border-orange-100 bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 px-5 py-4 max-md:shrink-0 max-md:pt-[max(16px,env(safe-area-inset-top))]">
                 <div>
-                  <div className="text-[18px] font-black text-slate-900">Screenshot Paint editor</div>
-                  <div className="mt-0.5 text-[13px] font-medium text-slate-500">
+                  <div className="text-[18px] font-black text-slate-900">{editingPhotoRef.current ? "Draw on photo" : "Screenshot Paint editor"}</div>
+                  <div className="mt-0.5 text-[13px] font-medium text-slate-500 max-md:hidden">
                     Draw, mark, crop, add text, erase, undo, then paste into the composer.
                   </div>
                 </div>
@@ -12678,7 +12757,9 @@ export default function App() {
               </div>
 
               {screenshotTool !== "select" ? (
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3 max-md:shrink-0">
+                  {/* On a phone the tools are one row that scrolls sideways. */}
+                  <div className="contents max-md:flex max-md:w-full max-md:gap-2 max-md:overflow-x-auto max-md:[&>*]:shrink-0">
                   {([
                     ["pen", "Pen"],
                     ["highlight", "Highlighter"],
@@ -12730,8 +12811,9 @@ export default function App() {
                   >
                     Clear edits
                   </button>
+                  </div>
 
-                  <div className="ml-auto flex flex-wrap items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-3 py-2">
+                  <div className="ml-auto flex flex-wrap items-center gap-2 rounded-2xl max-md:ml-0 max-md:gap-1.5 border border-slate-100 bg-slate-50 px-3 py-2">
                     <span className="text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">Color</span>
                     {SCREENSHOT_PAINT_COLORS.map((color) => (
                       <button
@@ -12761,7 +12843,7 @@ export default function App() {
                 </div>
               ) : null}
 
-              <div className="min-h-[300px] flex-1 overflow-auto bg-slate-100/70 p-4">
+              <div className="min-h-[300px] flex-1 overflow-auto bg-slate-100/70 p-4 max-md:min-h-0">
                 <div className="flex min-h-[300px] items-center justify-center rounded-[24px] border border-dashed border-slate-200 bg-white/70 p-3">
                   {screenshotImage ? (
                     <canvas
@@ -12783,9 +12865,10 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 max-md:shrink-0 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
                 <div className="text-[13px] font-medium text-slate-500">{screenshotStatus || "Ready."}</div>
                 <div className="flex flex-wrap justify-end gap-2">
+                  {editingPhotoRef.current ? null : (
                   <button
                     type="button"
                     className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-bold text-slate-600 transition hover:bg-slate-50"
@@ -12793,6 +12876,7 @@ export default function App() {
                   >
                     Retake
                   </button>
+                  )}
                   <button
                     type="button"
                     className="rounded-2xl bg-orange-300 px-4 py-2 text-[14px] font-bold text-white transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:bg-slate-300"
@@ -12851,8 +12935,35 @@ export default function App() {
           </div>
         ) : null}
 
-        {openAttachment ? (
-          <AttachmentViewer items={openAttachment.items} startIndex={openAttachment.index} onClose={() => setOpenAttachment(null)} />
+        {openAttachmentKey ? (
+          <AttachmentViewer
+            items={openViewerItems}
+            startKey={openAttachmentKey}
+            loadingItems={olderAttachmentsLoading}
+            currentUserId={currentUserId}
+            starredIds={starredMessageIds}
+            reactionEmojis={reactionEmojis}
+            paused={Boolean(forwardingMessage) || callStatus !== "idle"}
+            renderAvatar={(message) => (
+              <AvatarCircle
+                imageUrl={message.sender_id === currentUserId ? getAvatarUrl(currentProfile) : getAvatarUrl(message.profiles as ProfileWithAvatar)}
+                label={message.profiles?.display_name || "User"}
+                size="sm"
+              />
+            )}
+            renderEmoji={(emoji) => <TwemojiImage emoji={emoji} className="h-[22px] w-[22px] shrink-0" />}
+            formatTime={formatDateTime}
+            reactionsOf={(messageId) => reactionsByMessage[messageId] || []}
+            onReact={addReaction}
+            onRemoveReaction={removeOwnReaction}
+            onToggleStar={toggleStarredMessage}
+            onForward={startForwardMessage}
+            onDelete={deleteMessage}
+            onReply={startAnswerMessage}
+            onQuote={startQuoteMessage}
+            onDraw={openPhotoEditor}
+            onClose={() => setOpenAttachmentKey("")}
+          />
         ) : null}
       </div>
     </div>

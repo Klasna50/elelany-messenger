@@ -11,6 +11,8 @@ const {
   Tray,
   nativeImage,
   dialog,
+  net,
+  ShareMenu,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
@@ -98,20 +100,19 @@ function scheduleWindowStateSave() {
 // Main window
 // ---------------------------------------------------------------------
 
-// A chat file's download address: saved by the app itself, with the usual "Save
-// as" window, instead of sending the person to the browser.
-function isChatFileDownload(url) {
+function isChatFile(url) {
   try {
-    const { protocol, hostname, pathname, searchParams } = new URL(url);
-    return (
-      protocol === "https:" &&
-      hostname.endsWith(".supabase.co") &&
-      pathname.startsWith("/storage/v1/object/public/chat-uploads/") &&
-      searchParams.has("download")
-    );
+    const { protocol, hostname, pathname } = new URL(url);
+    return protocol === "https:" && hostname.endsWith(".supabase.co") && pathname.startsWith("/storage/v1/object/public/chat-uploads/");
   } catch {
     return false;
   }
+}
+
+// A chat file's download address: saved by the app itself, with the usual "Save
+// as" window, instead of sending the person to the browser.
+function isChatFileDownload(url) {
+  return isChatFile(url) && new URL(url).searchParams.has("download");
 }
 
 function createMainWindow() {
@@ -669,6 +670,25 @@ ipcMain.handle("elelany:zoom", (_event, action) => {
 ipcMain.handle("elelany:get-zoom", () => {
   if (!mainWindow || mainWindow.isDestroyed()) return 1;
   return mainWindow.webContents.getZoomFactor();
+});
+
+// macOS shares files, not web addresses, so the file is fetched to a temporary
+// place first.
+ipcMain.handle("elelany:share-file", async (_event, { url, name } = {}) => {
+  if (process.platform !== "darwin" || !isChatFile(url)) return false;
+  try {
+    const response = await net.fetch(url);
+    if (!response.ok) return false;
+    const folder = fs.mkdtempSync(path.join(app.getPath("temp"), "elelany-share-"));
+    const safeName = path.basename(String(name || "file").replace(/[\\/:\u0000-\u001f]/g, "-")).replace(/^\.+/, "") || "file";
+    const filePath = path.join(folder, safeName);
+    fs.writeFileSync(filePath, Buffer.from(await response.arrayBuffer()));
+    new ShareMenu({ filePaths: [filePath] }).popup({ window: mainWindow });
+    return true;
+  } catch (error) {
+    console.error("Could not share the file", error);
+    return false;
+  }
 });
 
 ipcMain.handle("elelany:get-version", () => app.getVersion());
