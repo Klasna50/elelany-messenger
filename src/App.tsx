@@ -3025,6 +3025,8 @@ export default function App() {
   const themeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
+  // Phones keep the text tools folded away behind one "Aa" button.
+  const [phoneTextToolsOpen, setPhoneTextToolsOpen] = useState(false);
   const showRichTextTools = richTextToolbarMode === "text" || richTextToolbarMode === "all";
   const showEmojiSetTools = richTextToolbarMode === "emoji" || richTextToolbarMode === "all";
   const showAttachmentTool = richTextToolbarMode === "all";
@@ -5819,6 +5821,23 @@ export default function App() {
     if (initialScrollTargetRef.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [composerHeight]);
+
+  // On a phone the message list shrinks when the keyboard opens or the message
+  // box grows. Whoever was reading the newest message should still see it.
+  useEffect(() => {
+    const list = messagesScrollRef.current;
+    if (!list) return;
+    let lastHeight = list.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const lost = lastHeight - list.clientHeight;
+      lastHeight = list.clientHeight;
+      if (lost <= 0 || window.innerWidth >= 768) return;
+      const belowView = list.scrollHeight - list.scrollTop - list.clientHeight;
+      if (belowView - lost < 60) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [activeConversation?.id]);
 
   useEffect(() => {
     if (!activeConversation || !session) return;
@@ -11305,7 +11324,7 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className="shrink-0 border-b border-slate-200 px-4 py-4 sm:px-6">
+          <div className="shrink-0 border-b border-slate-200 px-4 py-4 max-md:px-3 max-md:py-2 sm:px-6">
             <div className="flex items-center justify-between">
               <div className="flex min-w-0 items-center gap-3">
                 {/* Phones show one pane at a time, so they need a way back. */}
@@ -11403,7 +11422,7 @@ export default function App() {
 
                     <button
                       type="button"
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("voice")}
                       disabled={activeIsGroup || callStatus !== "idle"}
                       title={activeIsGroup ? "Private voice calls are available first" : "Voice call"}
@@ -11413,7 +11432,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("video")}
                       disabled={activeIsGroup || callStatus !== "idle"}
                       title={activeIsGroup ? "Private video calls are available first" : "Video call"}
@@ -11424,9 +11443,6 @@ export default function App() {
                   </>
                 ) : null}
 
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] md:hidden" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
-                  Sign out
-                </button>
               </div>
             </div>
 
@@ -11768,7 +11784,7 @@ export default function App() {
           </div>
 
           <div
-            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
+            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 max-md:pt-2 sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onDragEnter={handleAttachmentDragEnter}
             onDragOver={handleAttachmentDragOver}
             onDragLeave={handleAttachmentDragLeave}
@@ -11822,13 +11838,13 @@ export default function App() {
 
             {/* Toolbar sits BELOW the editor (order-2), on the same line as the
                 Send button but outside the white composer box. */}
-            <div className="order-2 mt-2 flex items-center gap-2 sm:gap-3">
+            <div className="order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3">
               {/* Wraps to a second row on a phone rather than overflowing.
                   Wrapping (not overflow-x) keeps overflow-visible intact, which
                   the emoji, colour and sticker popups need to escape the bar. */}
               <div ref={pickerToolbarRef} className={`composer-toolbar ${toolbarIconSizeClass} relative min-w-0 flex flex-1 flex-wrap items-center gap-1.5 overflow-visible bg-transparent px-0 py-1`}>
                 {showRichTextTools ? (
-                  <>
+                  <div className={`contents ${phoneTextToolsOpen ? "max-md:flex max-md:w-full max-md:items-center max-md:overflow-x-auto max-md:[&>button]:!w-9" : "max-md:hidden"}`}>
                     <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bold)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")} aria-label="Bold">
                       <RichBoldIcon />
                     </button>
@@ -11892,7 +11908,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
+                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
@@ -11907,7 +11923,23 @@ export default function App() {
                     >
                       <RichScreenshotIcon />
                     </button>
-                  </>
+                  </div>
+                ) : null}
+
+                {showRichTextTools ? (
+                  <button
+                    type="button"
+                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden ${phoneTextToolsOpen ? "rich-editor-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setRichTextPicker(null);
+                      setPhoneTextToolsOpen((open) => !open);
+                    }}
+                    aria-label="Text tools"
+                    aria-expanded={phoneTextToolsOpen}
+                  >
+                    Aa
+                  </button>
                 ) : null}
 
                 {showAttachmentTool ? (
@@ -11970,7 +12002,7 @@ export default function App() {
 
                 <button
                   type="button"
-                  className={`rich-editor-menu-button rich-editor-tool ml-auto inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richTextToolbarMenuOpen ? "rich-editor-active" : ""}`}
+                  className={`${showRichTextTools && !phoneTextToolsOpen ? "max-md:hidden" : ""} rich-editor-menu-button rich-editor-tool ml-auto inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richTextToolbarMenuOpen ? "rich-editor-active" : ""}`}
                   aria-label="Rich text toolbar options"
                   onClick={() => {
                     setRichTextPicker(null);
@@ -12529,8 +12561,8 @@ export default function App() {
                 ) : null}
 
                 <div
-                  className={`composer-surface relative overflow-hidden rounded-xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
-                  style={{ height: `${composerHeight}px` }}
+                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl max-md:h-auto max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
+                  style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}
                 >
                   <div
                     ref={editorRef}
@@ -12552,7 +12584,7 @@ export default function App() {
                       }
                     }}
                     data-placeholder={editingMessage ? "Edit your message" : activeConversation ? "Type a message" : "Select a chat first"}
-                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px] max-md:py-2 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
                   />
                 </div>
               </div>
