@@ -98,6 +98,22 @@ function scheduleWindowStateSave() {
 // Main window
 // ---------------------------------------------------------------------
 
+// A chat file's download address: saved by the app itself, with the usual "Save
+// as" window, instead of sending the person to the browser.
+function isChatFileDownload(url) {
+  try {
+    const { protocol, hostname, pathname, searchParams } = new URL(url);
+    return (
+      protocol === "https:" &&
+      hostname.endsWith(".supabase.co") &&
+      pathname.startsWith("/storage/v1/object/public/chat-uploads/") &&
+      searchParams.has("download")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function createMainWindow() {
   const winState = loadWindowState();
   mainWindow = new BrowserWindow({
@@ -263,7 +279,8 @@ function createMainWindow() {
 
   // External links (invite mailto:, docs, attachments) open in the real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
+    if (isChatFileDownload(url)) mainWindow.webContents.downloadURL(url);
+    else if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 

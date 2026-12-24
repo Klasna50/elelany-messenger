@@ -214,7 +214,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Links in messages were never clickable and previews never existed before this. `src/messageLinks.ts` adds links and file names when a message is SHOWN (stored messages are not changed, so old ones benefit too). It must run before `safeMessageHtml()`.
 - Previews: `LinkPreviewCard` asks `/.netlify/functions/link-preview` on the website, also from the desktop apps. The function needs a signed-in user's token and refuses private network addresses (`netlify/functions/link-preview/preview.mjs`). It ships with the normal web deploy. A plain `npm run dev` has no function, so no cards appear there.
 - `npm run build` writes `netlify/functions/link-preview/generated-config.mjs` (Supabase address and public key, git-ignored). Deploying without building first breaks previews.
-- Downloads: browsers ignore the `download` attribute on files from another site, so file links carry Supabase's `?download=<name>`. A click therefore downloads a PDF instead of opening it in the browser.
+- Downloads: browsers ignore the `download` attribute on files from another site, so file links carry Supabase's `?download=<name>`. Since 1.1.52 a click on a photo, video, sound file or PDF opens it inside the app (see below); other files still download.
 - Uploads are stored as `<chat>/<user>/<time>-<id>/<file name>`, so a photo saved from the browser keeps its name. The storage rules only look at the first two parts.
 
 ## 2026-12-24 — speed
@@ -222,3 +222,9 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - The chat list is one request plus the unread counts (`fetchChatRows`), whatever the number of chats. If the database refuses the combined request, it goes back to one pair of requests per chat until the app is reopened.
 - `src/shrinkImage.ts`: JPEG photos over 500 KB are sent at 2048 px at most, profile pictures at 512 px. PNG chat images are left alone on purpose, so text in screenshots stays sharp. The copy has no camera data, so no location either.
 - All built-in stickers are image files now (`flower-*.png`, `sticker-*.png`). Never embed one as base64 again: it lands in the main file and in every message that uses it. New file names must match the patterns in `vite.config.ts`, or they are downloaded on install.
+
+## 2026-12-24 — attachments open inside the app (v1.1.52)
+- `src/AttachmentViewer.tsx` opens photos, videos, sound files and PDFs from the chat over the app, with zoom, download and next/previous. One click handler on the message list decides (`viewerItemsFromClick`), so messages already sent work too. Files are opened only from the chat's own storage addresses. Ctrl/Cmd-click still opens outside.
+- It sits below the call window (z-50) on purpose, so an incoming call is never hidden. The phone's back button closes it through a history entry.
+- PDFs are drawn with pdf.js (`src/PdfPages.tsx`), because phones cannot show a PDF inside a page. It loads with the first PDF opened, and is kept out of the install download in `vite.config.ts`. `pdfjs-dist` is a dev dependency on purpose: Vite bundles it, and electron-builder would otherwise pack all 37 MB of it.
+- Desktop: chat file downloads are saved by the app (`isChatFileDownload` in `electron/main.cjs`) instead of opening the browser.

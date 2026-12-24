@@ -8,6 +8,7 @@ import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
 import { LinkPreviewCard } from "./LinkPreviewCard";
+import { AttachmentViewer, viewerItemsFromClick, type ViewerItem } from "./AttachmentViewer";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
 import pinkHeart from "./assets/stickers/sticker-pink-heart.png";
@@ -2793,6 +2794,7 @@ export default function App() {
   const [typingUserName, setTypingUserName] = useState("");
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const directChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const [openAttachment, setOpenAttachment] = useState<{ items: ViewerItem[]; index: number } | null>(null);
   const directChannelLiveRef = useRef(false);
   const syncActiveChatNowRef = useRef<(() => void) | null>(null);
   const callChannelLiveRef = useRef(false);
@@ -11527,6 +11529,14 @@ export default function App() {
             ref={messagesScrollRef}
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
+            onClick={(event) => {
+              // Ctrl/Cmd-click keeps its usual meaning: open outside the app.
+              if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+              const found = viewerItemsFromClick(event.target, event.currentTarget);
+              if (!found) return;
+              event.preventDefault();
+              setOpenAttachment(found);
+            }}
             onWheel={handleMessagesWheel}
             onDragEnter={handleAttachmentDragEnter}
             onDragOver={handleAttachmentDragOver}
@@ -12839,6 +12849,10 @@ export default function App() {
               </div>
             </div>
           </div>
+        ) : null}
+
+        {openAttachment ? (
+          <AttachmentViewer items={openAttachment.items} startIndex={openAttachment.index} onClose={() => setOpenAttachment(null)} />
         ) : null}
       </div>
     </div>
