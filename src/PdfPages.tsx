@@ -59,7 +59,7 @@ function PdfPage({ pdf, number, width, startRatio }: { pdf: PDFDocumentProxy; nu
   }, [near, number, pdf, width]);
 
   return (
-    <div ref={boxRef} className="mx-auto mb-3 bg-white shadow-lg" style={{ width, height: width * ratio }}>
+    <div ref={boxRef} className="mx-auto mb-3 bg-white shadow-md ring-1 ring-slate-200" style={{ width, height: width * ratio }}>
       <canvas ref={canvasRef} aria-label={`Page ${number}`} role="img" className="block h-full w-full" />
     </div>
   );
@@ -115,13 +115,13 @@ export default function PdfPages({ url, zoom, onFail }: { url: string; zoom: num
   const width = Math.round(Math.min(MAX_PAGE_WIDTH, Math.max(0, available - 24)) * zoom);
 
   return (
-    <div ref={scrollerRef} className="h-full w-full overflow-auto px-3 pt-1">
+    <div ref={scrollerRef} className="h-full w-full overflow-auto bg-slate-50 px-3 pt-3">
       {pdf && width ? (
         Array.from({ length: pdf.numPages }, (_, index) => (
           <PdfPage key={index} pdf={pdf} number={index + 1} width={width} startRatio={firstRatio} />
         ))
       ) : (
-        <div className="grid h-full place-items-center text-[15px] text-white/70">Opening…</div>
+        <div className="grid h-full place-items-center text-[15px] text-slate-500">Opening…</div>
       )}
     </div>
   );

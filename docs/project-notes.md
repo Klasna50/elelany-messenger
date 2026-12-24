@@ -224,7 +224,15 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - All built-in stickers are image files now (`flower-*.png`, `sticker-*.png`). Never embed one as base64 again: it lands in the main file and in every message that uses it. New file names must match the patterns in `vite.config.ts`, or they are downloaded on install.
 
 ## 2026-12-24 — attachments open inside the app (v1.1.52)
-- `src/AttachmentViewer.tsx` opens photos, videos, sound files and PDFs from the chat over the app, with zoom, download and next/previous. One click handler on the message list decides (`viewerItemsFromClick`), so messages already sent work too. Files are opened only from the chat's own storage addresses. Ctrl/Cmd-click still opens outside.
-- It sits below the call window (z-50) on purpose, so an incoming call is never hidden. The phone's back button closes it through a history entry.
+- Clicking a photo, video, sound file or PDF opens it over the chat. The click handler on the message list looks the file up by message id (`src/attachmentItems.ts`), so messages already sent work too. Files are opened only from the chat's own storage addresses. Ctrl/Cmd-click still opens outside.
 - PDFs are drawn with pdf.js (`src/PdfPages.tsx`), because phones cannot show a PDF inside a page. It loads with the first PDF opened, and is kept out of the install download in `vite.config.ts`. `pdfjs-dist` is a dev dependency on purpose: Vite bundles it, and electron-builder would otherwise pack all 37 MB of it.
 - Desktop: chat file downloads are saved by the app (`isChatFileDownload` in `electron/main.cjs`) instead of opening the browser.
+
+## 2026-12-24 — viewer laid out like WhatsApp's
+- Klasna sent a WhatsApp for Mac screenshot as the model: white page, back/sender/date and share, more, delete, star, draw, forward, download on top; All media, thumbnails, reaction, Reply and Done below. On phones share, draw and delete move into "more". Previous/next arrows, zoom, rotate and Quote are ours.
+- The strip and "All media" list the chat's newest 300 files (`VIEWER_FILE_LIMIT`), fetched when the viewer opens, because the chat itself only loads recent days.
+- `src/AttachmentViewer.tsx` is z-39: below the forward (z-40) and call (z-50) windows, so both open on top. The phone's back button closes it through a history entry.
+- Stars are kept on the device only (`elelany-starred-messages-<user>`), like favourite chats. There is no table for them.
+- Draw reuses the screenshot editor (`editingPhotoRef`). The result is a new picture in the message box, as JPEG; the original message is never changed.
+- Share uses the browser's own share sheet, or the Mac share menu in the desktop app (`elelany:share-file`). Where neither exists, such as the Windows app, the button is hidden.
+- Mac builds run on `macos-15-intel`: electron-builder 25 passes the certificate password as the keychain password, which the image behind `macos-latest` refuses since December 2026.
