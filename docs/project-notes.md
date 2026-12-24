@@ -216,3 +216,9 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - `npm run build` writes `netlify/functions/link-preview/generated-config.mjs` (Supabase address and public key, git-ignored). Deploying without building first breaks previews.
 - Downloads: browsers ignore the `download` attribute on files from another site, so file links carry Supabase's `?download=<name>`. A click therefore downloads a PDF instead of opening it in the browser.
 - Uploads are stored as `<chat>/<user>/<time>-<id>/<file name>`, so a photo saved from the browser keeps its name. The storage rules only look at the first two parts.
+
+## 2026-12-24 — speed
+- Checking is now a safety net behind live updates, not the main path. Open chat: every 20 s while its channel is SUBSCRIBED, every 3 s when it is not, and every 3 s for 2 minutes after a routine check finds a message live updates missed. It also runs at once on reconnect, on coming back online and when the window is shown. It asks for ids and edit/seen times only, then loads just the changed messages. Calls: every 10 s when idle and live, every 2 s during a call or without live updates.
+- The chat list is one request plus the unread counts (`fetchChatRows`), whatever the number of chats. If the database refuses the combined request, it goes back to one pair of requests per chat until the app is reopened.
+- `src/shrinkImage.ts`: JPEG photos over 500 KB are sent at 2048 px at most, profile pictures at 512 px. PNG chat images are left alone on purpose, so text in screenshots stays sharp. The copy has no camera data, so no location either.
+- All built-in stickers are image files now (`flower-*.png`, `sticker-*.png`). Never embed one as base64 again: it lands in the main file and in every message that uses it. New file names must match the patterns in `vite.config.ts`, or they are downloaded on install.
