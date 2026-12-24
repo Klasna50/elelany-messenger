@@ -69,10 +69,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,woff2,png,svg,ico}"],
-        // The flower stickers are several MB, and the animated settings koala is
+        // The stickers are several MB, and the animated settings koala is
         // only needed on hover; don't precache them on install. They load on
-        // demand and are then cached at runtime (rules below).
-        globIgnores: ["**/flower-*.png", "**/koala-animated-*.png"],
+        // demand and are then cached at runtime (rules below). The PDF viewer is
+        // 2 MB and loads when the first PDF is opened.
+        globIgnores: ["**/flower-*.png", "**/sticker-*.png", "**/PdfPages-*.js", "**/pdf.worker*", "**/koala-animated-*.png"],
         navigateFallback: "/index.html",
         cleanupOutdatedCaches: true,
         // The precache is the app shell only. Never let the SW serve cached
@@ -83,7 +84,7 @@ export default defineConfig({
           {
             // Sticker images: cache the first time they're shown, then serve
             // from cache (offline-friendly without bloating the install).
-            urlPattern: /\/assets\/flower-[^/]+\.png$/,
+            urlPattern: /\/assets\/(flower|sticker)-[^/]+\.png$/,
             handler: "CacheFirst",
             options: {
               cacheName: "elelany-stickers",
@@ -109,6 +110,7 @@ export default defineConfig({
   // Relative asset paths so the same build works both on Netlify (served at "/")
   // and inside Electron (loaded over the file:// protocol).
   base: "./",
+  worker: { format: "es" },
   server: {
     port: 5173,
     host: true,

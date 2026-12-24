@@ -1,7 +1,7 @@
 {
   "name": "elelany-messenger",
   "private": true,
-  "version": "1.1.51",
+  "version": "1.1.52",
   "type": "module",
   "description": "Elelany Messenger desktop app",
   "author": {
@@ -33,6 +33,7 @@
     "autoprefixer": "^10.4.20",
     "electron": "^32.2.0",
     "electron-builder": "^25.1.8",
+    "pdfjs-dist": "^4.10.38",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
     "typescript": "^5.6.2",
