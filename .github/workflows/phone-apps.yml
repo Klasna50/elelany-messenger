@@ -83,7 +83,9 @@ jobs:
           "$adb" logcat -d > android.log
           "$adb" shell pidof com.elelany.messenger
           # A small copy in the log, to look at without downloading anything.
-          convert android.png -resize 360x -quality 60 small.jpg && echo "SCREEN $(base64 -w0 small.jpg)"
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 -c "from PIL import Image; i = Image.open('android.png').convert('RGB'); i.thumbnail((360, 900)); i.save('small.jpg', quality=60)"
+          echo "SCREEN $(base64 -w0 small.jpg)"
 
       - name: Show what went wrong
         if: failure()
