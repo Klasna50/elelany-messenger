@@ -193,52 +193,50 @@ if "return" in sys.argv:
         wide, high = picture.size
         return round(ImageStat.Stat(picture.crop((0, high // 8, wide, high * 7 // 8))).stddev[0], 1)
 
-    def asleep(pids):
-        """When Android put these processes to sleep and woke them up."""
-        lines = shell("logcat", "-b", "events", "-d", "-v", "time").splitlines()
-        return [re.sub(r"^\S+ (\S+) ./(\w+)\s*\([ \d]+\): ", r"\1 \2 ", x)[:90] for x in lines if re.search(r"am_(un)?freeze", x) and any(p and f"[{p}," in x for p in pids)][-6:]
+    def come_back(what, before):
+        """The app has just been opened again: when is there something to see?"""
+        start, seen = time.time(), []
+        for wait in (0.2, 0.2, 0.4, 0.8, 1.5, 3, 5):
+            time.sleep(wait)
+            value = drawn()
+            seen.append(f"{time.time() - start:.1f} s: {value}")
+            if value > 5:
+                break
+        alive, after = fresh(), (pid(), page_process())
+        say(f"{what}: {', '.join(seen)}; the page {'answers' if alive else 'IS SILENT'}{'' if before == after else f', processes {before} became {after}'}, in front {front()}")
+        if value <= 5:
+            shot("w-white-" + re.sub(r"\W+", "-", what))
+            shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+            time.sleep(3)
+            say(f"   after a touch {drawn()}")
 
-    number = 0
-    for place, ways in (("list", ("home", "back")), ("activity", ("home", "back")), ("chat", ("home",))):
-        if place == "activity":
-            shell("input", "tap", str(round(204 * ratio)), str(round(top + 383 * ratio)))
-            time.sleep(2)
-        if place == "chat":
-            shell("input", "tap", str(round(80 * ratio)), str(round(top + 383 * ratio)))
-            time.sleep(2)
-            press("mira", "w-chat")
-        shot(f"w-{place}")
-        for way in ways:
-            for away in (3, 13, 22, 40):
-                number += 1
-                before = (pid(), page_process())
-                shell("input", "keyevent", "3" if way == "home" else "4")
-                time.sleep(away)
-                shell("am", "start", "-n", f"{APP}/.MainActivity")
-                seen = []
-                for wait in (1.5, 3, 6):
-                    time.sleep(wait)
-                    seen.append(drawn())
-                    if seen[-1] > 5:
-                        break
-                alive, after = fresh(), (pid(), page_process())
-                say(f"round {number}: {place}, left by {way} for {away} s, seen {seen}, the page {'answers' if alive else 'IS SILENT'}, processes {before}{' stayed' if before == after else f' became {after}'}, sleep {asleep(before)}")
-                if seen[-1] <= 5:
-                    shot(f"w-{number}-white")
-                    shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
-                    time.sleep(3)
-                    say(f"round {number}: after a touch {drawn()}, tapped {page()['tapped']}")
-                    shell("input", "keyevent", "3")
-                    time.sleep(3)
-                    shell("am", "start", "-n", f"{APP}/.MainActivity")
-                    time.sleep(5)
-                    say(f"round {number}: opened once more {drawn()}")
-                    if drawn() <= 5:
-                        shell("am", "force-stop", APP)
-                        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
-                        wait_for("mira")
-                        time.sleep(4)
-                        say(f"round {number}: started anew {drawn()}")
+    def leave(place, way, away):
+        before = (pid(), page_process())
+        shell("input", "keyevent", "3" if way == "home" else "4")
+        time.sleep(away)
+        shell("am", "start", "-n", f"{APP}/.MainActivity")
+        come_back(f"{place}, left by {way} for {away} s", before)
+
+    for away in (3, 13, 13, 22, 45):
+        leave("list", "home", away)
+    leave("list", "back", 13)
+    shell("input", "tap", str(round(204 * ratio)), str(round(top + 383 * ratio)))
+    time.sleep(2)
+    for away in (13, 22):
+        leave("activity", "home", away)
+    shell("input", "tap", str(round(80 * ratio)), str(round(top + 383 * ratio)))
+    time.sleep(2)
+    press("mira", "w-chat")
+    for away in (13, 22, 45):
+        leave("chat", "home", away)
+    # Behind the choice of a file, and behind the question for the microphone, both left without an answer.
+    for button in ("attach", "call"):
+        before = (pid(), page_process())
+        press(button, f"w-{button}", rest=14)
+        shell("input", "keyevent", "4")
+        come_back(f"behind {button} for 14 s", before)
+        home_again()
+    print(shell("logcat", "-b", "events", "-d", "-v", "time").count("am_freeze"), "times something was put to sleep", flush=True)
     sys.exit(0)
 
 if "remedies" in sys.argv:
