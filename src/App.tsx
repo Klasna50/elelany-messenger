@@ -2836,6 +2836,8 @@ export default function App() {
   const callToneContextRef = useRef<AudioContext | null>(null);
   const callToneTimerRef = useRef<number | null>(null);
   const processedCallSignalIdsRef = useRef<Set<string>>(new Set());
+  // Goes up when a call ends, so that a call still being set up can tell that "End call" was tapped meanwhile.
+  const endedCallsRef = useRef(0);
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
   const messageScrollPositionsRef = useRef<Record<string, number>>({});
   const skipNextActiveConversationLoadRef = useRef(false);
@@ -8805,6 +8807,7 @@ export default function App() {
   };
 
   const resetCallUi = () => {
+    endedCallsRef.current += 1;
     stopCallTone();
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
@@ -8843,7 +8846,7 @@ export default function App() {
 
     if (error) {
       console.error("sendCallSignal failed", error);
-      setCallError(error.message || "Could not send call signal.");
+      if (activeCallId === callIdRef.current) setCallError(error.message || "Could not send call signal.");
     }
   };
 
@@ -8854,10 +8857,16 @@ export default function App() {
       throw new Error("This browser does not support microphone/camera calls.");
     }
 
+    const endedCalls = endedCallsRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
       video: mode === "video" ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
     });
+
+    if (endedCalls !== endedCallsRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error("The call has ended.");
+    }
 
     localStreamRef.current = stream;
     setLocalStreamVersion((value) => value + 1);
@@ -8916,6 +8925,10 @@ export default function App() {
     return pc;
   };
 
+  const markCallEnded = async (callId: string) => {
+    await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", callId);
+  };
+
   // Calls the open chat, or the given one from the Calls page.
   const startCall = async (mode: CallMode, chat?: ChatListItem) => {
     const conversation = chat?.conversation || activeConversation;
@@ -8947,6 +8960,7 @@ export default function App() {
     setCallRemoteName(title);
     setCallError("");
 
+    const endedCalls = endedCallsRef.current;
     const { data, error } = await supabase
       .from("calls")
       .insert({
@@ -8957,6 +8971,11 @@ export default function App() {
       } as Record<string, unknown>)
       .select()
       .single();
+
+    if (endedCalls !== endedCallsRef.current) {
+      if (data) await markCallEnded((data as CallRow).id);
+      return;
+    }
 
     if (error) {
       console.error(error);
@@ -8972,9 +8991,10 @@ export default function App() {
     try {
       await ensureLocalCallStream(mode);
     } catch (mediaError) {
+      if (endedCalls !== endedCallsRef.current) return;
       console.error(mediaError);
       setCallError(mediaError instanceof Error ? mediaError.message : "Could not access microphone/camera.");
-      await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", call.id);
+      await markCallEnded(call.id);
       resetCallUi();
       return;
     }
@@ -9002,11 +9022,13 @@ export default function App() {
     callStatusRef.current = "connecting";
     setCallError("");
 
+    const endedCalls = endedCallsRef.current;
     try {
       await createCallPeerConnection(callIdRef.current, callModeRef.current);
       await supabase.from("calls").update({ status: "active" } as Record<string, unknown>).eq("id", callIdRef.current);
       await sendCallSignal("call-accepted");
     } catch (error) {
+      if (endedCalls !== endedCallsRef.current) return;
       console.error(error);
       setCallError(error instanceof Error ? error.message : "Could not accept the call.");
       await sendCallSignal("call-declined", { reason: "media-error" });
@@ -9014,15 +9036,18 @@ export default function App() {
     }
   };
 
+  // Closes at once, microphone and camera included, and tells the other side afterwards. On a bad connection that can take a while.
   const endCall = async (notify = true) => {
-    const activeCallId = callIdRef.current;
-
-    if (notify && activeCallId) {
-      await sendCallSignal(callStatusRef.current === "ringing" ? "call-declined" : "call-ended");
-      await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", activeCallId);
-    }
+    const callId = callIdRef.current;
+    const conversationId = callConversationRef.current?.id;
+    const peerId = callPeerIdRef.current;
+    const signal = callStatusRef.current === "ringing" ? "call-declined" : "call-ended";
 
     resetCallUi();
+    if (!notify || !callId) return;
+
+    await sendCallSignal(signal, {}, peerId, { callId, conversationId });
+    await markCallEnded(callId);
   };
 
   const handleCallSignal = async (signal: CallSignalRow) => {
@@ -9066,8 +9091,11 @@ export default function App() {
     if (signal.call_id !== callIdRef.current) return;
 
     if (signal.type === "call-declined") {
+      const endedCalls = endedCallsRef.current;
       setCallError("Call declined.");
-      window.setTimeout(() => resetCallUi(), 900);
+      window.setTimeout(() => {
+        if (endedCalls === endedCallsRef.current) resetCallUi();
+      }, 900);
       return;
     }
 
@@ -9103,6 +9131,7 @@ export default function App() {
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendCallSignal("answer", { description: pc.localDescription });
+        if (signal.call_id !== callIdRef.current) return;
         setCallStatus("in-call");
         callStatusRef.current = "in-call";
       } catch (error) {
@@ -9118,6 +9147,7 @@ export default function App() {
       try {
         if (peerConnectionRef.current) {
           await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.description as RTCSessionDescriptionInit));
+          if (signal.call_id !== callIdRef.current) return;
           setCallStatus("in-call");
           callStatusRef.current = "in-call";
         }
