@@ -212,6 +212,17 @@ final class PhoneCheck: XCTestCase {
         shot("7-03-scrolled")
     }
 
+    func test8NewPassword() {
+        app.launch()
+        sleep(12)
+        tap(-86, -53, "8-01-settings")
+        for _ in 0..<7 { at(26, 740).press(forDuration: 0.05, thenDragTo: at(26, 180)) }
+        sleep(2)
+        shot("8-02-settings-end")
+        tap(200, 612, "8-03-second-field", atOnce: true)
+        tap(30, 30, "8-04-tapped-outside")
+    }
+
     func test5Photo() {
         app.launch()
         sleep(12)

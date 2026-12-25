@@ -99,7 +99,8 @@ jobs:
           walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
           pkill -INT -f "simctl io" || true
           sleep 5
-          walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test7SignIn
+          walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test7SignIn \
+            -only-testing:PhoneCheck/PhoneCheck/test8NewPassword
       - name: Print the pictures
         if: always()
         run: |
