@@ -237,7 +237,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Share uses the browser's own share sheet, or the Mac share menu in the desktop app (`elelany:share-file`). Where neither exists, such as the Windows app, the button is hidden.
 - Mac builds run on `macos-15-intel`: electron-builder 25 passes the certificate password as the keychain password, which the image behind `macos-latest` refuses since December 2026.
 
-## 2026-12-24 — iPhone and Android apps (Capacitor 9)
+## 2026-12-24 — iPhone and Android apps (Capacitor 9, on main since v1.1.54)
 - `ios/` and `android/` wrap the same web build as the website and the desktop apps. App id `com.elelany.messenger`; it can never change once it is in a store. iPhone only, no iPad layout yet.
 - Capacitor 9 needs Node 24 and Xcode 27. `npm run phone:sync` builds the web app and copies it into both projects. The version comes from `package.json`, the build number from the workflow run.
 - `.github/workflows/phone-apps.yml` builds both on a pull request and opens each on a simulated phone, with a screenshot attached to the run. It publishes nothing and does not touch the release workflow.
@@ -248,7 +248,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Still needed for the stores: notifications, account deletion in the app, reporting, blocking that the server enforces (today it is only kept on the device), a privacy policy page, a demo account for the reviewers.
 - Calls use STUN only, with no TURN server, so some calls on mobile data will not connect.
 
-## 2026-12-25 — phone screens after the first test on Klasna's iPhone
+## 2026-12-25 — phone screens after the first test on Klasna's iPhone (v1.1.54)
 - KEYBOARD: `App.swift` must keep `.ignoresSafeArea(.container)`. Capacitor's own template has `.ignoresSafeArea()`, which also ignores the keyboard, so it covers the message box (ionic-team/capacitor#8822). `npx cap migrate` or a fresh template would bring that back. SwiftUI alone moves the web view, so the Keyboard plugin has `resize: "none"`.
 - ONE TAP: an iPhone uses up the first tap when it makes something appear by hovering. Tailwind's `hoverOnlyWhenSupported` keeps hover styles away from touch screens. Whatever only appears by hovering therefore needs a touch way in as well: the `touch:` variant (`tailwind.config.js`) or `onTouchScreen()`. Today: tap a message for its buttons, tap a reaction or the member count for the names.
 - BACK AND FORWARD: on phones an open chat and an open file are steps in the browser history (`showChatPane`, `goToHistoryStepRef` in `src/App.tsx`). Edge swipes on the iPhone (`allowsBackForwardNavigationGestures` in `CapacitorView.swift`), Android's back button and the arrow all move along those steps. Change the visible pane only through `showChatPane` and `showListPane`.
