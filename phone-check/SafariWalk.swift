@@ -17,6 +17,7 @@ final class SafariWalk: XCTestCase {
     var size = CGSize.zero
     /// Where the page begins on the screen.
     var top: CGFloat = 62
+    var site = "4173"
 
     override func setUp() {
         continueAfterFailure = true
@@ -38,7 +39,7 @@ final class SafariWalk: XCTestCase {
     }
 
     func page() -> Page? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/where.json")) else { return nil }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/where-\(site).json")) else { return nil }
         return try? JSONDecoder().decode(Page.self, from: data)
     }
 
@@ -46,16 +47,16 @@ final class SafariWalk: XCTestCase {
         home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
-    func wait(for name: String, on site: String) -> Bool {
-        for _ in 0..<90 {
-            if let page = page(), page.site == site, page.places[name] != nil, Date().timeIntervalSince1970 * 1000 - page.time < 3000 { return true }
+    func wait(for name: String, _ seconds: Int = 90) -> Bool {
+        for _ in 0..<seconds {
+            if let page = page(), page.places[name] != nil, Date().timeIntervalSince1970 * 1000 - page.time < 3000 { return true }
             sleep(1)
         }
         return false
     }
 
     @discardableResult
-    func press(_ name: String, _ picture: String, atOnce: Bool = false) -> Bool {
+    func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil) -> Bool {
         guard let place = page()?.places[name] else {
             say("no \(name) for \(picture), only \(page()?.places.keys.sorted() ?? [])")
             return false
@@ -63,6 +64,12 @@ final class SafariWalk: XCTestCase {
         at(place[0], top + place[1]).tap()
         if atOnce { shot("\(picture)-at-once") }
         sleep(2)
+        if let next = next, !wait(for: next, 3) {
+            say("\(picture) NEEDS A SECOND TAP")
+            shot("\(picture)-first-tap")
+            at(place[0], top + place[1]).tap()
+            sleep(2)
+        }
         shot(picture)
         return true
     }
@@ -81,19 +88,23 @@ final class SafariWalk: XCTestCase {
     }
 
     func walk(_ tag: String, on site: String) {
-        guard wait(for: "mira", on: site) else {
+        self.site = site
+        guard wait(for: "mira") else {
             shot("\(tag)-00-nothing")
             return XCTFail("the page has not come up")
         }
         sleep(3)
         shot("\(tag)-01-list", wide: 402)
-        at(245, 102).tap()
-        sleep(1)
+        // The first tap closes a hint of Safari's own.
+        for _ in 1...2 {
+            at(245, 102).tap()
+            sleep(2)
+        }
         if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
         say("the page begins at \(top), seen \(page()?.height ?? 0)")
         // In the released version the banner stands in front of the message box.
         if tag == "live" { press("dismiss", "live-01-banner-closed") }
-        press("mira", "\(tag)-02-chat")
+        press("mira", "\(tag)-02-chat", then: "composer")
         press("composer", "\(tag)-03-keyboard", atOnce: true)
         write("Hello there")
         shot("\(tag)-04-written")
@@ -113,8 +124,8 @@ final class SafariWalk: XCTestCase {
         shot("\(tag)-12-scrolled")
         press("composer", "\(tag)-13-keyboard-while-reading")
         closeKeyboard()
-        press("back", "\(tag)-14-list-again")
-        press("settings", "\(tag)-15-settings")
+        press("back", "\(tag)-14-list-again", then: "mira")
+        press("settings", "\(tag)-15-settings", then: "close")
         press("close", "\(tag)-16-settings-closed")
         press("search", "\(tag)-17-search")
         closeKeyboard()
@@ -129,7 +140,7 @@ final class SafariWalk: XCTestCase {
         let found = place.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)).firstMatch
         guard found.waitForExistence(timeout: 5) else {
             shot("\(picture)-missing")
-            say("no \(labels), only \(place.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
+            say("no \(labels) in \(place.debugDescription.split(separator: "\n").filter { $0.contains("Button") && !$0.contains("WebView") }.suffix(12).joined(separator: " / "))")
             return false
         }
         found.tap()
@@ -140,7 +151,7 @@ final class SafariWalk: XCTestCase {
 
     /// The website as an app on the home screen, which is how its own banner tells people to use it.
     func testHomeScreen() {
-        guard wait(for: "mira", on: "4173") else { return XCTFail("the page has not come up") }
+        guard wait(for: "mira") else { return XCTFail("the page has not come up") }
         if !press(any: ["ShareButton", "Share"], in: app, "home-a-share") {
             _ = press(any: ["MoreMenuButton", "More", "Page Menu", "PageFormatMenuButton"], in: app, "home-b-more")
             guard press(any: ["Share", "ShareButton"], in: app, "home-c-share") else { return XCTFail("no Share button") }
@@ -150,7 +161,7 @@ final class SafariWalk: XCTestCase {
         guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
         XCUIDevice.shared.press(.home)
         sleep(2)
-        try? FileManager.default.removeItem(atPath: "/tmp/where.json")
+        try? FileManager.default.removeItem(atPath: "/tmp/where-4173.json")
         guard press(any: ["Elelany"], in: home, "home-f-opened") else { return XCTFail("no icon") }
         app = XCUIApplication(bundleIdentifier: "com.apple.webapp")
         walk("home", on: "4173")

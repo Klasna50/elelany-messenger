@@ -5,6 +5,7 @@ from PIL import Image
 
 ADB = sys.argv[1]
 top = 0.0
+here = "4173"
 
 
 def adb(*words, **more):
@@ -21,7 +22,7 @@ def say(text):
 
 def page():
     try:
-        return json.load(open("/tmp/where.json"))
+        return json.load(open(f"/tmp/where-{here}.json"))
     except (OSError, ValueError):
         return {"site": "", "time": 0, "places": {}, "height": 0, "page": 0, "ratio": 1, "tapped": []}
 
@@ -72,8 +73,8 @@ def back(picture):
 
 
 def walk(tag, site):
-    global top
-    open("/tmp/where.json", "w").close()
+    global top, here
+    here = site
     shell("am", "start", "-a", "android.intent.action.VIEW", "-d", f"http://localhost:{site}/", "com.android.chrome")
     if not wait_for("mira", site):
         shot(f"{tag}-00-nothing")

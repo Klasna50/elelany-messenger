@@ -14,8 +14,8 @@ for (const [name, port] of [["new", 4173], ["live", 4174]]) {
       request.on("data", (part) => (body += part));
       request.on("end", () => {
         if (url === "/where") {
-          fs.writeFileSync("/tmp/where.part", body);
-          fs.renameSync("/tmp/where.part", "/tmp/where.json");
+          fs.writeFileSync(`/tmp/where-${port}.part`, body);
+          fs.renameSync(`/tmp/where-${port}.part`, `/tmp/where-${port}.json`);
         } else fs.appendFileSync("/tmp/diary.log", body.split("\n").map((text) => `DIARY ${name} ${text}\n`).join(""));
         answer.writeHead(204).end();
       });

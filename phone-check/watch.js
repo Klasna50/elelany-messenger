@@ -27,6 +27,14 @@
     tapped = [Math.round(e.clientX - v.left), Math.round((e.clientY - v.top) * 10) / 10];
     line(`TAP ${tapped} on ${(e.target.closest("button")?.getAttribute("aria-label") || e.target.closest("button")?.innerText || e.target.className || e.target.tagName).toString().slice(0, 40).replace(/\n/g, " ")}`);
   }, true);
+  // A tap that only counts as hovering ends after mousemove.
+  let after = 0;
+  for (const type of ["touchstart", "touchend", "touchcancel", "pointercancel", "mousemove", "mousedown", "mouseup", "click", "contextmenu"]) {
+    addEventListener(type, (e) => {
+      if (type === "touchstart") after = performance.now();
+      line(`  ${type} +${Math.round(performance.now() - after)}`);
+    }, { capture: true, passive: true });
+  }
   for (const type of ["focusin", "focusout"]) addEventListener(type, (e) => line(`${type} ${e.target.className?.toString().slice(0, 30) || e.target.tagName}`), true);
   const look = () => {
     requestAnimationFrame(look);

@@ -91,7 +91,7 @@ jobs:
           nohup node phone-check/serve.mjs sites phone-check > /tmp/serve.log 2>&1 &
           sleep 2
           open_site() {
-            rm -f /tmp/where.json
+            rm -f /tmp/where-*.json
             for try in 1 2 3 4 5; do xcrun simctl openurl "$PHONE" "http://localhost:$1/" && return; sleep 5; done
           }
           walk() {
