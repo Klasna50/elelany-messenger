@@ -219,7 +219,8 @@ class Query implements PromiseLike<any> {
     if (this.one) return out.length || this.one === "maybe" ? { data: out[0] || null, error: null } : { data: null, error: { message: "Not found in the demo", code: "PGRST116" } };
     return { data: this.back || this.action === "select" ? out : null, error: null };
   }
-  then(ok: any, bad?: any): any { return new Promise((r) => setTimeout(() => r(this.run()), 30)).then(ok, bad); }
+  then(ok: any, bad?: any): any { // A new message takes as long as on a real connection, so its answer comes while the chat still moves.
+    return new Promise((r) => setTimeout(() => r(this.run()), this.action === "insert" && this.table === "messages" ? 180 : 30)).then(ok, bad); }
 }
 
 const unread = () => db.conversations.map((c) => ({ conversation_id: c.id, unread_count: db.messages.filter((m) => m.conversation_id === c.id && m.sender_id !== ME && !m.seen_at).length })).filter((r) => r.unread_count);
