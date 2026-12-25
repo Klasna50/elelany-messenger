@@ -136,8 +136,12 @@ final class PhoneCheck: XCTestCase {
             say("keyboard after sending \(text): \(keyboard.exists ? "\(keyboard.frame)" : "GONE")")
         }
         sleep(3)
-        if keyboard.exists { app.typeText("Three") }
-        shot("3-03-typing-on")
+        // The phone corrects this word by itself. The correction must not land in the empty box.
+        if keyboard.exists { app.typeText("I will recieve") }
+        shot("3-03-misspelled")
+        tap(-30, sendButton() ?? 510, "3-04-misspelled-sent", atOnce: true)
+        if keyboard.exists { app.typeText("Four ") }
+        shot("3-05-typing-on")
         diary("3-diary-keyboard")
     }
 
