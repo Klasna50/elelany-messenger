@@ -122,28 +122,47 @@ final class PhoneCheck: XCTestCase {
         diary("2-diary-3")
     }
 
-    func test3Older() {
+    func test3KeyboardStays() {
         app.launch()
         sleep(12)
-        tap(180, 775, "3-01-long-chat")
-        for i in 1...16 {
-            at(200, 260).press(forDuration: 0.02, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
-            if i % 8 == 0 { shot("3-02-after-\(i)-swipes") }
+        at(180, 508).tap()
+        sleep(3)
+        at(180, (sendButton() ?? 811) - 50).tap()
+        sleep(2)
+        let keyboard = app.keyboards.firstMatch
+        for (index, text) in ["One", "Two"].enumerated() {
+            app.typeText(text)
+            tap(-30, sendButton() ?? 510, "3-0\(index + 1)-sent-\(text)", atOnce: true)
+            say("keyboard after sending \(text): \(keyboard.exists ? "\(keyboard.frame)" : "GONE")")
         }
-        diary("3-diary")
-        shot("3-03-older")
-        tap(124, sendButton() ?? 811, "3-04-panel-while-reading")
-        tap(200, 200, "3-05-panel-closed")
+        sleep(3)
+        if keyboard.exists { app.typeText("Three") }
+        shot("3-03-typing-on")
+        diary("3-diary-keyboard")
     }
 
-    func test4Photo() {
+    func test4Older() {
         app.launch()
         sleep(12)
-        tap(180, 606, "4-01-group")
-        tap(150, -566, "4-02-one-tap-photo")
-        tap(238, 84, "4-03-menu")
-        tap(200, 450, "4-04-tap-on-the-photo")
-        tap(200, 450, "4-05-tap-again")
-        tap(20, 84, "4-06-back")
+        tap(180, 775, "4-01-long-chat")
+        for i in 1...16 {
+            at(200, 260).press(forDuration: 0.02, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
+            if i % 8 == 0 { shot("4-02-after-\(i)-swipes") }
+        }
+        diary("4-diary")
+        shot("4-03-older")
+        tap(124, sendButton() ?? 811, "4-04-panel-while-reading")
+        tap(200, 200, "4-05-panel-closed")
+    }
+
+    func test5Photo() {
+        app.launch()
+        sleep(12)
+        tap(180, 606, "5-01-group")
+        tap(150, -566, "5-02-one-tap-photo")
+        tap(238, 84, "5-03-menu")
+        tap(200, 450, "5-04-tap-on-the-photo")
+        tap(200, 450, "5-05-tap-again")
+        tap(20, 84, "5-06-back")
     }
 }
