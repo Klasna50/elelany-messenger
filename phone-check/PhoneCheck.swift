@@ -159,6 +159,47 @@ final class PhoneCheck: XCTestCase {
         tap(200, 200, "4-05-panel-closed")
     }
 
+    /// Filmed as well. The last part is slowed down, for sharp pictures of the way.
+    func test6Glide() {
+        app.launch()
+        sleep(12)
+        at(180, 508).tap()
+        sleep(3)
+        at(180, (sendButton() ?? 811) - 50).tap()
+        sleep(2)
+        let high = sendButton() ?? 510
+        for text in ["Hello there", "This one is longer and needs more than one line in the chat", "Photo"] {
+            app.typeText(text)
+            say("sends \(text)")
+            at(-30, sendButton() ?? high).tap()
+            sleep(6)
+        }
+        sleep(6)
+        shot("6-01-photo-sent")
+        at(124, high).tap()
+        sleep(2)
+        at(200, high + 125).tap()
+        sleep(1)
+        say("sends an emoji")
+        at(-30, high).tap()
+        sleep(6)
+        at(190, -39).tap()
+        sleep(2)
+        say("sends a sticker")
+        at(150, high + 200).tap()
+        sleep(6)
+        at(124, high).tap()
+        sleep(2)
+        app.typeText("Slow")
+        at(-30, sendButton() ?? high).tap()
+        sleep(5)
+        app.typeText("Now in slow motion")
+        say("sends slowly")
+        at(-30, sendButton() ?? high).tap()
+        for i in 10...30 { shot("6-\(i)-slow") }
+        diary("6-diary")
+    }
+
     func test5Photo() {
         app.launch()
         sleep(12)

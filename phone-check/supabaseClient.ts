@@ -160,6 +160,18 @@ const insert = (table: string, values: Row): Row => {
 
 Object.assign(test, { insert, db, ids: { ME, MIRA, C_MIRA, C_GROUP } });
 
+// Two words do something: "Slow" slows down how messages arrive, and "Photo" sends one a little later.
+const spell = (text: string) => {
+  if (text.trim() === "Slow") (window as any).slowMotion?.();
+  if (text.trim() !== "Photo") return;
+  setTimeout(() => {
+    const input = document.querySelector<HTMLInputElement>("main input[type=file][multiple]")!;
+    const bytes = Uint8Array.from(atob(photo("#8a6fc0").split(",")[1]), (x) => x.charCodeAt(0));
+    const box = new DataTransfer(); box.items.add(new File([bytes], "lake.png", { type: "image/png" }));
+    input.files = box.files; input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, 5000);
+};
+
 class Query implements PromiseLike<any> {
   private tests: Array<(r: Row) => boolean> = []; private action = "select"; private values: any; private sort?: [string, boolean]; private max = Infinity; private one = ""; private back = false;
   constructor(private table: string) {}
@@ -195,7 +207,7 @@ class Query implements PromiseLike<any> {
         const same = this.table === "conversation_members" && rows.find((r) => r.conversation_id === v.conversation_id && r.user_id === v.user_id);
         return same || insert(this.table, v);
       });
-      if (this.table === "messages") out.forEach((m) => m.sender_id === ME && autoReply(m.conversation_id));
+      if (this.table === "messages") out.forEach((m) => { if (m.sender_id === ME) { autoReply(m.conversation_id); spell(m.body_text || ""); } });
     } else if (this.action === "update") {
       out = rows.filter(hit); out.forEach((r) => { Object.assign(r, this.values); changed(this.table, "UPDATE", r); });
     } else if (this.action === "delete") {
@@ -244,7 +256,7 @@ export const supabase: any = {
     signOut: async () => { setSession("SIGNED_OUT", null); return { error: null }; },
   },
   storage: { from: () => ({
-    upload: (path: string, f: Blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => { uploads[path] = String(r.result); ok({ data: { path }, error: null }); }; r.onerror = () => ok({ data: null, error: { message: "Could not read the file." } }); r.readAsDataURL(f); }),
+    upload: (path: string, f: Blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => { uploads[path] = String(r.result); setTimeout(() => ok({ data: { path }, error: null }), (window as unknown as { uploadTakes?: number }).uploadTakes ?? 900); }; r.onerror = () => ok({ data: null, error: { message: "Could not read the file." } }); r.readAsDataURL(f); }),
     getPublicUrl: (path: string) => { const data = uploads[path] || ""; return { data: { publicUrl: data.startsWith("data:image/") ? data : store(path.split("/").pop() || "file", data) } }; },
     remove: async () => ({ data: [], error: null }),
   }) },
