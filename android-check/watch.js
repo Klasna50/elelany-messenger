@@ -33,6 +33,8 @@
     cancel: () => button((label, text) => text === "Cancel"),
     attach: () => button((label) => label === "Send files or photos"),
     call: () => button((label) => label === "Voice call"),
+    video: () => button((label) => label === "Video call"),
+    camera: () => button((label, text) => /^Camera (on|off)$/.test(text)),
     endcall: () => button((label) => label === "Close call") || button((label, text) => /^(End|Hang up|Cancel call)/.test(text)),
     picture: () => [...document.querySelectorAll(".message-flow-surface img[data-attachment-image]")].filter(inView).pop(),
     download: () => [...document.querySelectorAll('a[aria-label="Download"]')].find((e) => e.offsetParent),

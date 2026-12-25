@@ -119,6 +119,34 @@ def questions(size):
             press("mira", f"q{size}-{n}-chat-again")
 
 
+if "video" in sys.argv:
+    adb("logcat", "-c")
+    adb("logcat", "-b", "events", "-c")
+    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    wait_for("mira")
+    time.sleep(4)
+    while not top:
+        ratio = page()["ratio"]
+        shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+        time.sleep(3)
+        if page()["tapped"]:
+            top = (110 - page()["tapped"][1]) * ratio
+    press("mira", "v-chat")
+    before = pid()
+    press("video", "v-1-asked", rest=5)
+    answer("permission_allow_foreground_only_button")
+    shot("v-2-asked")
+    answer("permission_allow_foreground_only_button")
+    time.sleep(5)
+    shot("v-3-calling")
+    press("camera", "v-4-camera-off", rest=3)
+    press("camera", "v-5-camera-on", rest=3)
+    press("endcall", "v-6-ended")
+    press("video", "v-7-again", rest=6)
+    press("endcall", "v-8-ended")
+    say(f"video: app was {before}, is {pid()}, in front {front()}")
+    sys.exit(0)
+
 if "again" in sys.argv:
     # The app once disappeared while the microphone question stood in front of it. Is it the app, or does it go down with
     # Google's own services, which a new phone restarts by itself after a minute or two?
