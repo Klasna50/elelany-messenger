@@ -5,10 +5,7 @@ const hitThing = (element: Element | null) => element?.closest("a, button") ?? e
 
 let isRepeated = false;
 
-/**
- * For what changes back and forth with each tap: true while the second tap of a double tap would change it back.
- * `event.detail` alone does not tell: of a quick double tap an iPhone sometimes sends only the second click.
- */
+/** For what changes back and forth with each tap: true while the second tap of a double tap would change it back. */
 export const isRepeatedTap = () => isRepeated;
 
 /**
@@ -23,14 +20,17 @@ if (onTouchScreen()) {
   const onPress = (event: MouseEvent) => {
     const { clientX: x, clientY: y, timeStamp: time } = event;
     const thing = hitThing(event.target as Element);
-    const isSecond = event.detail > 1 && time - last.time < 1000 && Math.hypot(x - last.x, y - last.y) < 40;
+    // `detail` alone does not tell. An iPhone sometimes sends only the second click of a quick double tap, or the first
+    // one after it.
+    const isSecond = time - last.time < (event.detail > 1 ? 1000 : 350) && Math.hypot(x - last.x, y - last.y) < 40;
     goesAstray = isSecond && hitThing(document.elementFromPoint(last.x, last.y)) !== last.thing;
     isRepeated = isSecond && last.hasClicked && last.thing === thing;
     if (goesAstray) keepBack(event);
     else last = { thing, x, y, time, hasClicked: false };
   };
   const onClick = (event: MouseEvent) => {
-    if (goesAstray && event.detail > 1) keepBack(event);
+    // A click from the code or the keyboard has a `detail` of 0.
+    if (goesAstray && event.detail) keepBack(event);
     else last.hasClicked = true;
   };
   const keepBack = (event: MouseEvent) => {

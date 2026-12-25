@@ -12,6 +12,11 @@ body,
   height: 100%;
 }
 
+/* Two quick taps do not zoom in on the page. Two fingers still do. */
+html {
+  touch-action: manipulation;
+}
+
 /* The phone's floating menu bar: its distance from the bottom edge, and the room
    that lists leave below their last row so the bar never covers it. */
 :root {
