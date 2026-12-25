@@ -2,6 +2,7 @@ name: Try the phone app with made-up chats
 
 # Temporary, not for merging.
 on:
+  workflow_dispatch:
   push:
     branches:
       - claude/project-thread-1pgwqo
