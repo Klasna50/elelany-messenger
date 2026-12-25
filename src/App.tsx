@@ -1,5 +1,6 @@
 import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
 import { usePressOutside } from "./pressOutside";
@@ -17,9 +18,11 @@ import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
+import { followNewest } from "./followNewest";
 import { afterKeyboardCame } from "./keyboardSpace";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
+import { picturesLoaded } from "./picturesLoaded";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -2639,6 +2642,7 @@ export default function App() {
   const [messageCache, setMessageCache] = useState<Record<string, MessageRow[]>>({});
   const [messagesFullyLoaded, setMessagesFullyLoaded] = useState<Record<string, boolean>>({});
   const [messagesLoadingOlder, setMessagesLoadingOlder] = useState<Record<string, boolean>>({});
+  const loadingOlderRef = useRef(new Set<string>());
   const [pendingTextMessages, setPendingTextMessages] = useState<Record<string, LocalPendingMessage[]>>({});
   const [reactions, setReactions] = useState<ReactionRow[]>([]);
   const [seenSummaries, setSeenSummaries] = useState<Record<string, SeenSummary>>({});
@@ -2807,6 +2811,7 @@ export default function App() {
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const newestRef = useRef<ReturnType<typeof followNewest> | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string } | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -3525,7 +3530,7 @@ export default function App() {
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      if (distanceFromBottom < 600) scrollToConversationBottom("auto");
+      if (newestRef.current ? newestRef.current.follows() : distanceFromBottom < 600) scrollToConversationBottom("auto");
     };
 
     // "load" doesn't bubble, so listen in the capture phase.
@@ -4769,6 +4774,7 @@ export default function App() {
     const scroller = messagesScrollRef.current;
 
     if (!node) return false;
+    newestRef.current?.leave();
 
     if (scroller && block === "center") {
       const scrollerRect = scroller.getBoundingClientRect();
@@ -4788,6 +4794,7 @@ export default function App() {
   };
 
   const scrollToConversationBottom = (behavior: ScrollBehavior = "smooth") => {
+    newestRef.current?.follow();
     window.requestAnimationFrame(() => {
       const scroller = messagesScrollRef.current;
       if (!scroller) {
@@ -4807,6 +4814,7 @@ export default function App() {
       if (activeConversationIdRef.current !== conversationId) return;
       const savedTop = messageScrollPositionsRef.current[conversationId];
       if (typeof savedTop === "number" && messagesScrollRef.current) {
+        newestRef.current?.leave();
         messagesScrollRef.current.scrollTop = savedTop;
       }
     }, 40);
@@ -5204,16 +5212,14 @@ export default function App() {
   };
 
   const loadOlderMessages = async (conversationId: string) => {
-    if (messagesLoadingOlder[conversationId] || messagesFullyLoaded[conversationId]) return;
+    if (loadingOlderRef.current.has(conversationId) || messagesFullyLoaded[conversationId]) return;
 
-    const cached = messageCacheRef.current[conversationId] || [];
-    const oldestMessage = cached[0];
+    const oldestMessage = messageCacheRef.current[conversationId]?.[0];
 
     if (!oldestMessage) return;
 
+    loadingOlderRef.current.add(conversationId);
     setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: true }));
-
-    const previousScrollHeight = messagesScrollRef.current?.scrollHeight || 0;
 
     const { data, error } = await supabase
       .from("messages")
@@ -5223,37 +5229,48 @@ export default function App() {
       .order("created_at", { ascending: false })
       .limit(OLDER_MESSAGE_PAGE_SIZE);
 
-    setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: false }));
-
-    if (error) {
-      console.error(error);
-      return;
-    }
+    if (error) console.error(error);
 
     const olderMessages = ((data || []) as unknown as MessageRow[]).sort(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
+    // An iPhone would push down what is being read whenever a picture above it arrives.
+    if (phoneLayout) await picturesLoaded(olderMessages.map((message) => message.body_html || ""));
 
-    if (!olderMessages.length || olderMessages.length < OLDER_MESSAGE_PAGE_SIZE) {
-      setMessagesFullyLoaded((current) => ({ ...current, [conversationId]: true }));
-    }
+    const list = activeConversationIdRef.current === conversationId ? messagesScrollRef.current : null;
+    const fromEnd = list ? list.scrollHeight - list.scrollTop : 0;
 
-    const merged = mergeMessages(olderMessages, cached);
-    loadedConversationIdsRef.current.add(conversationId);
-    setConversationMessages(conversationId, merged);
+    loadingOlderRef.current.delete(conversationId);
+    flushSync(() => {
+      setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: false }));
+      if (error) return;
 
-    window.setTimeout(() => {
-      if (!messagesScrollRef.current) return;
-      const nextScrollHeight = messagesScrollRef.current.scrollHeight;
-      messagesScrollRef.current.scrollTop += nextScrollHeight - previousScrollHeight;
-    }, 40);
+      if (olderMessages.length < OLDER_MESSAGE_PAGE_SIZE) {
+        setMessagesFullyLoaded((current) => ({ ...current, [conversationId]: true }));
+      }
+
+      loadedConversationIdsRef.current.add(conversationId);
+      setConversationMessages(conversationId, olderMessages);
+    });
+
+    // What is being read stays where it is: older messages only add to what lies above it.
+    if (list) list.scrollTop = list.scrollHeight - fromEnd;
   };
 
   const handleMessagesScroll = () => {
     if (!activeConversation || !messagesScrollRef.current) return;
 
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    // Without a mouse wheel, older messages load when scrolling gets near them.
+    if (phoneLayout && messagesScrollRef.current.scrollTop < 600) void loadOlderMessages(activeConversation.id);
   };
+
+  // And by themselves as long as a chat is too short to scroll far.
+  useEffect(() => {
+    const list = messagesScrollRef.current;
+    if (!phoneLayout || !activeConversation || !list?.clientHeight) return;
+    if (list.scrollHeight - list.clientHeight < 600) void loadOlderMessages(activeConversation.id);
+  }, [messages, messagesFullyLoaded, phoneLayout, mobilePane]);
 
   const handleMessagesWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     if (!activeConversation || !messagesScrollRef.current) return;
@@ -5852,22 +5869,17 @@ export default function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [composerHeight]);
 
-  // On a phone the message list shrinks when the keyboard opens or the message
-  // box grows. Whoever was reading the newest message should still see it.
   useEffect(() => {
     const list = messagesScrollRef.current;
-    if (!list) return;
-    let lastHeight = list.clientHeight;
-    const observer = new ResizeObserver(() => {
-      const lost = lastHeight - list.clientHeight;
-      lastHeight = list.clientHeight;
-      if (lost <= 0 || window.innerWidth >= 768) return;
-      const belowView = list.scrollHeight - list.scrollTop - list.clientHeight;
-      if (belowView - lost < 60) list.scrollTop = list.scrollHeight;
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [activeConversation?.id]);
+    const content = messagesEndRef.current?.parentElement;
+    if (!phoneLayout || !list || !content) return;
+    const newest = followNewest(list, content);
+    newestRef.current = newest;
+    return () => {
+      newest.stop();
+      newestRef.current = null;
+    };
+  }, [activeConversation?.id, phoneLayout]);
 
   useEffect(() => {
     if (!activeConversation || !session) return;
@@ -9728,12 +9740,20 @@ export default function App() {
           position: relative;
         }
 
-        .elelany-lato .composer-toolbar .rich-editor-tool:hover,
-        .elelany-lato .composer-toolbar .composer-media-tool:hover,
         .elelany-lato .composer-toolbar .rich-editor-active {
           background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
           color: var(--accent-700) !important;
           box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
+        }
+
+        /* Only where there is a mouse: after a tap, a touch screen leaves the button looking hovered. */
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-toolbar .rich-editor-tool:hover,
+          .elelany-lato .composer-toolbar .composer-media-tool:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+            color: var(--accent-700) !important;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
+          }
         }
 
         .elelany-lato .composer-toolbar .rich-editor-tool[aria-label]::after,
@@ -9785,12 +9805,14 @@ export default function App() {
           border-color: color-mix(in srgb, var(--accent-100) 55%, white) !important;
         }
 
-        .elelany-lato .rich-editor-popover-action:hover,
-        .elelany-lato .rich-editor-popover-close:hover,
-        .elelany-lato .rich-editor-size-choice:hover,
-        .elelany-lato .rich-editor-mode-choice:hover {
-          background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-popover-action:hover,
+          .elelany-lato .rich-editor-popover-close:hover,
+          .elelany-lato .rich-editor-size-choice:hover,
+          .elelany-lato .rich-editor-mode-choice:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
+            border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+          }
         }
 
         .elelany-lato .rich-editor-popover-body {
@@ -9811,9 +9833,11 @@ export default function App() {
           box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255,255,255,0.65) !important;
         }
 
-        .elelany-lato .rich-editor-swatch-card:hover {
-          transform: translateY(-2px) scale(1.02);
-          box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-swatch-card:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+          }
         }
 
         .elelany-lato .rich-editor-swatch-sample {
@@ -9863,10 +9887,12 @@ export default function App() {
           opacity: 0.65;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover {
-          transform: translateY(-1px);
-          border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
-          box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover {
+            transform: translateY(-1px);
+            border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
+            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+          }
         }
 
         .elelany-lato .rich-editor-palette-orb {
@@ -9941,12 +9967,14 @@ export default function App() {
           box-shadow: 0 3px 8px rgba(15,23,42,0.08) !important;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover,
-        .elelany-lato .rich-editor-swatch-card:hover,
-        .elelany-lato .rich-editor-swatch:hover {
-          transform: translateY(-1px) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 72%, rgba(15,23,42,0.16)) !important;
-          box-shadow: 0 6px 13px rgba(15,23,42,0.12) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover,
+          .elelany-lato .rich-editor-swatch-card:hover,
+          .elelany-lato .rich-editor-swatch:hover {
+            transform: translateY(-1px) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 72%, rgba(15,23,42,0.16)) !important;
+            box-shadow: 0 6px 13px rgba(15,23,42,0.12) !important;
+          }
         }
 
         .elelany-lato .rich-editor-palette-choice::after,
@@ -9999,9 +10027,14 @@ export default function App() {
           color: var(--accent-700) !important;
         }
 
-        .elelany-lato .rich-editor-swatch:hover,
         .elelany-lato .rich-editor-swatch:focus {
           --tw-ring-color: color-mix(in srgb, var(--accent-200) 85%, transparent) !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-swatch:hover {
+            --tw-ring-color: color-mix(in srgb, var(--accent-200) 85%, transparent) !important;
+          }
         }
 
 
@@ -10039,15 +10072,22 @@ export default function App() {
           content: none !important;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover,
-        .elelany-lato .rich-editor-swatch-card:hover,
-        .elelany-lato .rich-editor-swatch:hover,
         .elelany-lato .rich-editor-palette-choice:focus-visible,
         .elelany-lato .rich-editor-swatch-card:focus-visible,
         .elelany-lato .rich-editor-swatch:focus-visible {
           transform: translateY(-1px) !important;
           box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
           outline: none !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover,
+          .elelany-lato .rich-editor-swatch-card:hover,
+          .elelany-lato .rich-editor-swatch:hover {
+            transform: translateY(-1px) !important;
+            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+            outline: none !important;
+          }
         }
 
         .elelany-lato .rich-editor-palette-orb,
@@ -10069,8 +10109,10 @@ export default function App() {
           color: #334155 !important;
         }
 
-        .elelany-lato .composer-action-banner-close:hover {
-          background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-action-banner-close:hover {
+            background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+          }
         }
 
         .elelany-lato .message-forward-dialog {
@@ -10089,9 +10131,11 @@ export default function App() {
           border-color: color-mix(in srgb, var(--accent-100) 64%, #e2e8f0) !important;
         }
 
-        .elelany-lato .message-forward-chat:hover {
-          background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .message-forward-chat:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+          }
         }
 
         .elelany-lato .screenshot-editor-canvas {
@@ -10275,10 +10319,16 @@ export default function App() {
           border-color: transparent !important;
         }
 
-        .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover,
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar button[data-open="true"] {
           background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
           color: var(--accent-700) !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover {
+            background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+            color: var(--accent-700) !important;
+          }
         }
 
         .elelany-lato:not(.accent-effect-plain) .activity-message-highlight {
@@ -10312,8 +10362,10 @@ export default function App() {
           background-color: var(--accent-400) !important;
         }
 
-        .elelany-lato .hover\:bg-emerald-500:hover {
-          background-color: var(--accent-500) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .hover\:bg-emerald-500:hover {
+            background-color: var(--accent-500) !important;
+          }
         }
 
         .elelany-lato .bg-emerald-50,
@@ -10358,8 +10410,10 @@ export default function App() {
           color: #ffffff !important;
         }
 
-        .elelany-lato .hover\:border-emerald-100:hover {
-          border-color: var(--accent-100) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .hover\:border-emerald-100:hover {
+            border-color: var(--accent-100) !important;
+          }
         }
 
         .elelany-lato .ring-emerald-200\/70 {
@@ -10408,10 +10462,12 @@ export default function App() {
           -webkit-tap-highlight-color: transparent;
         }
 
-        .elelany-lato .composer-toolbar button:hover,
-        .elelany-lato .reaction-hover:hover {
-          background-color: var(--accent-50) !important;
-          color: var(--accent-700) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-toolbar button:hover,
+          .elelany-lato .reaction-hover:hover {
+            background-color: var(--accent-50) !important;
+            color: var(--accent-700) !important;
+          }
         }
 
         .elelany-lato .mine-message-bubble.ring-2 {
@@ -11866,7 +11922,7 @@ export default function App() {
                   ) : null}
 
                   {activeConversation && messagesLoadingOlder[activeConversation.id] ? (
-                    <div className="mb-2 flex justify-center">
+                    <div className="mb-2 flex justify-center max-md:absolute max-md:inset-x-0 max-md:top-0">
                       <div className="rounded-full bg-slate-100 px-4 py-2 text-[13px] font-semibold text-slate-500">
                         Loading earlier messages...
                       </div>

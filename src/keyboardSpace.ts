@@ -59,13 +59,16 @@ export function afterKeyboardCame(then: () => void) {
     return () => undefined;
   }
 
-  let timer = window.setTimeout(finish, 600);
+  // Next to a real keyboard none ever comes up on the screen.
+  const longest = window.setTimeout(finish, 2500);
+  let sliding = 0;
   function onResize() {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(finish, 120);
+    window.clearTimeout(sliding);
+    sliding = window.setTimeout(() => isKeyboardUp() && finish(), 120);
   }
   function stop() {
-    window.clearTimeout(timer);
+    window.clearTimeout(longest);
+    window.clearTimeout(sliding);
     window.removeEventListener("resize", onResize);
   }
   function finish() {
