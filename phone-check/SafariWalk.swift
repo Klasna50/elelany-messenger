@@ -57,6 +57,11 @@ final class SafariWalk: XCTestCase {
 
     @discardableResult
     func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil, quiet: Bool = false) -> Bool {
+        // What the page tells about itself can be late on a busy machine.
+        for _ in 0..<60 {
+            if let page = page(), Date().timeIntervalSince1970 * 1000 - page.time < 1500 { break }
+            usleep(200_000)
+        }
         guard let page = page(), let place = page.places[name], place[1] > 0, place[1] < page.height else {
             say("no \(name) in view for \(picture), only \(self.page()?.places.keys.sorted() ?? [])")
             return false
