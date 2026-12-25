@@ -28,6 +28,8 @@ const SMALLEST = 120;
 let width = window.innerWidth;
 let fullHeight = window.innerHeight;
 let keyboardHeight = Number(window.localStorage.getItem(STORAGE_KEY)) || 0;
+/** Runs while the keyboard may be on its way to the message box. */
+let waiting = 0;
 
 /** What the keyboard leaves of the page. */
 function visibleHeight() {
@@ -56,7 +58,11 @@ function measure() {
   const turned = window.innerWidth !== width;
   width = window.innerWidth;
   fullHeight = turned || !isTyping() ? window.innerHeight : Math.max(fullHeight, window.innerHeight);
-  if (!isKeyboardUp()) return;
+  if (!isKeyboardUp()) {
+    // It can go away and leave the cursor where it is.
+    if (!waiting) fitRoom();
+    return;
+  }
   keyboardHeight = Math.round(fullHeight - visibleHeight());
   window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
   // Safari 26 takes off from the height what the page has been slid up.
@@ -86,7 +92,6 @@ function fitRoom() {
 
 if (!isPhoneApp && onTouchScreen()) {
   setPageGetsShorter(pageGetsShorter);
-  let waiting = 0;
   let pulled = 0;
 
   // The cursor that a tap brings by itself would make the page slide.
@@ -100,10 +105,14 @@ if (!isPhoneApp && onTouchScreen()) {
   document.addEventListener("focusin", () => {
     if (!isWriting() || !makesRoomForKeyboard()) return;
     makeRoom(expectedHeight());
-    waiting = window.setTimeout(fitRoom, LONGEST_WAIT);
+    waiting = window.setTimeout(() => {
+      waiting = 0;
+      fitRoom();
+    }, LONGEST_WAIT);
   });
   document.addEventListener("focusout", () => {
     window.clearTimeout(waiting);
+    waiting = 0;
     makeRoom(0);
   });
   // A finger can still pull the page up.
