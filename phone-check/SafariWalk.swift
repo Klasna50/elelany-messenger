@@ -79,11 +79,51 @@ final class SafariWalk: XCTestCase {
         return true
     }
 
-    func twice(_ name: String, _ picture: String) {
+    func twice(_ name: String, _ picture: String, pause: Double = 0.1) {
         guard let place = page()?.places[name] else { return say("no \(name) for \(picture)") }
-        at(place[0], top + place[1]).doubleTap()
+        let spot = at(place[0], top + place[1])
+        if !tapTwice(at: spot.screenPoint, pause: pause) { spot.doubleTap() }
         sleep(3)
         shot(picture)
+    }
+
+    /// Two taps as a finger makes them. XCTest's own doubleTap leaves 5 ms between them, which nobody can do.
+    /// XCTest has this only inside, so it is called by name.
+    func tapTwice(at point: CGPoint, pause: Double) -> Bool {
+        typealias NewRecord = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+        typealias NewPath = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+        typealias LiftUp = @convention(c) (AnyObject, Selector, Double) -> Void
+        typealias AddPath = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        typealias Play = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer?) -> Bool
+
+        func code(_ type: AnyClass, _ name: String) -> IMP? {
+            guard let method = class_getInstanceMethod(type, NSSelectorFromString(name)) else {
+                say("XCTest has no \(type) \(name)")
+                return nil
+            }
+            return method_getImplementation(method)
+        }
+        func empty(_ type: AnyClass) -> AnyObject? {
+            guard let made = class_createInstance(type, 0) else { return nil }
+            // One more owner, so that it is never given back twice.
+            return Unmanaged.passRetained(made as AnyObject).takeUnretainedValue()
+        }
+        guard let recordType = NSClassFromString("XCSynthesizedEventRecord"), let pathType = NSClassFromString("XCPointerEventPath"),
+              let newRecord = code(recordType, "initWithName:interfaceOrientation:"), let add = code(recordType, "addPointerEventPath:"),
+              let play = code(recordType, "synthesizeWithError:"), let newPath = code(pathType, "initForTouchAtPoint:offset:"),
+              let liftUp = code(pathType, "liftUpAtOffset:"), let bareRecord = empty(recordType) else { return false }
+
+        let record = unsafeBitCast(newRecord, to: NewRecord.self)(bareRecord, NSSelectorFromString("initWithName:interfaceOrientation:"), "twice", 1).takeUnretainedValue()
+        let down = 0.06
+        for start in [0, down + pause] {
+            guard let bare = empty(pathType) else { return false }
+            let path = unsafeBitCast(newPath, to: NewPath.self)(bare, NSSelectorFromString("initForTouchAtPoint:offset:"), point, start).takeUnretainedValue()
+            unsafeBitCast(liftUp, to: LiftUp.self)(path, NSSelectorFromString("liftUpAtOffset:"), start + down)
+            unsafeBitCast(add, to: AddPath.self)(record, NSSelectorFromString("addPointerEventPath:"), path)
+        }
+        let done = unsafeBitCast(play, to: Play.self)(record, NSSelectorFromString("synthesizeWithError:"), nil)
+        say("two taps, \(Int(pause * 1000)) ms between them: \(done)")
+        return done
     }
 
     func write(_ text: String) {
@@ -229,18 +269,24 @@ final class SafariWalk: XCTestCase {
     /// Two quick taps, as people do out of habit.
     func testTwice() {
         let site = ((try? String(contentsOfFile: "/tmp/this-site", encoding: .utf8)) ?? "4173").trimmingCharacters(in: .whitespacesAndNewlines)
-        let tag = "twice-\(site)"
-        guard begin(tag, on: site) else { return }
-        twice("mira", "\(tag)-02-chat")
-        twice("bubble", "\(tag)-03-buttons")
-        twice("composer", "\(tag)-04-keyboard")
-        closeKeyboard()
-        twice("smiley", "\(tag)-05-emojis")
-        twice("emoji", "\(tag)-06-two-emojis")
-        twice("smiley", "\(tag)-07-keyboard-again")
-        closeKeyboard()
-        twice("back", "\(tag)-08-list")
-        press("mira", "\(tag)-09-chat", then: "composer")
+        guard begin("twice-\(site)", on: site) else { return }
+        for pause in [0.08, 0.17] {
+            let tag = "twice-\(site)-\(Int(pause * 1000))"
+            if pause > 0.1 {
+                app.open(URL(string: "http://localhost:\(site)/")!)
+                sleep(4)
+                guard wait(for: "mira") else { return say("no list for \(tag)") }
+            }
+            twice("mira", "\(tag)-02-chat", pause: pause)
+            twice("bubble", "\(tag)-03-buttons", pause: pause)
+            twice("composer", "\(tag)-04-keyboard", pause: pause)
+            closeKeyboard()
+            twice("smiley", "\(tag)-05-emojis", pause: pause)
+            twice("emoji", "\(tag)-06-two-emojis", pause: pause)
+            twice("smiley", "\(tag)-07-keyboard-again", pause: pause)
+            closeKeyboard()
+            twice("back", "\(tag)-08-list", pause: pause)
+        }
     }
 
     func press(any labels: [String], in place: XCUIApplication, _ picture: String) -> Bool {

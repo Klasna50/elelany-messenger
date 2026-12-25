@@ -6,7 +6,7 @@ import path from "node:path";
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 const [root, here] = process.argv.slice(2);
 
-for (const [name, port] of [["new", 4173], ["released", 4174], ["plain", 4175]]) {
+for (const [name, port] of [["new", 4173], ["released", 4174], ["plain", 4175], ["nozoom", 4176]]) {
   http.createServer((request, answer) => {
     const url = request.url.split("?")[0];
     if (!/^\/(where|diary)$/.test(url)) fs.appendFileSync("/tmp/requests.log", `REQUEST ${new Date().toISOString().slice(11, 19)} ${port} ${request.method} ${url} ${(request.headers["user-agent"] || "").slice(-60)}\n`);
