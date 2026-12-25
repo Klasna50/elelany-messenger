@@ -241,6 +241,40 @@ if "return" in sys.argv:
                         say(f"round {number}: started anew {drawn()}")
     sys.exit(0)
 
+if "remedies" in sys.argv:
+    # What makes the web view draw again? The made-up app does what the intent says when it comes back.
+    adb("reverse", "tcp:4173", "tcp:4173")
+    say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + shell("dumpsys", "package", "com.google.android.webview").split("versionName=")[-1].split()[0])
+    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    wait_for("mira")
+    time.sleep(4)
+    settle()
+    ratio = page()["ratio"]
+
+    def drawn():
+        """How much there is to see between the phone's own bars. An empty page has next to nothing."""
+        picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("L")
+        wide, high = picture.size
+        return round(ImageStat.Stat(picture.crop((0, high // 8, wide, high * 7 // 8))).stddev[0], 1)
+
+    for turn in (1, 2):
+        for remedy in ("none", "invalidate", "invalidate-later", "pause-resume", "hide-show", "script", "script-later", "none", "preraster", "none-after-preraster", "no-preraster"):
+            before = pid()
+            shell("input", "keyevent", "3")
+            time.sleep(14)
+            shell("am", "start", "-n", f"{APP}/.MainActivity", "--es", "remedy", remedy)
+            seen = []
+            for wait in (0.6, 1, 2, 3):
+                time.sleep(wait)
+                seen.append(drawn())
+            say(f"turn {turn}, {remedy}: seen {seen}" + ("" if before == pid() else ", and the app is a new one"))
+            if seen[-1] <= 5:
+                shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+                time.sleep(2)
+                say(f"   after a touch {drawn()}")
+    print(shell("logcat", "-d", "-v", "time", "-s", "Remedy"), flush=True)
+    sys.exit(0)
+
 if "renderer" in sys.argv:
     adb("root")
     time.sleep(6)

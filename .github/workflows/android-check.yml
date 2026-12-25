@@ -48,6 +48,7 @@ jobs:
           cp android-check/watch.js dist/watch.js
           sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
           npx cap sync android
+          case "${{ inputs.parts }}" in *remedies*) cp android-check/MainActivity.java android/app/src/main/java/com/elelany/messenger/MainActivity.java;; esac
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
           (cd android && ./gradlew assembleRelease --no-daemon -q)
           bash android-check/sign.sh android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app.apk
