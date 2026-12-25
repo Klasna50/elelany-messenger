@@ -42,7 +42,7 @@
       const e = find[name](), q = e?.getBoundingClientRect();
       if (q?.width) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
     }
-    post("/where", JSON.stringify({ site: location.port, time: Date.now(), places, height: v.height, page: innerHeight, tapped: tapped || [] }));
+    post("/where", JSON.stringify({ site: location.port, time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, tapped: tapped || [] }));
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };
   addEventListener("DOMContentLoaded", () => {

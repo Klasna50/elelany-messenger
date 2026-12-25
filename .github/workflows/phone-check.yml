@@ -3,6 +3,9 @@ name: Try the phone app with made-up chats
 # Temporary, not for merging: the website in a simulated iPhone's Safari, next to the released one.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        default: safari chrome
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -40,6 +43,7 @@ jobs:
 
   walk:
     needs: build
+    if: contains(inputs.what || 'safari chrome', 'safari')
     strategy:
       fail-fast: false
       matrix:
@@ -121,3 +125,44 @@ jobs:
             ls -l /tmp/film-$name.mp4
             base64 -i /tmp/film-$name.mp4 | tr -d '\n' | fold -w 60000 | awk -v n=$name '{ print "VIDEO-" n " " NR " " $0 }'
           done
+
+  chrome:
+    needs: build
+    if: contains(inputs.what || 'safari chrome', 'chrome')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-check-sites
+          path: sites
+      - name: Start the simulated Android phone
+        env:
+          ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME" /tmp/shots
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 10
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Walk through the website in Chrome
+        timeout-minutes: 20
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          nohup node phone-check/serve.mjs sites phone-check > /tmp/serve.log 2>&1 &
+          sleep 2
+          python3 -u phone-check/chrome_walk.py "$ANDROID_HOME/platform-tools/adb"
+      - name: Print what moved
+        if: always()
+        run: cat /tmp/diary.log
+      - name: Print the pictures and the film
+        if: always()
+        run: |
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
+          base64 -w0 /tmp/film-chrome.mp4 | fold -w 60000 | awk '{ print "VIDEO-chrome " NR " " $0 }'
