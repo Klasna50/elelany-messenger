@@ -244,6 +244,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - `.github/workflows/testflight.yml` signs the iPhone app and sends it to TestFlight for the account holder only, never to the App Store. It needs the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (a team key with Admin access) and `APPLE_TEAM_ID`. The app itself has to be created once by hand in App Store Connect; Apple offers no other way.
 - Use `src/platform.ts` to tell where the app runs. Android serves the app from `https://localhost`, so "the address starts with http" does not mean "this is the website".
 - Capacitor packages are dev dependencies on purpose, so electron-builder does not pack them into the desktop apps.
+- UPRIGHT ONLY (2026-12-25): on its side a phone is wider than 768 px and got the computer's two columns, and the message box did not fit. So both apps stay upright (`screenOrientation` in `AndroidManifest.xml`, `UISupportedInterfaceOrientations` in `Info.plist`). To allow turning again, for videos for example, the layout has to look at the height as well.
 - Icons and launch pictures: `python3 build/make_mobile_icons.py`.
 - Still needed for the stores: notifications, account deletion in the app, reporting, blocking that the server enforces (today it is only kept on the device), a privacy policy page, a demo account for the reviewers.
 - Calls use STUN only, with no TURN server, so some calls on mobile data will not connect.
