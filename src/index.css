@@ -26,6 +26,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The website's "Install Elelany" banner stands above that bar, and never covers a chat's message box. */
+@media (max-width: 767px) {
+  body:has([data-phone-view]) .install-prompt {
+    display: none;
+  }
+
+  body:has([data-phone-view="list"]) .install-prompt {
+    display: block;
+    bottom: var(--below-tab-bar);
+  }
+}
+
 /* The phone's emoji and sticker picker. Open, it reaches from the keyboard's upper
    edge down to the bottom. The app's page gets shorter while the keyboard is up, so
    the picker then makes way by itself and the message box above it stays in place.

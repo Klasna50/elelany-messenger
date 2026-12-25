@@ -84,7 +84,7 @@ export default function InstallPrompt() {
   if (dismissed || (!deferred && !showIosHint)) return null;
 
   return (
-    <div className="elelany-lato fixed inset-x-3 bottom-3 z-[9999] mx-auto max-w-md rounded-2xl border border-orange-100 bg-white/95 p-3 shadow-2xl backdrop-blur sm:inset-x-auto sm:right-4 sm:w-[360px]">
+    <div className="install-prompt elelany-lato fixed inset-x-3 bottom-3 z-[9999] mx-auto max-w-md rounded-2xl border border-orange-100 bg-white/95 p-3 shadow-2xl backdrop-blur sm:inset-x-auto sm:right-4 sm:w-[360px]">
       <div className="flex items-start gap-3">
         <img src="/pwa-192.png" alt="" className="h-10 w-10 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
