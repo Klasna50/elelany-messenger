@@ -245,6 +245,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Use `src/platform.ts` to tell where the app runs. Android serves the app from `https://localhost`, so "the address starts with http" does not mean "this is the website".
 - Capacitor packages are dev dependencies on purpose, so electron-builder does not pack them into the desktop apps.
 - UPRIGHT ONLY (2026-12-25): on its side a phone is wider than 768 px and got the computer's two columns, and the message box did not fit. So both apps stay upright (`screenOrientation` in `AndroidManifest.xml`, `UISupportedInterfaceOrientations` in `Info.plist`). To allow turning again, for videos for example, the layout has to look at the height as well.
+- ANDROID ENDS THE PAGE: the page runs in a process of its own, and Android ends that one first when memory is short. Without an answer the whole app closes with it, also behind the question for the microphone. `MainActivity.java` opens the page anew instead, but not in the background and not twice within a minute. On the iPhone Capacitor does that by itself.
 - Icons and launch pictures: `python3 build/make_mobile_icons.py`.
 - Still needed for the stores: notifications, account deletion in the app, reporting, blocking that the server enforces (today it is only kept on the device), a privacy policy page, a demo account for the reviewers.
 - Calls use STUN only, with no TURN server, so some calls on mobile data will not connect.
@@ -278,6 +279,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Never scroll at once and then let the messages glide there from where they were ("FLIP"). That looked right in every browser on a computer, but an iPhone shows a new `scrollTop` a few pictures later than all other changes (WebKit bug 261692), so the whole chat jumped down before it glided up. Only a film of the simulated iPhone showed it.
 - The iPhone decodes a photo anew for every new `<img>`, and the place is white until then. Where a picture must not blink, the copy gets `decoding = "sync"`.
 - Whoever has "Reduce motion" switched on in the phone's settings sees no gliding.
+- CALL WINDOW: a phone's camera picture is upright, 9 by 16. At full width it was so tall that title and "End call" lay off the screen, on phones always and on a computer when the other one was on a phone. So title and buttons keep their height, and the pictures share the rest (`grid-rows-[auto_minmax(0,1fr)]` with `max-h-full` in `src/App.tsx`) and are cut to fit. Try changes there with upright pictures on both sides.
 - A sent message keeps its `local_client_id` when the server confirms it. It is the row's React key, and a new one would draw the message anew.
 - ORDER: the server gives a message its own time, which is a little later than the time it was sent here. So a message that is still on its way is sorted below the last one that has arrived (`mergeMessages`). Two that were sent quickly used to change places for a moment, on the computer too.
 - The preview of a file stays until the message can take its place, on the computer too.
