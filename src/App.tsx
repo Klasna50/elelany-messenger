@@ -12717,7 +12717,14 @@ export default function App() {
                 )}
               </div>
 
-              <button disabled={!activeConversation} onClick={sendMessage} className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300" type="button">
+              <button
+                disabled={!activeConversation}
+                // The keyboard stays open for the next message.
+                onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
+                onClick={sendMessage}
+                className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300"
+                type="button"
+              >
                 <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? "Save" : "Send"}</span></span>
               </button>
             </div>
