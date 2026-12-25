@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phone-check-two-machines
+  group: phone-check-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -99,7 +99,7 @@ jobs:
           walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
           pkill -INT -f "simctl io" || true
           sleep 5
-          walk -only-testing:PhoneCheck/PhoneCheck/test4Older
+          walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test7SignIn
       - name: Print the pictures
         if: always()
         run: |

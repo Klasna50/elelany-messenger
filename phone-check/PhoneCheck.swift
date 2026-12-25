@@ -202,6 +202,16 @@ final class PhoneCheck: XCTestCase {
         }
     }
 
+    func test7SignIn() {
+        app.launch()
+        sleep(12)
+        tap(341, 115, "7-01-signed-out")
+        tap(200, 489, "7-02-password", atOnce: true)
+        at(200, 450).press(forDuration: 0.05, thenDragTo: at(200, 300))
+        sleep(2)
+        shot("7-03-scrolled")
+    }
+
     func test5Photo() {
         app.launch()
         sleep(12)
