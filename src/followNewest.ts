@@ -7,6 +7,17 @@ const OWN_MS = 400;
 const REST_MS = 150;
 const SET_OUT_MS = 600;
 
+/** Resolves as soon as it is `ready`, and after `atMost` milliseconds in any case. */
+const once = (ready: () => boolean, atMost = Infinity) =>
+  new Promise<void>((done) => {
+    const latest = Date.now() + atMost;
+    const look = () => {
+      if (ready() || Date.now() > latest) done();
+      else window.setTimeout(look, 40);
+    };
+    look();
+  });
+
 /**
  * Keeps the place in a phone's chat. What is above the message box stays above it when the keyboard, the
  * emoji picker or the message box itself takes room. And whoever reads the newest message goes on seeing
@@ -55,16 +66,8 @@ export function followNewest(list: HTMLElement, content: Element) {
     }, patience);
   };
 
-  const once = (ready: () => boolean) =>
-    new Promise<void>((done) => {
-      const look = () => {
-        if (stopped || ready()) done();
-        else window.setTimeout(look, 40);
-      };
-      look();
-    });
   /** Resolves once neither a finger nor its swing moves the list. Until then an iPhone ignores any other place. */
-  const atRest = () => once(() => !fingers && Date.now() - lastMove > 120);
+  const atRest = () => once(() => stopped || (!fingers && Date.now() - lastMove > 120));
 
   const onScroll = () => {
     lastMove = Date.now();
@@ -146,8 +149,7 @@ export function followNewest(list: HTMLElement, content: Element) {
         list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
       }
       onceAtRest();
-      const latest = Date.now() + 1000;
-      return once(() => fromEnd() <= 1 || Date.now() > latest);
+      return once(() => stopped || fromEnd() <= 1, 1000);
     },
     atRest,
     /** `added` pixels of older messages have come in above, and the list was moved on by as much. */
@@ -164,6 +166,77 @@ export function followNewest(list: HTMLElement, content: Element) {
       window.clearTimeout(rest);
       sizes.disconnect();
       events.forEach(([name, handler]) => list.removeEventListener(name, handler));
+    },
+  };
+}
+
+/** Nearer to the end than this, a computer's chat goes along with what comes in. */
+const NEAR_THE_END = 180;
+
+/**
+ * The same for a computer, where nothing takes room from the chat by itself. So its place is never held here:
+ * the chat only goes to what is new, gently, and leaves that to the reader as soon as they scroll up.
+ */
+export function watchNewest(list: HTMLElement, content: Element): ReturnType<typeof followNewest> {
+  const end = () => list.scrollHeight - list.clientHeight;
+  const fromEnd = () => end() - list.scrollTop;
+  const since = Date.now();
+
+  // Before the latest message was added, that is: the observer below hears of it last.
+  let away = fromEnd();
+  let top = list.scrollTop;
+  let goal: number | null = null;
+  let rest = 0;
+
+  const follows = () => goal !== null || away < NEAR_THE_END;
+  const letGo = () => {
+    goal = null;
+  };
+  // A smooth scroll that got stuck is finished.
+  const onceAtRest = (patience: number) => {
+    window.clearTimeout(rest);
+    rest = window.setTimeout(() => {
+      if (goal !== null && fromEnd() > 1) list.scrollTop = list.scrollHeight;
+      letGo();
+      away = fromEnd();
+    }, patience);
+  };
+  const onScroll = () => {
+    // The app itself never goes up from here.
+    if (list.scrollTop < top) letGo();
+    top = list.scrollTop;
+    away = fromEnd();
+    if (goal !== null) onceAtRest(REST_MS);
+  };
+
+  const sizes = new ResizeObserver(() => {
+    away = fromEnd();
+  });
+  sizes.observe(list);
+  sizes.observe(content);
+  list.addEventListener("scroll", onScroll, { passive: true });
+
+  return {
+    follows,
+    canGlide: () => follows() && Date.now() - since > 800,
+    follow: () => undefined,
+    leave: letGo,
+    toEnd: (gently = true) => {
+      const way = fromEnd();
+      if (way > 0 && goal !== end()) {
+        const smooth = gently && canMove() && way < list.clientHeight * 3;
+        goal = smooth ? end() : null;
+        if (smooth) onceAtRest(SET_OUT_MS);
+        list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      }
+      return once(() => fromEnd() <= 1, 1000);
+    },
+    atRest: () => Promise.resolve(),
+    olderCame: () => Promise.resolve(),
+    stop: () => {
+      window.clearTimeout(rest);
+      sizes.disconnect();
+      list.removeEventListener("scroll", onScroll);
     },
   };
 }

@@ -1,5 +1,5 @@
 /**
- * How messages arrive in a phone's chat, after Apple's Messages: what was written leaves the message box and
+ * How messages arrive in a chat, after Apple's Messages: what was written leaves the message box and
  * becomes its bubble on the way, while the chat scrolls up to make room for it (`followNewest`).
  *
  * Only transforms and opacity change here, because a phone draws those by itself, however busy the app is.
@@ -13,10 +13,19 @@ const SET_OUT_MS = 40;
 /** A little behind the iPhone's own scrolling, or what flies would run over the message before. */
 const GENTLE = "cubic-bezier(0.35, 0.1, 0.2, 1)";
 
+/**
+ * On a computer's wide screen the text can stand far away from its bubble, and would dash across the whole chat.
+ * There it comes out of the message box a little `ASIDE` of its place instead. No phone is as wide as `FAR`.
+ */
+const FAR = 320;
+const ASIDE = 96;
+
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const canMove = () => !lessMotion.matches;
 
 const flying = new Set<() => void>();
+/** The reader scrolls the list by themselves. */
+const READER = ["touchmove", "wheel"];
 
 /** What comes in does not pop up. It rises too as long as the chat does not fill the screen, and so does not scroll. */
 export function appear(list: HTMLElement, message: Element) {
@@ -30,7 +39,12 @@ export function appear(list: HTMLElement, message: Element) {
 export function takeOff(editor: HTMLElement) {
   const box = editor.getBoundingClientRect();
   const style = getComputedStyle(editor);
-  const text = { x: box.left + parseFloat(style.paddingLeft), y: box.bottom - parseFloat(style.paddingBottom) };
+  // A computer's box is higher than what stands in it.
+  const written = document.createRange();
+  written.selectNodeContents(editor);
+  const last = Array.from(written.getClientRects()).pop();
+  const lastLine = last ? last.bottom + Math.max(0, parseFloat(style.lineHeight) - last.height) / 2 : box.bottom;
+  const text = { x: box.left + parseFloat(style.paddingLeft), y: Math.min(lastLine, box.bottom - parseFloat(style.paddingBottom)) };
   const picture = editor.querySelector("img")?.getBoundingClientRect();
   // An emoji from the phone's own keyboard is a letter among others.
   const letter = parseFloat(style.fontSize) * 1.15;
@@ -64,7 +78,9 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   // One and the same point here and there: the bottom left of the text, or of the first emoji.
   const from = emoji?.height ? start.emoji : start.text;
   const to = emoji?.height ? emoji : words;
-  const x = from.x - goal.left - size * (to.left - goal.left);
+  const way = from.x - goal.left - size * (to.left - goal.left);
+  const isFar = way < -FAR;
+  const x = isFar ? -ASIDE : way;
   const y = from.y - (goal.top - below) - size * (to.bottom - goal.top);
 
   // Everything below the name of the chat, which a long message must not cover.
@@ -92,11 +108,12 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   const timing: KeyframeAnimationOptions = { duration: MS, delay: SET_OUT_MS, fill: "backwards" };
   // Sideways a little sooner than up, which bends the way.
   ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.3, 0.3, 0.2, 1)" }, { transform: "none" }], timing);
+  if (isFar) ghost.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, duration: MS / 3 });
   const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], timing);
   paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], { ...timing, duration: MS / 2 });
   // "Type a message" comes back once the text has left.
   start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { ...timing, pseudoElement: "::before" });
-  message.animate([{ opacity: 0 }, { opacity: 1 }], MS);
+  const rest = message.animate([{ opacity: 0 }, { opacity: 1 }], MS);
   // The real one would come back by itself if anything went wrong.
   const hidden = bubble.animate([{ opacity: 0 }, { opacity: 0 }], MS * 5);
 
@@ -105,8 +122,9 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   const land = () => {
     if (!flying.delete(land)) return;
     room.disconnect();
-    list.removeEventListener("touchmove", land);
+    READER.forEach((event) => list.removeEventListener(event, land));
     hidden.cancel();
+    rest.finish();
     sky.remove();
   };
   // At once when its place is no longer where it was.
@@ -114,6 +132,6 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   flying.add(land);
   room.observe(list);
   room.observe(content);
-  list.addEventListener("touchmove", land, { passive: true });
+  READER.forEach((event) => list.addEventListener(event, land, { passive: true }));
   rise.onfinish = () => void there.then(land);
 }

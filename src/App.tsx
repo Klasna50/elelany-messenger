@@ -18,7 +18,7 @@ import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
-import { followNewest } from "./followNewest";
+import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
@@ -3535,8 +3535,8 @@ export default function App() {
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      if (newestRef.current ? newestRef.current.follows() : distanceFromBottom < 600) {
-        // On a phone the picture of a new message makes room for itself gently. One further up has pushed everything away.
+      if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
+        // The picture of a new message makes room for itself gently. One further up has pushed everything away.
         const isNew = newestRef.current?.canGlide() && messagesEndRef.current?.previousElementSibling?.contains(target);
         scrollToConversationBottom(isNew ? "smooth" : "auto");
       }
@@ -5907,8 +5907,8 @@ export default function App() {
   useEffect(() => {
     const list = messagesScrollRef.current;
     const content = messagesEndRef.current?.parentElement;
-    if (!phoneLayout || !list || !content) return;
-    const newest = followNewest(list, content);
+    if (!list || !content) return;
+    const newest = (phoneLayout ? followNewest : watchNewest)(list, content);
     newestRef.current = newest;
     return () => {
       newest.stop();
@@ -7374,8 +7374,8 @@ export default function App() {
       status: "uploading",
     }));
 
-    // On a phone the preview glides in, so it has to know its size.
-    if (phoneLayout) await picturesLoaded(batch.map((pending) => (pending.previewUrl ? `<img src="${pending.previewUrl}">` : "")));
+    // The preview glides in, so it has to know its size.
+    await picturesLoaded(batch.map((pending) => (pending.previewUrl ? `<img src="${pending.previewUrl}">` : "")));
     setPendingUploads((current) => [...current, ...batch]);
 
     let sentCount = 0;
@@ -7448,8 +7448,8 @@ export default function App() {
       // The preview stays until the message can take its place.
       const message = createdMessage as unknown as MessageRow;
       await picturesLoaded([message.body_html || ""]);
-      const preview = messagesScrollRef.current?.querySelector<HTMLElement>(`[data-upload="${pending.id}"]`);
-      if (phoneLayout && preview) takeOffRef.current = { id: message.id, from: takeOff(preview) };
+      const preview = messagesScrollRef.current?.querySelector<HTMLElement>(`[data-upload="${pending.id}"] .message-copy`);
+      if (preview) takeOffRef.current = { id: message.id, from: takeOff(preview) };
       removePendingUpload(pending.id);
       setConversationMessages(conversationId, [message]);
     }
@@ -7460,12 +7460,8 @@ export default function App() {
       await fetchSeenSummaries(conversationId);
     }
 
-    if (problems.length) {
-      setAttachmentStatus(problems.join(" "));
-    } else if (sentCount > 0 && !phoneLayout) {
-      setAttachmentStatus(`${sentCount} attachment${sentCount > 1 ? "s" : ""} sent.`);
-      window.setTimeout(() => setAttachmentStatus(""), 2200);
-    }
+    // What was sent shows in the chat. A line that says so would only push it up and down.
+    if (problems.length) setAttachmentStatus(problems.join(" "));
   };
 
   const handleAttachmentDrop = async (event: React.DragEvent<HTMLElement>) => {
@@ -8289,10 +8285,10 @@ export default function App() {
       local_client_id: tempId,
     } as LocalPendingMessage;
 
-    if (phoneLayout && editorRef.current) takeOffRef.current = { id: tempId, from: takeOff(editorRef.current) };
+    if (editorRef.current) takeOffRef.current = { id: tempId, from: takeOff(editorRef.current) };
     addPendingTextMessage(activeConversationId, optimisticMessage);
     setConversationMessages(activeConversationId, [optimisticMessage]);
-    scrollToConversationBottom(phoneLayout ? "smooth" : "auto");
+    scrollToConversationBottom();
 
     clearEditor();
     setTypingStatus(false);
@@ -9424,7 +9420,7 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
 
-  // On a phone the chat glides up for whatever comes, and what is sent sets out from the message box.
+  // The chat glides up for whatever comes, and what is sent sets out from the message box.
   useLayoutEffect(() => {
     const before = shownRef.current;
     const message = shownMessages[shownMessages.length - 1] as LocalPendingMessage | undefined;
@@ -9442,7 +9438,7 @@ export default function App() {
     const start = takeOffRef.current;
     const sent = start && messageRefs.current[start.id];
     if (sent) takeOffRef.current = null;
-    if (!phoneLayout || !list?.clientHeight || !newest?.follows()) return;
+    if (!list?.clientHeight || !newest?.follows()) return;
     if (sent) {
       fly(start.from, list, sent, newest.toEnd());
     } else if (shown.chat === before.chat && newest.canGlide() && (shown.count !== before.count || shown.separator !== before.separator)) {
@@ -12084,14 +12080,15 @@ export default function App() {
                 </div>
               )}
 
-              <div ref={messagesEndRef} className="h-3 shrink-0" aria-hidden="true" />
+              {/* Chrome must not hold on to what lies below the newest message, or the chat would jump to the next one. */}
+              <div ref={messagesEndRef} className="h-3 shrink-0 [overflow-anchor:none]" aria-hidden="true" />
             </div>
 
             {/* Typing indicator, pinned to the bottom-left of the message flow.
                 The sticky wrapper is zero-height and the label is absolutely
                 positioned inside it, so showing or hiding it can never change
                 the layout or scroll position — no jump, no flicker. */}
-            <div className="pointer-events-none sticky bottom-0 z-20 h-0" aria-live="polite">
+            <div className="pointer-events-none sticky bottom-0 z-20 h-0 [overflow-anchor:none]" aria-live="polite">
               <div
                 className={`absolute bottom-1 left-0 transition-opacity duration-200 ${typingIndicatorLabel ? "opacity-100" : "opacity-0"}`}
               >
