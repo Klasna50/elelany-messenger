@@ -1,0 +1,45 @@
+name: Look at the live website
+
+# Temporary, not for merging: opens the website's first page as everybody gets it, on a phone and on a computer.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/project-thread-1pgwqo
+    paths:
+      - ".github/workflows/live-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Which files does it name?
+        run: |
+          curl -sSL -D /tmp/headers -o /tmp/index.html https://elelany-messenger.netlify.app/
+          grep -i "^HTTP\|^date" /tmp/headers
+          grep -o 'assets/[^"]*' /tmp/index.html | sort -u | sed 's/^/NAMES /'
+          for f in $(grep -o 'assets/[^"]*\.js' /tmp/index.html | sort -u); do
+            curl -sSL -o /tmp/a.js "https://elelany-messenger.netlify.app/$f"; echo "SIZE $f $(wc -c < /tmp/a.js), server named $(grep -c 'supabase\.co' /tmp/a.js), double taps $(grep -c 'video, audio, \[contenteditable\]' /tmp/a.js)"
+          done
+      - name: How does it look?
+        run: |
+          mkdir -p /tmp/look && cd /tmp/look && npm init -y > /dev/null && npm install --silent playwright@1.66.1 && npx playwright install --with-deps webkit chromium > /tmp/install.log 2>&1 || tail -5 /tmp/install.log
+          cat > look.js <<'JS'
+          const { webkit, chromium, devices } = require("playwright");
+          (async () => {
+            for (const [name, browser, options] of [["iphone", webkit, devices["iPhone 15"]], ["android", chromium, devices["Pixel 7"]], ["computer", chromium, { viewport: { width: 1280, height: 800 } }]]) {
+              const b = await browser.launch(), page = await (await b.newContext(options)).newPage(), wrong = [];
+              page.on("pageerror", (e) => wrong.push(e.message)); page.on("console", (m) => m.type() === "error" && wrong.push(m.text()));
+              await page.goto("https://elelany-messenger.netlify.app/", { waitUntil: "networkidle" });
+              await page.waitForTimeout(1500);
+              console.log(`LOOK ${name}: buttons ${(await page.locator("button:visible").allInnerTexts()).join(" / ")}; errors ${JSON.stringify(wrong)}`);
+              console.log(`SCREEN ${name} ${(await page.screenshot({ type: "jpeg", quality: 55, scale: "css" })).toString("base64")}`);
+              await b.close();
+            }
+          })();
+          JS
+          node look.js
