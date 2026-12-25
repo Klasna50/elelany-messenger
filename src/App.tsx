@@ -9401,9 +9401,9 @@ export default function App() {
 
   useEffect(() => {
     if (earliestUnreadMessageId) {
-      // Whoever is looking at the newest message sees the next one come in. On a phone the line would only push the chat up and down.
+      // Whoever is looking at the newest message sees the next one come in, so the line would only push the chat up and down.
       const cameWhileReading = earliestUnreadMessageId !== unreadSeparatorMessageId && Boolean(messagesScrollRef.current?.clientHeight);
-      if (phoneLayout && cameWhileReading && newestRef.current?.canGlide()) return;
+      if (cameWhileReading && (phoneLayout || isMessengerTabActive()) && newestRef.current?.canGlide()) return;
       setDisplayedUnreadSeparatorMessageId(earliestUnreadMessageId);
       setUnreadSeparatorLeaving(false);
       return;
@@ -9677,6 +9677,16 @@ export default function App() {
           }
         }
 
+        @keyframes elelanyUnreadRibbonFold {
+          0% {
+            max-height: 34px;
+          }
+          100% {
+            max-height: 0;
+            margin-block: 0;
+          }
+        }
+
         .elelany-unread-separator {
           transform-origin: center;
           will-change: opacity, transform;
@@ -9689,6 +9699,14 @@ export default function App() {
         .elelany-unread-separator-exit {
           animation: elelanyUnreadRibbonOut 240ms ease-in both;
           pointer-events: none;
+        }
+
+        /* Coming back to the window: the line gives its room away little by little, so the chat does not jump. */
+        @media (min-width: 768px) {
+          .elelany-unread-separator-exit {
+            overflow: hidden;
+            animation: elelanyUnreadRibbonOut 240ms ease-in both, elelanyUnreadRibbonFold 240ms ease-in-out both;
+          }
         }
 
         .elelany-typing-dots i {

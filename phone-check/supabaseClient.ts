@@ -140,12 +140,15 @@ const val = (r: Row, path: string) => path.split(".").reduce((o: any, k) => o?.[
 
 const answers = ["Sounds good! 😀", "Ha, I was just thinking the same.", "Got it. This is an automatic demo reply.", "<b>Nice!</b> Try right-clicking a message to forward or edit it."];
 let a = 0;
+// As on the real server, every message that has been seen comes back as a change.
+const seen = (conv: string, mine: boolean) => db.messages.filter((m) => m.conversation_id === conv && (m.sender_id === ME) === mine && !m.seen_at)
+  .forEach((m) => { m.seen_at = new Date().toISOString(); changed("messages", "UPDATE", m); });
 const autoReply = (conv: string) => {
   const who = db.conversation_members.find((m) => m.conversation_id === conv && m.user_id !== ME)?.user_id;
   if (!who) return;
   const name = profile(who)?.display_name;
   setTimeout(() => { insert("message_reads", { message_id: db.messages.filter((m) => m.conversation_id === conv && m.sender_id === ME).pop()?.id, user_id: who });
-    db.messages.filter((m) => m.conversation_id === conv && m.sender_id === ME).forEach((m) => (m.seen_at = m.seen_at || new Date().toISOString()));
+    seen(conv, true);
     broadcast(`typing-${conv}`, "typing", { user_id: who, name, typing: true }); }, 900);
   setTimeout(() => { broadcast(`typing-${conv}`, "typing", { user_id: who, name, typing: false });
     const html = answers[a++ % answers.length]; insert("messages", { conversation_id: conv, sender_id: who, body_html: html, body_text: html.replace(/<[^>]+>/g, "") }); }, 2900);
@@ -226,7 +229,7 @@ class Query implements PromiseLike<any> {
 const unread = () => db.conversations.map((c) => ({ conversation_id: c.id, unread_count: db.messages.filter((m) => m.conversation_id === c.id && m.sender_id !== ME && !m.seen_at).length })).filter((r) => r.unread_count);
 const rpcs: Record<string, (p: any) => any> = {
   get_unread_conversation_counts: unread,
-  mark_conversation_seen: (p) => { db.messages.forEach((m) => { if (m.conversation_id === p.target_conversation_id && m.sender_id !== ME) m.seen_at = m.seen_at || new Date().toISOString(); }); return null; },
+  mark_conversation_seen: (p) => { seen(p.target_conversation_id, false); return null; },
   get_message_seen_summaries: (p) => db.messages.filter((m) => m.conversation_id === p.target_conversation_id && m.sender_id === ME).map((m) => {
     const others = db.conversation_members.filter((x) => x.conversation_id === m.conversation_id && x.user_id !== ME);
     return { message_id: m.id, seen_count: m.seen_at ? others.length : 0, total_other_members: others.length, seen_names: m.seen_at ? others.map((o) => profile(o.user_id)?.display_name) : [] };
