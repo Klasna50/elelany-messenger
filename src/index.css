@@ -26,8 +26,14 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* The website's "Install Elelany" banner stands above that bar, and never covers a chat's message box. */
 @media (max-width: 767px) {
+  /* What lies below the list shows through Safari's own bar. */
+  html:has([data-phone-view="list"]),
+  html:has([data-phone-view="settings"]) {
+    background: #f4f4f4;
+  }
+
+  /* The website's "Install Elelany" banner stands above the menu bar, and never covers a chat's message box. */
   body:has([data-phone-view]) .install-prompt {
     display: none;
   }

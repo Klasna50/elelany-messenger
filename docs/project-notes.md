@@ -281,3 +281,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - ORDER: the server gives a message its own time, which is a little later than the time it was sent here. So a message that is still on its way is sorted below the last one that has arrived (`mergeMessages`). Two that were sent quickly used to change places for a moment, on the computer too.
 - The preview of a file stays until the message can take its place, on the computer too.
 - On phones the line "Below are unread messages" shows when a chat with unread messages is opened, but no longer for a message that comes in while someone is reading at the end.
+
+### The website in a phone's browser, same day
+- The website gets the same phone screens, but a browser is not the app: its own bars take room, and an iPhone's keyboard lies over the page instead of making it shorter. So look at changes to the phone screens in Safari and Chrome too, best on a simulated phone, before they are released.
+- HEIGHT: nothing around the app may be higher than `100dvh`. `min-h-screen` was, by the height of Safari's address bar. That left a gap between message box and keyboard, and the page stayed pushed up when the keyboard had gone.
+- KEYBOARD: Safari slides the whole page up, top bar included, until the message box stands on the keyboard. In Android's browsers `interactive-widget=resizes-content` makes the page shorter instead, as in the app. `src/main.tsx` sets it for Android only: iPhones learn it with iOS 27.3, and in its beta a text field stayed behind the keyboard that way (webkit.org/b/259770). `pageGetsShorter` in `src/keyboardSpace.ts` tells the two apart.
+- An iPhone zooms in on fields whose text is smaller than 16 px and does not zoom out again. `maximum-scale=1` prevents that, and people can still zoom with two fingers there. On Android it would forbid that, so `src/main.tsx` sets it on iPhones only.
+- The banner "Install Elelany" lay over the message box. On phones it now shows only with the list of chats, above the floating bar (`data-phone-view`, `src/index.css`).

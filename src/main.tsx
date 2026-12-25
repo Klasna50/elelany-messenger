@@ -15,11 +15,16 @@ if (isWebsite) {
     .catch(() => undefined);
 }
 
+const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
+
 // An iPhone otherwise zooms in on every small text field, with no way back out.
 // In Safari two fingers still zoom: it keeps this limit only for its own zooming.
-if (isPhoneApp || /iPhone|iPod/.test(navigator.userAgent)) {
-  document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content += ", maximum-scale=1";
-}
+if (isPhoneApp || /iPhone|iPod/.test(navigator.userAgent)) viewport.content += ", maximum-scale=1";
+
+// In Android's browsers the keyboard then makes the page shorter, as it does in the
+// phone apps. Not for iPhones: they learn this with iOS 27.3, and in its beta a text
+// field stays behind the keyboard that way (webkit.org/b/259770).
+if (!isPhoneApp && /Android/.test(navigator.userAgent)) viewport.content += ", interactive-widget=resizes-content";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
