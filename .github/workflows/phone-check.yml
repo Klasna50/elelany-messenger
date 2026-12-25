@@ -34,8 +34,6 @@ jobs:
         run: |
           set -o pipefail
           cp phone-check/supabaseClient.ts src/supabaseClient.ts
-          sed -i '' 's/^const MS = 480;$/let MS = 480; (window as any).slowMotion = () => (MS = 6000);/' src/messageMotion.ts
-          grep -c slowMotion src/messageMotion.ts
           npx vite build --logLevel error
           npx cap sync ios
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
@@ -50,11 +48,14 @@ jobs:
 
   walk:
     needs: build
-    # Two kinds, because either of them can be without a free machine.
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-26, macos-15]
+        include:
+          - machine: macos-26
+            part: film
+          - machine: macos-15
+            part: rest
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 40
     steps:
@@ -102,18 +103,21 @@ jobs:
               -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 "$@" 2>&1 \
               | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-300
           }
-          xcrun simctl io "$PHONE" recordVideo --codec h264 --force /tmp/film.mov 2>&1 | sed "s/^/FILM /" &
-          walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
-          pkill -INT -f "simctl io" || true
-          sleep 5
-          walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test3KeyboardStays \
-            -only-testing:PhoneCheck/PhoneCheck/test2Panel
+          if [ "${{ matrix.part }}" = film ]; then
+            xcrun simctl io "$PHONE" recordVideo --codec h264 --force /tmp/film.mov 2>&1 | sed "s/^/FILM /" &
+            walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
+            pkill -INT -f "simctl io" || true
+            sleep 5
+          else
+            walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test3KeyboardStays \
+              -only-testing:PhoneCheck/PhoneCheck/test2Panel
+          fi
       - name: Print the pictures
         if: always()
         run: |
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
       - name: Print the film
-        if: always()
+        if: always() && matrix.part == 'film'
         run: |
           ls -l /tmp/film.mov
           avconvert --preset Preset640x480 --source /tmp/film.mov --output /tmp/film.mp4

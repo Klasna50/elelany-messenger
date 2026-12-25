@@ -159,7 +159,7 @@ final class PhoneCheck: XCTestCase {
         tap(200, 200, "4-05-panel-closed")
     }
 
-    /// Filmed as well. The last part is slowed down, for sharp pictures of the way.
+    /// Filmed as well. The last part opens chats and calls the keyboard, which must leave the newest message in view.
     func test6Glide() {
         app.launch()
         sleep(12)
@@ -188,16 +188,18 @@ final class PhoneCheck: XCTestCase {
         say("sends a sticker")
         at(150, high + 200).tap()
         sleep(6)
-        at(124, high).tap()
-        sleep(2)
-        app.typeText("Slow")
-        at(-30, sendButton() ?? high).tap()
-        sleep(5)
-        app.typeText("Now in slow motion")
-        say("sends slowly")
-        at(-30, sendButton() ?? high).tap()
-        for i in 10...30 { shot("6-\(i)-slow") }
-        diary("6-diary")
+        diary("6-diary-1")
+        for round in 2...5 {
+            at(20, 90).tap()
+            sleep(2)
+            at(180, 508).tap()
+            sleep(3)
+            say("calls the keyboard")
+            at(180, (sendButton() ?? 811) - 50).tap()
+            sleep(2)
+            shot("6-2\(round)-keyboard")
+            diary("6-diary-\(round)")
+        }
     }
 
     func test5Photo() {
