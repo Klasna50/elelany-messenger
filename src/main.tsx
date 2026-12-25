@@ -15,6 +15,13 @@ if (isWebsite) {
     .catch(() => undefined);
 }
 
+// An iPhone otherwise zooms in on every small text field, with no way back out,
+// and lets the whole screen be dragged up and down like a web page.
+if (isPhoneApp) {
+  document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content += ", maximum-scale=1";
+  document.documentElement.style.overscrollBehavior = "none";
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
