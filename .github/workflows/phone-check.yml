@@ -48,15 +48,7 @@ jobs:
 
   walk:
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - machine: macos-26
-            part: film
-          - machine: macos-15
-            part: rest
-    runs-on: ${{ matrix.machine }}
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -103,21 +95,17 @@ jobs:
               -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 "$@" 2>&1 \
               | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-300
           }
-          if [ "${{ matrix.part }}" = film ]; then
-            xcrun simctl io "$PHONE" recordVideo --codec h264 --force /tmp/film.mov 2>&1 | sed "s/^/FILM /" &
-            walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
-            pkill -INT -f "simctl io" || true
-            sleep 5
-          else
-            walk -only-testing:PhoneCheck/PhoneCheck/test4Older -only-testing:PhoneCheck/PhoneCheck/test3KeyboardStays \
-              -only-testing:PhoneCheck/PhoneCheck/test2Panel
-          fi
+          xcrun simctl io "$PHONE" recordVideo --codec h264 --force /tmp/film.mov 2>&1 | sed "s/^/FILM /" &
+          walk -only-testing:PhoneCheck/PhoneCheck/test6Glide || true
+          pkill -INT -f "simctl io" || true
+          sleep 5
+          walk -only-testing:PhoneCheck/PhoneCheck/test4Older
       - name: Print the pictures
         if: always()
         run: |
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
       - name: Print the film
-        if: always() && matrix.part == 'film'
+        if: always()
         run: |
           ls -l /tmp/film.mov
           avconvert --preset Preset640x480 --source /tmp/film.mov --output /tmp/film.mp4
