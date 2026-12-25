@@ -50,8 +50,9 @@ jobs:
         include:
           - { machine: xcode-27, system: newest }
           - { machine: macos-26, system: iOS-26-2 }
+          - { machine: macos-15, system: iOS-18-6 }
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -90,7 +91,7 @@ jobs:
           done
           mkdir -p /tmp/shots
       - name: Walk through it
-        timeout-minutes: 24
+        timeout-minutes: 30
         run: |
           nohup node phone-check/serve.mjs sites phone-check > /tmp/serve.log 2>&1 &
           sleep 2
@@ -112,6 +113,8 @@ jobs:
           open_site 4173
           film new; walk testNew || true; cut_film
           open_site 4173
+          film rest; walk testRest || true; cut_film
+          open_site 4173
           film home; walk testHomeScreen || true; cut_film
       - name: Print the pictures
         if: always()
@@ -124,7 +127,7 @@ jobs:
       - name: Print the films
         if: always()
         run: |
-          for name in new home; do
+          for name in new rest home; do
             [ -f /tmp/film-$name.mov ] || continue
             avconvert --preset Preset640x480 --source /tmp/film-$name.mov --output /tmp/film-$name.mp4
             ls -l /tmp/film-$name.mp4

@@ -57,8 +57,8 @@ final class SafariWalk: XCTestCase {
 
     @discardableResult
     func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil, quiet: Bool = false) -> Bool {
-        guard let place = page()?.places[name] else {
-            say("no \(name) for \(picture), only \(page()?.places.keys.sorted() ?? [])")
+        guard let page = page(), let place = page.places[name], place[1] > 0, place[1] < page.height else {
+            say("no \(name) in view for \(picture), only \(self.page()?.places.keys.sorted() ?? [])")
             return false
         }
         at(place[0], top + place[1]).tap()
@@ -87,11 +87,12 @@ final class SafariWalk: XCTestCase {
         sleep(2)
     }
 
-    func walk(_ tag: String, on site: String) {
+    func begin(_ tag: String, on site: String) -> Bool {
         self.site = site
         guard wait(for: "mira") else {
             shot("\(tag)-00-nothing")
-            return XCTFail("the page has not come up")
+            XCTFail("the page has not come up")
+            return false
         }
         sleep(3)
         shot("\(tag)-01-list", wide: 402)
@@ -102,6 +103,12 @@ final class SafariWalk: XCTestCase {
         }
         if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
         say("the page begins at \(top), seen \(page()?.height ?? 0)")
+        return true
+    }
+
+    /// Writing, sending, emojis, scrolling.
+    func walk(_ tag: String, on site: String) {
+        guard begin(tag, on: site) else { return }
         // In the released version the banner stands in front of the message box.
         if tag == "live" { press("dismiss", "live-01-banner-closed") }
         press("mira", "\(tag)-02-chat", then: "composer")
@@ -128,6 +135,12 @@ final class SafariWalk: XCTestCase {
         shot("\(tag)-12-scrolled")
         press("composer", "\(tag)-13-keyboard-while-reading")
         closeKeyboard()
+    }
+
+    /// Answering, the search for animated emojis, going in and out of a chat, settings, search.
+    func walkOn(_ tag: String, on site: String) {
+        guard begin("\(tag)-b", on: site) else { return }
+        press("mira", "\(tag)-19-chat", then: "composer")
         press("bubble", "\(tag)-20-message-buttons")
         press("more", "\(tag)-21-more")
         press("answer", "\(tag)-21-answer", atOnce: true)
@@ -154,6 +167,8 @@ final class SafariWalk: XCTestCase {
 
     func testNew() { walk("new", on: "4173") }
 
+    func testRest() { walkOn("new", on: "4173") }
+
     func testLive() { walk("live", on: "4174") }
 
     func press(any labels: [String], in place: XCUIApplication, _ picture: String) -> Bool {
@@ -171,7 +186,9 @@ final class SafariWalk: XCTestCase {
 
     /// The website as an app on the home screen, which is how its own banner tells people to use it.
     func testHomeScreen() {
-        guard wait(for: "mira") else { return XCTFail("the page has not come up") }
+        guard begin("home-a", on: "4173") else { return }
+        // Its own words would be taken for Safari's button.
+        press("dismiss", "home-a-banner-closed")
         let share = app.buttons["ShareButton"]
         if share.waitForExistence(timeout: 3) && share.isHittable {
             share.tap()

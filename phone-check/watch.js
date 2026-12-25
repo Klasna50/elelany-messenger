@@ -4,6 +4,11 @@
   let was = "", tapped = null;
   const post = (to, body) => fetch(to, { method: "POST", body, keepalive: true }).catch(() => {});
   const button = (test) => [...document.querySelectorAll("button")].find((b) => b.offsetParent && test(b.getAttribute("aria-label") || "", (b.innerText || "").trim()));
+  // Only what is in view of the chat's list, not what lies below the message box or above the chat's name.
+  const inView = (e) => {
+    const q = e.getBoundingClientRect(), middle = q.top + q.height / 2, box = document.querySelector(".composer-shell");
+    return e.offsetParent && getComputedStyle(e.parentElement).visibility !== "hidden" && middle > 100 && middle < box.getBoundingClientRect().top - 12;
+  };
   const find = {
     mira: () => button((label, text) => /^Mira/.test(text)),
     name: () => document.querySelector("main [class*=truncate]"),
@@ -16,8 +21,8 @@
     search: () => [...document.querySelectorAll("aside input")].find((e) => e.offsetParent),
     close: () => button((label) => label === "Close settings"),
     dismiss: () => button((label) => label === "Dismiss"),
-    bubble: () => [...document.querySelectorAll(".message-flow-surface .message-copy")].filter((e) => e.offsetParent && e.getBoundingClientRect().top > 70).pop(),
-    more: () => [...document.querySelectorAll('button[aria-label="More message actions"]')].filter((e) => e.offsetParent && getComputedStyle(e.parentElement).visibility !== "hidden").pop(),
+    bubble: () => [...document.querySelectorAll(".message-flow-surface .message-copy")].filter(inView).pop(),
+    more: () => [...document.querySelectorAll('button[aria-label="More message actions"]')].filter(inView).pop(),
     answer: () => button((label, text) => /^Answer/.test(text)),
     animated: () => document.querySelector(".phone-picker[data-open]") && button((label, text) => text === "Animated"),
     find: () => document.querySelector(".phone-picker[data-open]") && button((label) => label === "Search animated emojis"),
