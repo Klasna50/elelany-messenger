@@ -87,6 +87,9 @@ def walk(tag, site):
     if page()["tapped"]:
         top = (150 - page()["tapped"][1]) * ratio
     say(f"the page begins at {top / ratio}, ratio {ratio}")
+    # In the released version the banner stands in front of the message box.
+    if tag == "live":
+        press("dismiss", "live-01-banner-closed")
     press("mira", f"{tag}-02-chat")
     press("composer", f"{tag}-03-keyboard", True)
     write("Hello there")
@@ -108,6 +111,7 @@ def walk(tag, site):
     back(f"{tag}-14-keyboard-away")
     back(f"{tag}-15-back-to-list")
     press("settings", f"{tag}-16-settings")
+    back(f"{tag}-17-back-in-settings")
 
 
 adb("root")
@@ -115,6 +119,7 @@ time.sleep(4)
 adb("wait-for-device")
 shell("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
 shell("am", "set-debug-app", "--persistent", "com.android.chrome")
+shell("pm", "grant", "com.android.chrome", "android.permission.POST_NOTIFICATIONS")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 for port in ("4173", "4174"):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")

@@ -91,6 +91,8 @@ final class SafariWalk: XCTestCase {
         sleep(1)
         if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
         say("the page begins at \(top), seen \(page()?.height ?? 0)")
+        // In the released version the banner stands in front of the message box.
+        if tag == "live" { press("dismiss", "live-01-banner-closed") }
         press("mira", "\(tag)-02-chat")
         press("composer", "\(tag)-03-keyboard", atOnce: true)
         write("Hello there")
@@ -113,6 +115,10 @@ final class SafariWalk: XCTestCase {
         closeKeyboard()
         press("back", "\(tag)-14-list-again")
         press("settings", "\(tag)-15-settings")
+        press("close", "\(tag)-16-settings-closed")
+        press("search", "\(tag)-17-search")
+        closeKeyboard()
+        shot("\(tag)-18-search-left")
     }
 
     func testNew() { walk("new", on: "4173") }

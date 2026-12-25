@@ -13,6 +13,9 @@
     emoji: () => document.querySelector(".phone-picker[data-open] button img")?.closest("button"),
     back: () => button((label) => label === "Back to chats"),
     settings: () => button((label) => label === "Settings"),
+    search: () => [...document.querySelectorAll("aside input")].find((e) => e.offsetParent),
+    close: () => button((label) => label === "Close settings"),
+    dismiss: () => button((label) => label === "Dismiss"),
   };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
