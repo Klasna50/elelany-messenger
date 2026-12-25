@@ -40,4 +40,9 @@ if (onTouchScreen()) {
 
   window.addEventListener("mousedown", onPress, true);
   window.addEventListener("click", onClick, true);
+
+  // Safari zooms in on what a double tap hit, unless the page has dealt with the click. Two fingers still zoom.
+  window.addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("a, label, input, video, audio, [contenteditable]")) event.preventDefault();
+  });
 }
