@@ -198,6 +198,9 @@ final class SafariWalk: XCTestCase {
         }
         twice("composer", "\(tag)-03-keyboard-twice")
         closeKeyboard()
+        twice("smiley", "\(tag)-04-smiley-twice")
+        press("composer", "\(tag)-04-box-after-it")
+        closeKeyboard()
         press("smiley", "\(tag)-04-emojis", quiet: true)
         sleep(1)
         press("smiley", "\(tag)-05-keyboard-again")
