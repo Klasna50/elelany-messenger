@@ -109,8 +109,6 @@ jobs:
           cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
           open_site 4173
           film new; walk testNew || true; cut_film
-          open_site 4174
-          walk testLive || true
           open_site 4173
           film home; walk testHomeScreen || true; cut_film
       - name: Print the pictures

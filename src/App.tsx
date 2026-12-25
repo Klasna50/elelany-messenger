@@ -19,7 +19,7 @@ import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
-import { afterKeyboardCame } from "./keyboardSpace";
+import { afterKeyboardCame, makesRoomForKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -6213,7 +6213,7 @@ export default function App() {
   }, [animatedEmojiRecents]);
 
   const focusEditor = () => {
-    editorRef.current?.focus();
+    editorRef.current?.focus({ preventScroll: makesRoomForKeyboard() });
   };
 
   const runEditorCommand = (command: string) => {
@@ -8389,9 +8389,7 @@ export default function App() {
     setStickerManagerOpen(false);
     setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
-    window.setTimeout(() => {
-      editorRef.current?.focus();
-    }, 0);
+    window.setTimeout(focusEditor, 0);
   };
 
   const deleteMessage = async (message: MessageRow) => {
@@ -8681,9 +8679,7 @@ export default function App() {
     setOpenPicker(null);
     setStickerManagerOpen(false);
 
-    window.setTimeout(() => {
-      editorRef.current?.focus();
-    }, 0);
+    window.setTimeout(focusEditor, 0);
   };
 
   const startAnswerMessage = (message: MessageRow) => startComposerContext("answer", message);

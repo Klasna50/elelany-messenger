@@ -117,12 +117,28 @@ final class SafariWalk: XCTestCase {
         press("smiley", "\(tag)-08-emojis", atOnce: true)
         press("emoji", "\(tag)-09-emoji-written")
         press("smiley", "\(tag)-10-smiley-again", atOnce: true)
+        // At the end of the chat a finger must not pull the whole page along.
+        at(200, 330).press(forDuration: 0.05, thenDragTo: at(200, 130))
+        sleep(1)
+        shot("\(tag)-10-pulled")
         closeKeyboard()
         shot("\(tag)-11-keyboard-away")
         at(200, 300).press(forDuration: 0.05, thenDragTo: at(200, 620))
         sleep(2)
         shot("\(tag)-12-scrolled")
         press("composer", "\(tag)-13-keyboard-while-reading")
+        closeKeyboard()
+        press("bubble", "\(tag)-20-message-buttons")
+        press("more", "\(tag)-21-more")
+        press("answer", "\(tag)-21-answer", atOnce: true)
+        closeKeyboard()
+        press("smiley", "\(tag)-22-panel-from-rest", atOnce: true)
+        press("animated", "\(tag)-23-animated")
+        press("find", "\(tag)-24-find", atOnce: true)
+        write("cat")
+        shot("\(tag)-25-found")
+        press("cancel", "\(tag)-26-find-left", atOnce: true)
+        press("smiley", "\(tag)-27-keyboard-again", atOnce: true)
         closeKeyboard()
         press("back", "\(tag)-14-list-again", then: "mira")
         for i in 1...4 {
@@ -175,10 +191,11 @@ final class SafariWalk: XCTestCase {
             sleep(2)
             shot("home-c-view-more")
         }
-        for _ in 0..<4 where !(add.exists && add.isHittable) {
-            at(200, 760).press(forDuration: 0.05, thenDragTo: at(200, 400))
+        for _ in 0..<5 where !(add.exists && add.frame.minY > 0 && add.frame.maxY < 820) {
+            at(200, 760).press(forDuration: 0.05, thenDragTo: at(200, 480))
             sleep(1)
         }
+        shot("home-c-looked-for")
         guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
         XCUIDevice.shared.press(.home)
         sleep(2)

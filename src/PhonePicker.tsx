@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type SyntheticEvent } from "react";
-import { isKeyboardUp, isTyping, keyboardCover, keyboardTop } from "./keyboardSpace";
+import { isKeyboardUp, isTyping, keyboardCover, keyboardTop, makesRoomForKeyboard } from "./keyboardSpace";
 import { PickerIcon } from "./pickerIcons";
 
 export type PickerTab = "emojis" | "stickers" | "animated";
@@ -15,6 +15,7 @@ const TABS: { id: PickerTab; label: string; cell: number; picture: string }[] = 
 ];
 
 const HOLD_MS = 450;
+const focusInPlace = (field: HTMLInputElement | null) => field?.focus({ preventScroll: makesRoomForKeyboard() });
 const ROUND_BUTTON = "flex h-10 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-black/5";
 
 type Props = {
@@ -253,7 +254,7 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
       {searching ? (
         <div className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
           <input
-            autoFocus
+            ref={focusInPlace}
             type="text"
             inputMode="search"
             enterKeyHint="done"

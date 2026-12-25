@@ -47,13 +47,14 @@ body {
 /* The phone's emoji and sticker picker. Open, it reaches from the keyboard's upper
    edge down to the bottom. The app's page gets shorter while the keyboard is up, so
    the picker then makes way by itself and the message box above it stays in place.
-   Closed, it is the room below the message box for the phone's home bar. */
+   Closed, it is the room below the message box for the phone's home bar, and for the
+   keyboard in an iPhone's browser, which lays it over the page (keyboardSpace.ts). */
 .phone-picker {
   --home-bar: 0px;
   --picker-height: clamp(var(--home-bar), 100dvh - var(--keyboard-top), 60dvh);
   position: relative;
   flex-shrink: 0;
-  height: var(--home-bar);
+  height: max(var(--home-bar), var(--keyboard-room, 0px));
   overflow: hidden;
   touch-action: manipulation;
   user-select: none;
@@ -108,8 +109,14 @@ body {
   padding-bottom: max(6px, var(--home-bar) - 14px);
 }
 
-.phone-picker[data-slides] {
+.phone-picker[data-slides],
+:root[data-makes-room] .phone-picker:not([data-open]) {
   transition: height 0.22s ease-out;
+}
+
+/* Otherwise a finger at the end of the chat would pull the whole page along. */
+:root[data-makes-room] .message-flow-surface {
+  overscroll-behavior-y: contain;
 }
 
 .phone-picker[data-slides]:not([data-open]) > .phone-picker-panel {

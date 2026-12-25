@@ -1,9 +1,19 @@
-import { isPhoneApp, onTouchScreen } from "./platform";
+import { isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
 
 /** The keyboard makes the page shorter. Only in an iPhone's browser it lies over the page, which keeps its height. */
 const pageGetsShorter = isPhoneApp || /Android/.test(navigator.userAgent);
+
+/**
+ * There the browser slides the whole page up, top bar included, until the message box can be seen. On a phone the
+ * page stays in its place instead, and makes room for the keyboard by itself, below the message box.
+ */
+export const makesRoomForKeyboard = () => !pageGetsShorter && onTouchScreen() && onPhoneLayout();
+
+const MESSAGE_BOX = ".composer-copy";
+// Next to a real keyboard none ever comes up on the screen.
+const LONGEST_WAIT = 2500;
 
 const STORAGE_KEY = "elelany_keyboard_height_v1";
 // Anything less is a browser's own bar sliding away.
@@ -42,6 +52,50 @@ function measure() {
   if (!isKeyboardUp()) return;
   keyboardHeight = Math.round(fullHeight - visibleHeight());
   window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
+  fitRoom();
+}
+
+const isWriting = () => Boolean(document.activeElement?.matches(MESSAGE_BOX));
+
+/** The room below the message box. It grows and shrinks as fast as the keyboard slides (index.css). */
+function makeRoom(height: number) {
+  document.documentElement.style.setProperty("--keyboard-room", `${height}px`);
+}
+
+/** The room gets its true height once the keyboard has come, and closes if none comes. */
+function fitRoom() {
+  if (!isWriting() || !makesRoomForKeyboard()) return;
+  makeRoom(isKeyboardUp() ? keyboardHeight : 0);
+  if (isKeyboardUp() && window.scrollY) window.scrollTo(0, 0);
+}
+
+if (!pageGetsShorter && onTouchScreen()) {
+  document.documentElement.dataset.makesRoom = "";
+  let waiting = 0;
+  let pulled = 0;
+
+  // The cursor that a tap brings by itself would make the page slide.
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      if (makesRoomForKeyboard()) (event.target as Element).closest<HTMLElement>(MESSAGE_BOX)?.focus({ preventScroll: true });
+    },
+    true
+  );
+  document.addEventListener("focusin", () => {
+    if (!isWriting() || !makesRoomForKeyboard()) return;
+    makeRoom(expectedHeight());
+    waiting = window.setTimeout(fitRoom, LONGEST_WAIT);
+  });
+  document.addEventListener("focusout", () => {
+    window.clearTimeout(waiting);
+    makeRoom(0);
+  });
+  // A finger can still pull the page up.
+  window.addEventListener("scroll", () => {
+    window.clearTimeout(pulled);
+    pulled = window.setTimeout(() => isKeyboardUp() && fitRoom(), 150);
+  });
 }
 
 /** A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. */
@@ -68,13 +122,12 @@ if (onTouchScreen()) {
 
 /** Calls `then` once the keyboard has come up. Returns what calls it off again. */
 export function afterKeyboardCame(then: () => void) {
-  if (!pageGetsShorter) {
+  if (!onTouchScreen()) {
     then();
     return () => undefined;
   }
 
-  // Next to a real keyboard none ever comes up on the screen.
-  const longest = window.setTimeout(finish, 2500);
+  const longest = window.setTimeout(finish, LONGEST_WAIT);
   let sliding = 0;
   function onResize() {
     window.clearTimeout(sliding);
@@ -84,11 +137,13 @@ export function afterKeyboardCame(then: () => void) {
     window.clearTimeout(longest);
     window.clearTimeout(sliding);
     window.removeEventListener("resize", onResize);
+    window.visualViewport?.removeEventListener("resize", onResize);
   }
   function finish() {
     stop();
     then();
   }
   window.addEventListener("resize", onResize);
+  window.visualViewport?.addEventListener("resize", onResize);
   return stop;
 }

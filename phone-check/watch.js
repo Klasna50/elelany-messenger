@@ -16,6 +16,12 @@
     search: () => [...document.querySelectorAll("aside input")].find((e) => e.offsetParent),
     close: () => button((label) => label === "Close settings"),
     dismiss: () => button((label) => label === "Dismiss"),
+    bubble: () => [...document.querySelectorAll(".message-flow-surface .message-copy")].filter((e) => e.offsetParent && e.getBoundingClientRect().top > 70).pop(),
+    more: () => [...document.querySelectorAll('button[aria-label="More message actions"]')].filter((e) => e.offsetParent && getComputedStyle(e.parentElement).visibility !== "hidden").pop(),
+    answer: () => button((label, text) => /^Answer/.test(text)),
+    animated: () => document.querySelector(".phone-picker[data-open]") && button((label, text) => text === "Animated"),
+    find: () => document.querySelector(".phone-picker[data-open]") && button((label) => label === "Search animated emojis"),
+    cancel: () => button((label, text) => text === "Cancel"),
   };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
