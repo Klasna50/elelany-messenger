@@ -1,0 +1,150 @@
+"""Temporary: walks through the Android app on a simulated phone, with made-up chats.
+The page itself tells where things are (watch.js, by way of /tmp/where.json)."""
+import io, json, re, subprocess, sys, time
+from PIL import Image
+
+ADB = sys.argv[1]
+APP = "com.elelany.messenger"
+
+
+def adb(*words, **more):
+    return subprocess.run([ADB, *words], capture_output=True, **more).stdout
+
+
+def shell(*words):
+    return adb("shell", *words).decode(errors="replace").strip()
+
+
+def say(text):
+    print("STEP", time.strftime("%H:%M:%S"), text, flush=True)
+
+
+def page():
+    try:
+        return json.load(open("/tmp/where-4173.json"))
+    except (OSError, ValueError):
+        return {"site": "", "time": 0, "places": {}, "height": 0, "page": 0, "ratio": 1, "tapped": []}
+
+
+def front():
+    found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*?\s(\S+/\S+)", shell("dumpsys", "activity", "activities"))
+    return found.group(1) if found else "?"
+
+
+def shot(name, wide=300):
+    picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB")
+    picture.resize((wide, wide * picture.height // picture.width), Image.LANCZOS).save(f"/tmp/shots/{name}.jpg", quality=55)
+    now = page()
+    say(f"picture {name}, seen {now['height']:.0f} of {now['page']}, keyboard {'mInputShown=true' in shell('dumpsys', 'input_method')}, in front {front()}")
+
+
+def fresh():
+    for _ in range(40):
+        if time.time() * 1000 - page()["time"] < 1200:
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def wait_for(name, seconds=90):
+    for _ in range(seconds):
+        if name in page()["places"] and time.time() * 1000 - page()["time"] < 3000:
+            return True
+        time.sleep(1)
+    return False
+
+
+def press(name, picture, at_once=False, rest=2.0):
+    fresh()
+    now = page()
+    if name not in now["places"]:
+        say(f"no {name} for {picture}, only {sorted(now['places'])}")
+        return False
+    x, y = now["places"][name]
+    # The app fills the whole screen, so the page begins at its corner.
+    shell("input", "tap", str(round(x * now["ratio"])), str(round(y * now["ratio"])))
+    if at_once:
+        shot(f"{picture}-at-once")
+    time.sleep(rest)
+    shot(picture)
+    return True
+
+
+def write(text):
+    shell("input", "text", text.replace(" ", "%s"))
+    time.sleep(1)
+
+
+def back(picture):
+    shell("input", "keyevent", "4")
+    time.sleep(2)
+    shot(picture)
+
+
+def home_again():
+    if APP not in front():
+        shell("am", "start", "-n", f"{APP}/.MainActivity")
+        time.sleep(3)
+
+
+adb("reverse", "tcp:4173", "tcp:4173")
+shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + shell("dumpsys", "package", "com.google.android.webview").split("versionName=")[-1].split()[0])
+adb("logcat", "-c")
+say(shell("am", "start", "-W", "-n", f"{APP}/.MainActivity").replace("\n", " "))
+if not wait_for("mira"):
+    shot("00-nothing", 412)
+    say("the page has not come up")
+    sys.exit(1)
+film = subprocess.Popen([ADB, "shell", "screenrecord", "--time-limit", "100", "--size", "540x1200", "--bit-rate", "1500000", "/sdcard/film.mp4"])
+time.sleep(5)
+shot("01-list", 412)
+press("mira", "02-chat")
+press("composer", "03-keyboard", True)
+write("Hello there")
+shot("04-written")
+press("send", "05-sent", True)
+time.sleep(4)
+shot("06-answered")
+press("smiley", "07-emojis", True)
+press("emoji", "08-emoji-written")
+press("smiley", "09-keyboard-again", True)
+write("ok")
+press("send", "10-sent-with-emoji")
+back("11-back-closes-keyboard")
+shell("input", "swipe", "540", "900", "540", "1700", "200")
+time.sleep(2)
+shot("12-scrolled")
+shell("input", "swipe", "540", "1700", "540", "700", "200")
+time.sleep(2)
+press("bubble", "13-message-buttons")
+press("attach", "14-choose-a-file", rest=4)
+back("15-back-from-files")
+home_again()
+press("call", "16-call", rest=5)
+back("17-back-from-permission")
+home_again()
+press("endcall", "18-call-ended")
+film.wait()
+adb("pull", "/sdcard/film.mp4", "/tmp/film-app.mp4")
+if not page()["places"].get("mira"):
+    back("19-back-to-list")
+press("trip", "20-group-with-photos")
+press("picture", "21-photo", rest=3)
+press("download", "22-download", rest=5)
+home_again()
+shot("23-app-again")
+back("24-back-from-photo")
+back("25-back-to-list")
+press("calls", "26-calls")
+press("settings", "27-settings")
+back("28-back-from-settings")
+back("29-back-leaves")
+shell("am", "start", "-n", f"{APP}/.MainActivity")
+time.sleep(3)
+shot("30-opened-again")
+shell("settings", "put", "system", "user_rotation", "1")
+shell("settings", "put", "system", "accelerometer_rotation", "0")
+time.sleep(3)
+shot("31-turned", 600)
+shell("settings", "put", "system", "user_rotation", "0")
