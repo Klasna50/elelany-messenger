@@ -39,7 +39,8 @@ const BOTTOM_BUTTON =
   "h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 text-[15px] font-medium text-slate-800 shadow-sm transition hover:bg-slate-50";
 
 const ZOOMS = [1, 1.5, 2, 3];
-const HISTORY_MARK = "elelanyViewer";
+/** Marks the step in the browser history that an open file takes. */
+export const VIEWER_STEP = "elelanyViewer";
 
 type DesktopApi = { platform?: string; shareFile?: (url: string, name: string) => Promise<boolean> };
 const desktop = () => (window as unknown as { elelany?: DesktopApi }).elelany;
@@ -131,14 +132,14 @@ export function AttachmentViewer(props: Props) {
     currentThumbRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [currentKey, items.length, allMediaOpen]);
 
-  // The phone's back button closes the viewer instead of leaving the app.
+  // Going back closes the viewer instead of leaving the chat or the app.
   const close = () => {
-    if (window.history.state?.[HISTORY_MARK]) window.history.back();
+    if (window.history.state?.[VIEWER_STEP]) window.history.back();
     else onClose();
   };
 
   useEffect(() => {
-    if (!window.history.state?.[HISTORY_MARK]) window.history.pushState({ [HISTORY_MARK]: true }, "");
+    if (!window.history.state?.[VIEWER_STEP]) window.history.pushState({ ...window.history.state, [VIEWER_STEP]: true }, "");
     window.addEventListener("popstate", onClose);
     const before = document.activeElement as HTMLElement | null;
     dialogRef.current?.focus();

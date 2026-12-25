@@ -7,8 +7,9 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // Reaches under the status bar and the home bar, but stays above the keyboard.
             CapacitorView()
-                .ignoresSafeArea()
+                .ignoresSafeArea(.container)
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }

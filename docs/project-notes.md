@@ -247,3 +247,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Icons and launch pictures: `python3 build/make_mobile_icons.py`.
 - Still needed for the stores: notifications, account deletion in the app, reporting, blocking that the server enforces (today it is only kept on the device), a privacy policy page, a demo account for the reviewers.
 - Calls use STUN only, with no TURN server, so some calls on mobile data will not connect.
+
+## 2026-12-25 — phone screens after the first test on Klasna's iPhone
+- KEYBOARD: `App.swift` must keep `.ignoresSafeArea(.container)`. Capacitor's own template has `.ignoresSafeArea()`, which also ignores the keyboard, so it covers the message box (ionic-team/capacitor#8822). `npx cap migrate` or a fresh template would bring that back. SwiftUI alone moves the web view, so the Keyboard plugin has `resize: "none"`.
+- ONE TAP: an iPhone uses up the first tap when it makes something appear by hovering. Tailwind's `hoverOnlyWhenSupported` keeps hover styles away from touch screens. Whatever only appears by hovering therefore needs a touch way in as well: the `touch:` variant (`tailwind.config.js`) or `onTouchScreen()`. Today: tap a message for its buttons, tap a reaction or the member count for the names.
+- BACK AND FORWARD: on phones an open chat and an open file are steps in the browser history (`showChatPane`, `goToHistoryStepRef` in `src/App.tsx`). Edge swipes on the iPhone (`allowsBackForwardNavigationGestures` in `CapacitorView.swift`), Android's back button and the arrow all move along those steps. Change the visible pane only through `showChatPane` and `showListPane`.
+- On a phone the last chat stays loaded behind the chat list. Its new messages count as unread until the chat is on the screen again, and unsent text is still there.
+- The floating bar (`src/PhoneTabBar.tsx`) replaces the koala row below 768 px. Lists end with `pb-[var(--below-tab-bar)]` so that it never covers the last row. The Calls page (`src/calls.ts`, `src/CallsPanel.tsx`) reads the existing `calls` and `call_signals` tables. A call only stores that it ended, so "missed" and "declined" come from its signals.

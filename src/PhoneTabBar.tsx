@@ -1,0 +1,59 @@
+import type { ReactNode } from "react";
+import koala from "./assets/ui/koala-static.png";
+import { CallPhoneIcon } from "./callIcons";
+
+export type PhoneTab = "messages" | "calls";
+
+function Tab({ label, badge = 0, active, onClick, children }: { label: string; badge?: number; active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full transition ${active ? "bg-[var(--accent-100)] text-[var(--accent-700)]" : "text-slate-500"}`}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+    >
+      <span className="relative flex h-6 w-6 items-center justify-center">
+        {children}
+        {badge > 0 ? (
+          <span className="absolute -top-1.5 left-3.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold leading-none text-white">
+            {badge > 99 ? "99+" : badge}
+          </span>
+        ) : null}
+      </span>
+      <span className="text-[11px] font-semibold leading-none">{label}</span>
+    </button>
+  );
+}
+
+/** The menu bar that floats at the bottom of the phone's main screen, except while something is typed there. */
+export function PhoneTabBar({
+  tab,
+  unreadMessages,
+  missedCalls,
+  settingsOpen,
+  onTab,
+  onSettings,
+}: {
+  tab: PhoneTab;
+  unreadMessages: number;
+  missedCalls: number;
+  settingsOpen: boolean;
+  onTab: (tab: PhoneTab) => void;
+  onSettings: () => void;
+}) {
+  return (
+    <nav className="absolute inset-x-6 bottom-[var(--tab-bar-gap)] z-30 flex rounded-full border border-white/70 bg-white/80 p-1 shadow-[0_8px_28px_rgba(15,23,42,0.16)] backdrop-blur-xl md:hidden group-has-[input:focus]/list:hidden">
+      <Tab label="Messages" badge={unreadMessages} active={tab === "messages"} onClick={() => onTab("messages")}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+        </svg>
+      </Tab>
+      <Tab label="Calls" badge={missedCalls} active={tab === "calls"} onClick={() => onTab("calls")}>
+        <CallPhoneIcon className="h-[23px] w-[23px]" />
+      </Tab>
+      <Tab label="Settings" active={settingsOpen} onClick={onSettings}>
+        <img src={koala} alt="" draggable={false} className={`h-[27px] w-[27px] max-w-none object-contain ${settingsOpen ? "" : "grayscale"}`} />
+      </Tab>
+    </nav>
+  );
+}

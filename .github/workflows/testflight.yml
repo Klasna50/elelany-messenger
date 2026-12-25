@@ -8,12 +8,6 @@ name: Send iPhone app to TestFlight
 # emails of the Apple account first, and the signed app is not kept with the run.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - claude/project-thread-1pgwqo
-    paths:
-      - ".github/workflows/testflight.yml"
-      - "build/app-store-connect.mjs"
 
 permissions:
   contents: read

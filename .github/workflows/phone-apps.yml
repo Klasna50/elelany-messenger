@@ -11,6 +11,7 @@ on:
       - "android/**"
       - "index.html"
       - "vite.config.ts"
+      - "tailwind.config.js"
       - "capacitor.config.json"
       - "package-lock.json"
       - ".github/workflows/phone-apps.yml"

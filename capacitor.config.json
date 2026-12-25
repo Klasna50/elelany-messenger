@@ -5,7 +5,7 @@
   "backgroundColor": "#fff7ed",
   "plugins": {
     "Keyboard": {
-      "resize": "native"
+      "resize": "none"
     },
     "SystemBars": {
       "style": "LIGHT",

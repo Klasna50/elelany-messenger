@@ -12,6 +12,13 @@ body,
   height: 100%;
 }
 
+/* The phone's floating menu bar: its distance from the bottom edge, and the room
+   that lists leave below their last row so the bar never covers it. */
+:root {
+  --tab-bar-gap: max(12px, calc(env(safe-area-inset-bottom) - 12px));
+  --below-tab-bar: calc(var(--tab-bar-gap) + 74px);
+}
+
 body {
   margin: 0;
   font-family: "Lato", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
