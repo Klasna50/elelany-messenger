@@ -1,0 +1,53 @@
+// Temporary: tells the test where things are on the page, and writes down what moves.
+(() => {
+  const start = Date.now(), lines = [];
+  let was = "", tapped = null;
+  const post = (to, body) => fetch(to, { method: "POST", body, keepalive: true }).catch(() => {});
+  const button = (test) => [...document.querySelectorAll("button")].find((b) => b.offsetParent && test(b.getAttribute("aria-label") || "", (b.innerText || "").trim()));
+  const find = {
+    mira: () => button((label, text) => /^Mira/.test(text)),
+    name: () => document.querySelector("main [class*=truncate]"),
+    composer: () => document.querySelector(".composer-copy[contenteditable]"),
+    send: () => button((label, text) => text.includes("➤")),
+    smiley: () => button((label) => /^(Emojis and stickers|Keyboard|Emoji picker)$/.test(label)),
+    emoji: () => document.querySelector(".phone-picker[data-open] button img")?.closest("button"),
+    back: () => button((label) => label === "Back to chats"),
+    settings: () => button((label) => label === "Settings"),
+  };
+  const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
+  const seen = () => {
+    const v = window.visualViewport;
+    return { left: v.offsetLeft, top: v.offsetTop, width: v.width, height: v.height, scale: v.scale };
+  };
+  addEventListener("pointerdown", (e) => {
+    const v = seen();
+    tapped = [Math.round(e.clientX - v.left), Math.round((e.clientY - v.top) * 10) / 10];
+    line(`TAP ${tapped} on ${(e.target.closest("button")?.getAttribute("aria-label") || e.target.closest("button")?.innerText || e.target.className || e.target.tagName).toString().slice(0, 40).replace(/\n/g, " ")}`);
+  }, true);
+  for (const type of ["focusin", "focusout"]) addEventListener(type, (e) => line(`${type} ${e.target.className?.toString().slice(0, 30) || e.target.tagName}`), true);
+  const look = () => {
+    requestAnimationFrame(look);
+    const v = seen(), r = Math.round;
+    const list = document.querySelector(".message-flow-surface"), box = document.querySelector(".composer-shell"), panel = document.querySelector(".phone-picker");
+    const top = document.querySelector("main")?.getBoundingClientRect();
+    const now = `seen ${r(v.height)} from ${r(v.top)} zoom ${v.scale.toFixed(2)} page ${innerHeight} scrolled ${r(scrollY)}` + (list?.clientHeight
+      ? ` | chat top ${r(top.top - v.top)} list ${list.clientHeight} end ${r(list.scrollHeight - list.scrollTop - list.clientHeight)} box ${r(box.getBoundingClientRect().top - v.top)}-${r(box.getBoundingClientRect().bottom - v.top)}${panel ? ` panel ${panel.offsetHeight}${panel.hasAttribute("data-open") ? "+" : ""}` : ""}` : " | list")
+      + (document.activeElement?.matches("input,[contenteditable]") ? " cursor" : "");
+    if (now !== was) line(now);
+    was = now;
+  };
+  const tell = () => {
+    const v = seen(), places = {};
+    for (const name in find) {
+      const e = find[name](), q = e?.getBoundingClientRect();
+      if (q?.width) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
+    }
+    post("/where", JSON.stringify({ site: location.port, time: Date.now(), places, height: v.height, page: innerHeight, tapped: tapped || [] }));
+    if (lines.length) post("/diary", lines.splice(0).join("\n"));
+  };
+  addEventListener("DOMContentLoaded", () => {
+    line(`${navigator.userAgent} screen ${screen.width}x${screen.height} standalone ${navigator.standalone}`);
+    look();
+    setInterval(tell, 250);
+  });
+})();

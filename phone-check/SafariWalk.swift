@@ -1,0 +1,152 @@
+import XCTest
+
+/// Temporary: walks through the website in the simulated iPhone's Safari, with made-up chats, and takes pictures.
+/// The page itself tells where things are (watch.js, by way of /tmp/where.json), so this only taps there.
+final class SafariWalk: XCTestCase {
+    struct Page: Decodable {
+        let site: String
+        let time: Double
+        let places: [String: [CGFloat]]
+        let height: CGFloat
+        let page: CGFloat
+        let tapped: [CGFloat]
+    }
+
+    let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    var app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    var size = CGSize.zero
+    /// Where the page begins on the screen.
+    var top: CGFloat = 62
+
+    override func setUp() {
+        continueAfterFailure = true
+        size = XCUIScreen.main.screenshot().image.size
+    }
+
+    func say(_ text: String) { print("STEP \(Date()) \(text)") }
+
+    func shot(_ name: String, wide: CGFloat = 300) {
+        let image = XCUIScreen.main.screenshot().image
+        let small = CGSize(width: wide, height: wide * image.size.height / image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: small, format: format).jpegData(withCompressionQuality: 0.55) { _ in
+            image.draw(in: CGRect(origin: .zero, size: small))
+        }
+        try? jpeg.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).jpg"))
+        say("picture \(name), seen \(page()?.height ?? 0) of \(page()?.page ?? 0)")
+    }
+
+    func page() -> Page? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/where.json")) else { return nil }
+        return try? JSONDecoder().decode(Page.self, from: data)
+    }
+
+    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    func wait(for name: String, on site: String) -> Bool {
+        for _ in 0..<90 {
+            if let page = page(), page.site == site, page.places[name] != nil, Date().timeIntervalSince1970 * 1000 - page.time < 3000 { return true }
+            sleep(1)
+        }
+        return false
+    }
+
+    @discardableResult
+    func press(_ name: String, _ picture: String, atOnce: Bool = false) -> Bool {
+        guard let place = page()?.places[name] else {
+            say("no \(name) for \(picture), only \(page()?.places.keys.sorted() ?? [])")
+            return false
+        }
+        at(place[0], top + place[1]).tap()
+        if atOnce { shot("\(picture)-at-once") }
+        sleep(2)
+        shot(picture)
+        return true
+    }
+
+    func write(_ text: String) {
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 3) else { return say("NO KEYBOARD for \(text)") }
+        app.typeText(text)
+        usleep(500_000)
+    }
+
+    func closeKeyboard() {
+        let done = app.buttons.matching(NSPredicate(format: "label ==[c] 'done'")).firstMatch
+        guard done.exists else { return say("no Done button") }
+        done.tap()
+        sleep(2)
+    }
+
+    func walk(_ tag: String, on site: String) {
+        guard wait(for: "mira", on: site) else {
+            shot("\(tag)-00-nothing")
+            return XCTFail("the page has not come up")
+        }
+        sleep(3)
+        shot("\(tag)-01-list", wide: 402)
+        at(245, 102).tap()
+        sleep(1)
+        if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
+        say("the page begins at \(top), seen \(page()?.height ?? 0)")
+        press("mira", "\(tag)-02-chat")
+        press("composer", "\(tag)-03-keyboard", atOnce: true)
+        write("Hello there")
+        shot("\(tag)-04-written")
+        press("send", "\(tag)-05-sent", atOnce: true)
+        sleep(4)
+        shot("\(tag)-06-answered")
+        write("This one is longer and needs more than one line in the chat")
+        press("send", "\(tag)-07-long-one")
+        sleep(4)
+        press("smiley", "\(tag)-08-emojis", atOnce: true)
+        press("emoji", "\(tag)-09-emoji-written")
+        press("smiley", "\(tag)-10-smiley-again", atOnce: true)
+        closeKeyboard()
+        shot("\(tag)-11-keyboard-away")
+        at(200, 300).press(forDuration: 0.05, thenDragTo: at(200, 620))
+        sleep(2)
+        shot("\(tag)-12-scrolled")
+        press("composer", "\(tag)-13-keyboard-while-reading")
+        closeKeyboard()
+        press("back", "\(tag)-14-list-again")
+        press("settings", "\(tag)-15-settings")
+    }
+
+    func testNew() { walk("new", on: "4173") }
+
+    func testLive() { walk("live", on: "4174") }
+
+    func press(any labels: [String], in place: XCUIApplication, _ picture: String) -> Bool {
+        let found = place.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)).firstMatch
+        guard found.waitForExistence(timeout: 5) else {
+            shot("\(picture)-missing")
+            say("no \(labels), only \(place.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
+            return false
+        }
+        found.tap()
+        sleep(2)
+        shot(picture)
+        return true
+    }
+
+    /// The website as an app on the home screen, which is how its own banner tells people to use it.
+    func testHomeScreen() {
+        guard wait(for: "mira", on: "4173") else { return XCTFail("the page has not come up") }
+        if !press(any: ["ShareButton", "Share"], in: app, "home-a-share") {
+            _ = press(any: ["MoreMenuButton", "More", "Page Menu", "PageFormatMenuButton"], in: app, "home-b-more")
+            guard press(any: ["Share", "ShareButton"], in: app, "home-c-share") else { return XCTFail("no Share button") }
+        }
+        let add = NSPredicate(format: "label == 'Add to Home Screen'")
+        for _ in 0..<4 where !app.descendants(matching: .any).matching(add).firstMatch.isHittable { app.swipeUp() }
+        guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        try? FileManager.default.removeItem(atPath: "/tmp/where.json")
+        guard press(any: ["Elelany"], in: home, "home-f-opened") else { return XCTFail("no icon") }
+        app = XCUIApplication(bundleIdentifier: "com.apple.webapp")
+        walk("home", on: "4173")
+    }
+}

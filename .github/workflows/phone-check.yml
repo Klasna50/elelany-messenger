@@ -1,0 +1,123 @@
+name: Try the phone app with made-up chats
+
+# Temporary, not for merging: the website in a simulated iPhone's Safari, next to the released one.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/project-thread-1pgwqo
+    paths:
+      - ".github/workflows/phone-check.yml"
+      - "phone-check/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-check-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build both websites with made-up chats
+        run: bash phone-check/build.sh sites
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-check-sites
+          path: sites
+          retention-days: 1
+
+  walk:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-26, macos-15]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-check-sites
+          path: sites
+      - name: Build the walk
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          curl -sSfL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          (cd phone-check && /tmp/xcodegen/bin/xcodegen generate --quiet)
+          xcodebuild -version
+          xcodebuild build-for-testing -project phone-check/SafariWalk.xcodeproj -scheme SafariWalk \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-check | grep -E "error:|BUILD"
+      - name: Start the simulated iPhone
+        timeout-minutes: 12
+        run: |
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0));
+            const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
+            console.error(phones.map((d) => `${d.name} (${d.system})`).join(", "));
+            const wanted = phones.filter((d) => /^iPhone (16 Pro|17|17 Pro)$/.test(d.name)).pop() || phones.pop();
+            console.error("Using", wanted.name, wanted.system);
+            console.log(wanted.udid)')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" | tail -2
+          for domain in com.apple.keyboard.preferences com.apple.Preferences; do
+            xcrun simctl spawn "$phone" defaults write $domain DidShowContinuousPathIntroduction -bool true
+            xcrun simctl spawn "$phone" defaults write $domain AutomaticMinimizationEnabled -bool false
+          done
+          mkdir -p /tmp/shots
+      - name: Walk through it
+        timeout-minutes: 24
+        run: |
+          nohup node phone-check/serve.mjs sites phone-check > /tmp/serve.log 2>&1 &
+          sleep 2
+          open_site() {
+            rm -f /tmp/where.json
+            for try in 1 2 3 4 5; do xcrun simctl openurl "$PHONE" "http://localhost:$1/" && return; sleep 5; done
+          }
+          walk() {
+            xcodebuild test-without-building -project phone-check/SafariWalk.xcodeproj -scheme SafariWalk \
+              -destination "id=$PHONE" -derivedDataPath build-check -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 "-only-testing:SafariWalk/SafariWalk/$1" 2>&1 \
+              | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-600
+          }
+          film() { xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/film-$1.mov" > /dev/null 2>&1 & }
+          cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
+          open_site 4173
+          film new; walk testNew || true; cut_film
+          open_site 4174
+          walk testLive || true
+          open_site 4173
+          film home; walk testHomeScreen || true; cut_film
+      - name: Print the pictures
+        if: always()
+        run: |
+          cat /tmp/serve.log
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
+      - name: Print what moved
+        if: always()
+        run: cat /tmp/diary.log
+      - name: Print the films
+        if: always()
+        run: |
+          for name in new home; do
+            [ -f /tmp/film-$name.mov ] || continue
+            avconvert --preset Preset640x480 --source /tmp/film-$name.mov --output /tmp/film-$name.mp4
+            ls -l /tmp/film-$name.mp4
+            base64 -i /tmp/film-$name.mp4 | tr -d '\n' | fold -w 60000 | awk -v n=$name '{ print "VIDEO-" n " " NR " " $0 }'
+          done
