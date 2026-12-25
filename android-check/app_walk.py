@@ -120,12 +120,15 @@ def questions(size):
 
 
 if "video" in sys.argv:
+    adb("reverse", "tcp:4173", "tcp:4173")
     adb("logcat", "-c")
     adb("logcat", "-b", "events", "-c")
     shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
     wait_for("mira")
     time.sleep(4)
-    while not top:
+    for _ in range(8):
+        if top:
+            break
         ratio = page()["ratio"]
         shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
         time.sleep(3)
