@@ -9,21 +9,10 @@ targets:
       GENERATE_INFOPLIST_FILE: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.elelany.phonecheck
       SWIFT_VERSION: "5.0"
-  Reference:
-    type: application
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources: [Reference.swift]
-    settings:
-      GENERATE_INFOPLIST_FILE: YES
-      INFOPLIST_KEY_UILaunchScreen_Generation: YES
-      PRODUCT_BUNDLE_IDENTIFIER: com.elelany.reference
-      SWIFT_VERSION: "5.0"
 schemes:
   PhoneCheck:
     build:
       targets:
         PhoneCheck: [test]
-        Reference: all
     test:
       targets: [PhoneCheck]
