@@ -19,8 +19,10 @@
   };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
-    const v = window.visualViewport;
-    return { left: v.offsetLeft, top: v.offsetTop, width: v.width, height: v.height, scale: v.scale };
+    const v = window.visualViewport, page = document.documentElement.getBoundingClientRect();
+    // Safari's offsetTop is out of date once the keyboard has moved the page.
+    const iphone = /iPhone/.test(navigator.userAgent);
+    return { left: iphone ? scrollX + page.left : v.offsetLeft, top: iphone ? scrollY + page.top : v.offsetTop, width: v.width, height: v.height, scale: v.scale };
   };
   addEventListener("pointerdown", (e) => {
     const v = seen();

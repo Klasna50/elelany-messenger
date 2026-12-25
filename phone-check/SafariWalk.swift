@@ -56,7 +56,7 @@ final class SafariWalk: XCTestCase {
     }
 
     @discardableResult
-    func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil) -> Bool {
+    func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil, quiet: Bool = false) -> Bool {
         guard let place = page()?.places[name] else {
             say("no \(name) for \(picture), only \(page()?.places.keys.sorted() ?? [])")
             return false
@@ -69,8 +69,8 @@ final class SafariWalk: XCTestCase {
             shot("\(picture)-first-tap")
             at(place[0], top + place[1]).tap()
             sleep(2)
-        }
-        shot(picture)
+        } else if quiet { say("\(picture) with one tap") }
+        if !quiet { shot(picture) }
         return true
     }
 
@@ -125,6 +125,10 @@ final class SafariWalk: XCTestCase {
         press("composer", "\(tag)-13-keyboard-while-reading")
         closeKeyboard()
         press("back", "\(tag)-14-list-again", then: "mira")
+        for i in 1...4 {
+            press("mira", "\(tag)-open-\(i)", then: "composer", quiet: true)
+            press("back", "\(tag)-back-\(i)", then: "mira", quiet: true)
+        }
         press("settings", "\(tag)-15-settings", then: "close")
         press("close", "\(tag)-16-settings-closed")
         press("search", "\(tag)-17-search")
@@ -152,12 +156,29 @@ final class SafariWalk: XCTestCase {
     /// The website as an app on the home screen, which is how its own banner tells people to use it.
     func testHomeScreen() {
         guard wait(for: "mira") else { return XCTFail("the page has not come up") }
-        if !press(any: ["ShareButton", "Share"], in: app, "home-a-share") {
-            _ = press(any: ["MoreMenuButton", "More", "Page Menu", "PageFormatMenuButton"], in: app, "home-b-more")
-            guard press(any: ["Share", "ShareButton"], in: app, "home-c-share") else { return XCTFail("no Share button") }
+        let share = app.buttons["ShareButton"]
+        if share.waitForExistence(timeout: 3) && share.isHittable {
+            share.tap()
+            sleep(2)
+            shot("home-a-share")
+        } else {
+            // Safari 26 keeps it in the menu behind the three dots.
+            at(343, 815).tap()
+            sleep(2)
+            shot("home-b-more")
+            guard press(any: ["Share"], in: app, "home-c-share") else { return XCTFail("no Share button") }
         }
-        let add = NSPredicate(format: "label == 'Add to Home Screen'")
-        for _ in 0..<4 where !app.descendants(matching: .any).matching(add).firstMatch.isHittable { app.swipeUp() }
+        let add = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Add to Home Screen'")).firstMatch
+        let more = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'View More', 'More'}")).firstMatch
+        if !add.exists && more.exists {
+            more.tap()
+            sleep(2)
+            shot("home-c-view-more")
+        }
+        for _ in 0..<4 where !(add.exists && add.isHittable) {
+            at(200, 760).press(forDuration: 0.05, thenDragTo: at(200, 400))
+            sleep(1)
+        }
         guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
         XCUIDevice.shared.press(.home)
         sleep(2)

@@ -47,7 +47,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-26, macos-15]
+        include:
+          - { machine: macos-26, system: iOS-26-2 }
+          - { machine: macos-15, system: iOS-18-6 }
+          - { machine: macos-15, system: iOS-26-2 }
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     steps:
@@ -73,7 +76,8 @@ jobs:
             const { devices } = JSON.parse(require("fs").readFileSync(0));
             const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
             console.error(phones.map((d) => `${d.name} (${d.system})`).join(", "));
-            const wanted = phones.filter((d) => /^iPhone (16 Pro|17|17 Pro)$/.test(d.name)).pop() || phones.pop();
+            const fitting = phones.filter((d) => /^iPhone (16 Pro|17|17 Pro)$/.test(d.name));
+            const wanted = fitting.filter((d) => d.system === "${{ matrix.system }}").pop() || fitting.pop() || phones.pop();
             console.error("Using", wanted.name, wanted.system);
             console.log(wanted.udid)')
           echo "PHONE=$phone" >> "$GITHUB_ENV"
