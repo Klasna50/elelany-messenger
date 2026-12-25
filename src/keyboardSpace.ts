@@ -45,7 +45,8 @@ export function isTyping() {
 
 export const isKeyboardUp = () => fullHeight - visibleHeight() > SMALLEST;
 
-const expectedHeight = () => keyboardHeight || Math.min(336, Math.round(fullHeight * 0.4));
+/** Until it has been seen: over the page it is higher, with a bar for "Done" on top. */
+const expectedHeight = () => keyboardHeight || (pageGetsShorter ? Math.min(336, Math.round(fullHeight * 0.4)) : Math.round(fullHeight * 0.46));
 
 /** The distance from the top of the page to the keyboard, also while it is away. */
 export const keyboardTop = () => fullHeight - expectedHeight();
@@ -77,9 +78,24 @@ function setPageGetsShorter(shorter: boolean) {
 
 const isWriting = () => Boolean(document.activeElement?.matches(MESSAGE_BOX));
 
-/** The room below the message box. It grows and shrinks as fast as the keyboard slides (index.css). */
-function makeRoom(height: number) {
-  document.documentElement.style.setProperty("--keyboard-room", `${height}px`);
+/** The room below the message box. It grows and shrinks as fast as the keyboard slides (index.css), or at once. */
+function makeRoom(height: number, atOnce = false) {
+  const root = document.documentElement;
+  root.toggleAttribute("data-room-at-once", atOnce);
+  root.style.setProperty("--keyboard-room", `${height}px`);
+  if (atOnce) root.getBoundingClientRect();
+}
+
+/** Puts the cursor in the message box, and the keyboard comes. */
+export function writeIn(box: HTMLElement) {
+  const opensRoom = makesRoomForKeyboard() && !isWriting();
+  // The first keyboard takes long to load. iOS 27 then goes by where the box stood when the cursor came, and slides
+  // the page up if the keyboard covers that place. So the box stands above it for this moment, which nobody sees.
+  if (opensRoom) makeRoom(expectedHeight(), true);
+  box.focus({ preventScroll: makesRoomForKeyboard() });
+  if (!opensRoom) return;
+  makeRoom(0, true);
+  makeRoom(expectedHeight());
 }
 
 /** The room gets its true height once the keyboard has come, and closes if none comes. */
@@ -98,7 +114,8 @@ if (!isPhoneApp && onTouchScreen()) {
   document.addEventListener(
     "mousedown",
     (event) => {
-      if (makesRoomForKeyboard()) (event.target as Element).closest<HTMLElement>(MESSAGE_BOX)?.focus({ preventScroll: true });
+      const box = (event.target as Element).closest<HTMLElement>(MESSAGE_BOX);
+      if (box && makesRoomForKeyboard()) writeIn(box);
     },
     true
   );

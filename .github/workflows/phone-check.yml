@@ -12,6 +12,8 @@ on:
         default: 4173 4174 4175 4176
       machines:
         default: xcode-27 macos-26 macos-15
+      get:
+        default: ""
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -78,6 +80,19 @@ jobs:
           xcodebuild -version
           xcodebuild build-for-testing -project phone-check/SafariWalk.xcodeproj -scheme SafariWalk \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build-check | grep -E "error:|BUILD"
+      - name: Get a newer iOS
+        if: inputs.get && matrix.machine == 'xcode-27'
+        timeout-minutes: 14
+        continue-on-error: true
+        run: |
+          ls -d /Applications/Xcode*; xcrun simctl list runtimes; df -h / | tail -1
+          for variant in arm64 universal; do
+            date; xcodebuild -downloadPlatform iOS -buildVersion ${{ inputs.get }} -architectureVariant $variant 2>&1 | tr '\r' '\n' | tail -4 && break
+          done
+          date; xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep "iPhone 18 Pro (" || true
+          runtime=$(xcrun simctl list runtimes | grep "iOS ${{ inputs.get }}" | grep -o "com.apple[^ ]*" | tail -1)
+          [ -z "$runtime" ] || xcrun simctl create "iPhone 18 Pro" "iPhone 18 Pro" "$runtime"
       - name: Start the simulated iPhone
         timeout-minutes: 12
         run: |

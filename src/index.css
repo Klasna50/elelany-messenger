@@ -110,7 +110,7 @@ body {
 }
 
 .phone-picker[data-slides],
-:root[data-makes-room] .phone-picker:not([data-open]) {
+:root[data-makes-room]:not([data-room-at-once]) .phone-picker:not([data-open]) {
   transition: height 0.22s ease-out;
 }
 

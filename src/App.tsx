@@ -19,7 +19,7 @@ import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
-import { afterKeyboardCame, makesRoomForKeyboard } from "./keyboardSpace";
+import { afterKeyboardCame, writeIn } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -6213,7 +6213,7 @@ export default function App() {
   }, [animatedEmojiRecents]);
 
   const focusEditor = () => {
-    editorRef.current?.focus({ preventScroll: makesRoomForKeyboard() });
+    if (editorRef.current) writeIn(editorRef.current);
   };
 
   const runEditorCommand = (command: string) => {
