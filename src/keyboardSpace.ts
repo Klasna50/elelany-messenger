@@ -41,6 +41,17 @@ function measure() {
   window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
 }
 
+/** A field low in a form would stay behind the keyboard, because the app's page gets shorter without scrolling. */
+function showField() {
+  const field = document.activeElement;
+  const form = field?.matches("input, textarea") ? field.closest(".overflow-y-auto") : null;
+  if (!field || !form) return;
+  const hidden = field.getBoundingClientRect().bottom + 16 - form.getBoundingClientRect().bottom;
+  if (hidden > 0) form.scrollTop += hidden;
+}
+
+if (isPhoneApp) window.addEventListener("resize", showField);
+
 if (onTouchScreen()) {
   // The keyboard slides, so its height counts once it has come to rest.
   let sliding = 0;
