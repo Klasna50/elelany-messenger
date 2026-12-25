@@ -147,7 +147,7 @@ final class SafariWalk: XCTestCase {
         press("answer", "\(tag)-21-answer", atOnce: true)
         closeKeyboard()
         press("smiley", "\(tag)-22-panel-from-rest", atOnce: true)
-        press("animated", "\(tag)-23-animated")
+        press("animated", "\(tag)-23-animated", then: "find")
         press("find", "\(tag)-24-find", atOnce: true)
         write("cat")
         shot("\(tag)-25-found")
@@ -215,11 +215,13 @@ final class SafariWalk: XCTestCase {
         }
         shot("home-c-looked-for")
         guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
-        XCUIDevice.shared.press(.home)
-        sleep(2)
+        // Safari makes way for the page of the home screen that has the new icon.
         try? FileManager.default.removeItem(atPath: "/tmp/where-4173.json")
         guard press(any: ["Elelany"], in: home, "home-f-opened") else { return XCTFail("no icon") }
         app = XCUIApplication(bundleIdentifier: "com.apple.webapp")
         walk("home", on: "4173")
+        press("back", "home-14-list-again", then: "mira")
+        press("settings", "home-15-settings", then: "close")
+        press("close", "home-16-settings-closed")
     }
 }

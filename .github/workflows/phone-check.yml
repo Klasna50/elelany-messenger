@@ -6,6 +6,8 @@ on:
     inputs:
       what:
         default: safari chrome
+      tests:
+        default: new rest home
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -110,12 +112,12 @@ jobs:
           }
           film() { xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/film-$1.mov" > /dev/null 2>&1 & }
           cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
-          open_site 4173
-          film new; walk testNew || true; cut_film
-          open_site 4173
-          film rest; walk testRest || true; cut_film
-          open_site 4173
-          film home; walk testHomeScreen || true; cut_film
+          for name in ${{ inputs.tests || 'new rest home' }}; do
+            open_site 4173
+            film $name
+            case $name in new) walk testNew ;; rest) walk testRest ;; home) walk testHomeScreen ;; esac || true
+            cut_film
+          done
       - name: Print the pictures
         if: always()
         run: |
