@@ -65,7 +65,13 @@ jobs:
         if: always()
         run: |
           cat /tmp/diary.log || true
-          "$ANDROID_HOME/platform-tools/adb" logcat -d | grep -E "AndroidRuntime|Capacitor|chromium" | grep -v "emoji\|twemoji" | cut -c1-300 | tail -60 || true
+          adb="$ANDROID_HOME/platform-tools/adb"
+          echo "--- what became of the app"
+          "$adb" logcat -b events -d | grep -E "am_|wm_" | grep "elelany" | grep -E "died|crash|kill|proc_start|anr|finish|destroy|create|low_memory|on_top" | cut -c1-260 | tail -80 || true
+          "$adb" logcat -b crash -d | cut -c1-260 | tail -80 || true
+          "$adb" logcat -d | grep -E "lowmemorykiller|has died|Force finishing|Killing .*elelany" | cut -c1-260 | tail -30 || true
+          echo "--- the app itself"
+          "$adb" logcat -d | grep -E "AndroidRuntime|Capacitor|chromium" | grep -v "emoji\|twemoji\|com.android.chrome" | cut -c1-300 | tail -60 || true
       - name: Print the pictures and the film
         if: always()
         run: |

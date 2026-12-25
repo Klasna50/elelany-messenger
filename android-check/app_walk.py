@@ -88,6 +88,74 @@ def home_again():
         time.sleep(3)
 
 
+def pid():
+    return shell("pidof", APP)
+
+
+def answer(which):
+    """Presses a button of Android's own question."""
+    shell("uiautomator", "dump", "/sdcard/window.xml")
+    found = re.search(rf'resource-id="[^"]*{which}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', shell("cat", "/sdcard/window.xml"))
+    if not found:
+        say(f"no {which} on the screen")
+        return False
+    left, up, right, down = map(int, found.groups())
+    shell("input", "tap", str((left + right) // 2), str((up + down) // 2))
+    time.sleep(3)
+    return True
+
+
+def questions(size):
+    """The microphone question, dismissed several times, then refused, then allowed."""
+    for n in range(1, 5):
+        before = pid()
+        press("call", f"q{size}-{n}-asked", rest=4)
+        back(f"q{size}-{n}-dismissed")
+        say(f"size {size}, question {n} dismissed: app was {before}, is {pid()}, in front {front()}")
+        if pid() != before or APP not in front():
+            home_again()
+            wait_for("mira", 20)
+        if "call" not in page()["places"]:
+            press("mira", f"q{size}-{n}-chat-again")
+
+
+if "questions" in sys.argv:
+    adb("reverse", "tcp:4173", "tcp:4173")
+    say("Android " + shell("getprop", "ro.build.version.release") + ", memory " + shell("cat", "/proc/meminfo").split("\n")[0])
+    adb("logcat", "-c")
+    adb("logcat", "-b", "events", "-c")
+    for size in ("1.0", "1.3"):
+        shell("am", "force-stop", APP)
+        shell("settings", "put", "system", "font_scale", size)
+        time.sleep(4)
+        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        wait_for("mira")
+        time.sleep(4)
+        ratio = page()["ratio"]
+        top = 0.0
+        shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+        time.sleep(1.5)
+        if page()["tapped"]:
+            top = (110 - page()["tapped"][1]) * ratio
+        press("mira", f"q{size}-chat")
+        questions(size)
+    before = pid()
+    press("call", "q-asked", rest=4)
+    answer("permission_deny_button")
+    shot("q-refused")
+    say(f"refused: app was {before}, is {pid()}")
+    press("call", "q-asked-again", rest=4)
+    answer("permission_allow_foreground_only_button")
+    shot("q-allowed")
+    time.sleep(3)
+    say(f"allowed: app was {before}, is {pid()}, places {sorted(page()['places'])}")
+    press("endcall", "q-call-ended")
+    press("call", "q-called-again", rest=5)
+    back("q-back-during-call")
+    say(f"back during a call: app was {before}, is {pid()}, in front {front()}")
+    sys.exit(0)
+
+
 adb("reverse", "tcp:4173", "tcp:4173")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + shell("dumpsys", "package", "com.google.android.webview").split("versionName=")[-1].split()[0])
