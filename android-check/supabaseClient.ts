@@ -159,14 +159,58 @@ const insert = (table: string, values: Row): Row => {
   if (table === "messages") { row.edited_at = null; row.seen_at = null; }
   if (table === "conversations") row.created_by = row.created_by || ME;
   (db[table] = db[table] || []).push(row); changed(table, "INSERT", row);
+  if (table === "call_signals") void peer(row);
   return row;
 };
 
 Object.assign(test, { insert, db, ids: { ME, MIRA, C_MIRA, C_GROUP } });
 
+// Mira picks up, and calls when somebody writes "Call me". She is a second end of a real connection in the same page.
+let hers: RTCPeerConnection | null = null, early: RTCIceCandidateInit[] = [];
+const signal = (from: Row, type: string, payload: Row = {}) => insert("call_signals", { call_id: from.call_id, conversation_id: from.conversation_id, sender_id: MIRA, recipient_id: ME, type, payload });
+const herPicture = () => {
+  const wide = test.herWide, c = Object.assign(document.createElement("canvas"), wide ? { width: 1280, height: 720 } : { width: 720, height: 1280 }), g = c.getContext("2d")!;
+  let t = 0;
+  const draw = () => {
+    if (!hers) return;
+    g.fillStyle = "#3f7d6b"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#f2d3b3"; g.beginPath(); g.arc(c.width / 2, c.height * 0.4, 170, 0, 7); g.fill();
+    g.fillStyle = "#2b2b2b"; for (const x of [-60, 60]) { g.beginPath(); g.arc(c.width / 2 + x, c.height * 0.38, 16, 0, 7); g.fill(); }
+    g.fillRect(c.width / 2 - 60, c.height * 0.44, 120, 10 + 8 * Math.sin(t++ / 5));
+    g.font = "60px sans-serif"; g.fillText("Mira", c.width / 2 - 60, c.height * 0.75); g.strokeStyle = "#fff"; g.lineWidth = 16; g.strokeRect(8, 8, c.width - 16, c.height - 16);
+    setTimeout(draw, 66);
+  };
+  draw();
+  return (c as any).captureStream(15) as MediaStream;
+};
+const pickUp = (from: Row, video: boolean) => {
+  hers = new RTCPeerConnection(); early = [];
+  hers.onicecandidate = (e) => { if (e.candidate) signal(from, "ice-candidate", { candidate: e.candidate.toJSON() }); };
+  hers.onconnectionstatechange = () => { test.connection = hers?.connectionState; };
+  if (video) for (const track of herPicture().getTracks()) hers.addTrack(track);
+  const sound = new AudioContext().createMediaStreamDestination(); hers.addTrack(sound.stream.getAudioTracks()[0]);
+};
+const peer = async (row: Row) => {
+  if (row.sender_id !== ME) return;
+  const video = db.calls.find((c) => c.id === row.call_id)?.mode === "video";
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  if (row.type === "incoming-call") { await wait(2500); if (db.calls.find((c) => c.id === row.call_id)?.status !== "ended") signal(row, "call-accepted"); }
+  if (row.type === "call-accepted") { pickUp(row, video); await hers!.setLocalDescription(await hers!.createOffer()); signal(row, "offer", { description: hers!.localDescription!.toJSON() }); }
+  if (row.type === "offer") {
+    pickUp(row, video); await hers!.setRemoteDescription(row.payload.description);
+    await hers!.setLocalDescription(await hers!.createAnswer()); signal(row, "answer", { description: hers!.localDescription!.toJSON() });
+  }
+  if (row.type === "answer") await hers!.setRemoteDescription(row.payload.description);
+  if (row.type === "ice-candidate") { early.push(row.payload.candidate); if (hers?.remoteDescription) for (const c of early.splice(0)) await hers.addIceCandidate(c); }
+  if (/ended|declined/.test(row.type)) { hers?.close(); hers = null; }
+};
+const callMe = (mode: string) => { const c = insert("calls", { conversation_id: C_MIRA, caller_id: MIRA, mode, status: "ringing" }); signal({ call_id: c.id, conversation_id: C_MIRA }, "incoming-call", { mode, callerName: "Mira", conversationTitle: "Mira" }); };
+test.callMe = callMe;
+
 // Two words do something: "Slow" slows down how messages arrive, and "Photo" sends one a little later.
 const spell = (text: string) => {
   if (text.trim() === "Slow") (window as any).slowMotion?.();
+  if (text.trim() === "Call me") setTimeout(() => callMe("video"), 4000);
   if (text.trim() !== "Photo") return;
   setTimeout(() => {
     const input = document.querySelector<HTMLInputElement>("main input[type=file][multiple]")!;

@@ -150,6 +150,31 @@ def end_page(name):
     say(f"{name}: the page's process {was} ended, now {page_process()}; app was {app}, is {pid() or 'GONE'}; the page {'answers' if alive else 'does not answer'}, in front {front()}")
 
 
+if "fonts" in sys.argv:
+    # Whoever holds on to a provider of Google's services goes down with them. Which one, and for how long?
+    adb("reverse", "tcp:4173", "tcp:4173")
+    for n in range(1, 4):
+        shell("am", "force-stop", APP)
+        time.sleep(4)
+        shell("am", "start", "-n", f"{APP}/.MainActivity")
+        start, held = time.time(), {}
+        opened = False
+        while time.time() - start < 25:
+            now, provider = time.time() - start, ""
+            for line in shell("dumpsys", "activity", "providers").splitlines():
+                if "ContentProviderRecord{" in line:
+                    provider = line.split("}")[0].split()[-1]
+                elif "-> " in line and APP in line:
+                    counts = re.search(r"s\d+/\d+ u\d+/\d+", line)
+                    held.setdefault((provider, counts.group(0) if counts else line.strip()), [now, now])[1] = now
+            if now > 14 and not opened:
+                settle()
+                press("mira", f"f-{n}-chat", rest=0)
+                opened = True
+        for (provider, counts), (first, last) in held.items():
+            say(f"start {n}: {provider} {counts} from {first:.1f} to {last:.1f} s")
+    sys.exit(0)
+
 if "renderer" in sys.argv:
     adb("root")
     time.sleep(6)
