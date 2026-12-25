@@ -2,14 +2,20 @@ import { isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
 
-/** The keyboard makes the page shorter. Only in an iPhone's browser it lies over the page, which keeps its height. */
-const pageGetsShorter = isPhoneApp || /Android/.test(navigator.userAgent);
+/**
+ * The keyboard makes the page shorter. In an iPhone's browsers it lies over the page instead, which keeps its height,
+ * in all of them but Firefox. This is only a first guess: `measure` sees how it really is.
+ */
+let pageGetsShorter = isPhoneApp || /Android|FxiOS/.test(navigator.userAgent);
+
+/** Two fingers can zoom in on the page. The browser then moves it by itself, and its heights say nothing here. */
+const isZoomedIn = () => (window.visualViewport?.scale ?? 1) > 1.01;
 
 /**
- * There the browser slides the whole page up, top bar included, until the message box can be seen. On a phone the
- * page stays in its place instead, and makes room for the keyboard by itself, below the message box.
+ * Where the keyboard lies over the page, the browser slides the whole page up, top bar included, until the message
+ * box can be seen. On a phone the page stays in its place instead, and makes room by itself, below the message box.
  */
-export const makesRoomForKeyboard = () => !pageGetsShorter && onTouchScreen() && onPhoneLayout();
+export const makesRoomForKeyboard = () => !pageGetsShorter && !isZoomedIn() && onTouchScreen() && onPhoneLayout();
 
 const MESSAGE_BOX = ".composer-copy";
 // Next to a real keyboard none ever comes up on the screen.
@@ -46,13 +52,21 @@ export const keyboardTop = () => fullHeight - expectedHeight();
 export const keyboardCover = () => (pageGetsShorter || !onTouchScreen() ? 0 : expectedHeight());
 
 function measure() {
+  if (isZoomedIn()) return;
   const turned = window.innerWidth !== width;
   width = window.innerWidth;
   fullHeight = turned || !isTyping() ? window.innerHeight : Math.max(fullHeight, window.innerHeight);
   if (!isKeyboardUp()) return;
   keyboardHeight = Math.round(fullHeight - visibleHeight());
   window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
+  // Safari 26 takes off from the height what the page has been slid up.
+  if (!isPhoneApp) setPageGetsShorter(fullHeight - window.innerHeight - window.scrollY > SMALLEST);
   fitRoom();
+}
+
+function setPageGetsShorter(shorter: boolean) {
+  pageGetsShorter = shorter;
+  document.documentElement.toggleAttribute("data-makes-room", !shorter);
 }
 
 const isWriting = () => Boolean(document.activeElement?.matches(MESSAGE_BOX));
@@ -64,13 +78,14 @@ function makeRoom(height: number) {
 
 /** The room gets its true height once the keyboard has come, and closes if none comes. */
 function fitRoom() {
-  if (!isWriting() || !makesRoomForKeyboard()) return;
-  makeRoom(isKeyboardUp() ? keyboardHeight : 0);
-  if (isKeyboardUp() && window.scrollY) window.scrollTo(0, 0);
+  if (!isWriting() || isZoomedIn()) return;
+  const isNeeded = isKeyboardUp() && makesRoomForKeyboard();
+  makeRoom(isNeeded ? keyboardHeight : 0);
+  if (isNeeded && window.scrollY) window.scrollTo(0, 0);
 }
 
-if (!pageGetsShorter && onTouchScreen()) {
-  document.documentElement.dataset.makesRoom = "";
+if (!isPhoneApp && onTouchScreen()) {
+  setPageGetsShorter(pageGetsShorter);
   let waiting = 0;
   let pulled = 0;
 
@@ -100,6 +115,7 @@ if (!pageGetsShorter && onTouchScreen()) {
 
 /** A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. */
 function showField() {
+  if (!pageGetsShorter) return;
   const field = document.activeElement;
   const form = field?.matches("input, textarea") ? field.closest(".overflow-y-auto") : null;
   if (!field || !form) return;
@@ -107,9 +123,8 @@ function showField() {
   if (hidden > 0) form.scrollTop += hidden;
 }
 
-if (pageGetsShorter) window.addEventListener("resize", showField);
-
 if (onTouchScreen()) {
+  window.addEventListener("resize", showField);
   // The keyboard slides, so its height counts once it has come to rest.
   let sliding = 0;
   const onResize = () => {

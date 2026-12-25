@@ -125,7 +125,8 @@ final class SafariWalk: XCTestCase {
         press("emoji", "\(tag)-09-emoji-written")
         press("smiley", "\(tag)-10-smiley-again", atOnce: true)
         // At the end of the chat a finger must not pull the whole page along.
-        at(200, 330).press(forDuration: 0.05, thenDragTo: at(200, 130))
+        let end = top + (page()?.places["composer"]?[1] ?? 310) - 60
+        at(200, end).press(forDuration: 0.05, thenDragTo: at(200, end - 120))
         sleep(1)
         shot("\(tag)-10-pulled")
         closeKeyboard()
