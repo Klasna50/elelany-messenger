@@ -8,8 +8,10 @@
  */
 
 const MS = 450;
-/** Sets out like the iPhone's own scrolling beside it, and arrives more softly. */
-const GENTLE = "cubic-bezier(0.3, 0.25, 0.15, 1)";
+/** Drawing a new message takes the phone a moment, and nobody would see the start of what moves meanwhile. */
+const SET_OUT_MS = 40;
+/** A little behind the iPhone's own scrolling, or what flies would run over the message before. */
+const GENTLE = "cubic-bezier(0.35, 0.1, 0.2, 1)";
 
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const canMove = () => !lessMotion.matches;
@@ -75,6 +77,8 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   sky.style.cssText = `position:fixed;inset:${top}px 0 0;overflow:hidden;z-index:40;pointer-events:none;background:none!important`;
   ghost.style.cssText = `position:absolute;left:${goal.left}px;top:${goal.top - below - top}px;width:${goal.width}px;height:${goal.height}px`;
   riser.style.cssText = "height:100%;transform-origin:0 0";
+  // Else a photo is white until it has been decoded once more.
+  bubble.querySelectorAll("img").forEach((image) => (image.decoding = "sync"));
   const layer = (withText: boolean, style = "") => {
     const part = bubble.cloneNode(withText) as HTMLElement;
     part.style.cssText = `position:absolute;inset:0;margin:0;max-width:none;box-sizing:border-box;${style}`;
@@ -85,12 +89,13 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   layer(true, "background:none!important;border-color:transparent!important;box-shadow:none!important");
   (message.closest(".elelany-lato") || document.body).append(sky);
 
+  const timing: KeyframeAnimationOptions = { duration: MS, delay: SET_OUT_MS, fill: "backwards" };
   // Sideways a little sooner than up, which bends the way.
-  ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.25, 0.7, 0.2, 1)" }, { transform: "none" }], MS);
-  const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], MS);
-  paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], MS / 2);
+  ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.3, 0.3, 0.2, 1)" }, { transform: "none" }], timing);
+  const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], timing);
+  paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], { ...timing, duration: MS / 2 });
   // "Type a message" comes back once the text has left.
-  start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: MS, pseudoElement: "::before" });
+  start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { ...timing, pseudoElement: "::before" });
   message.animate([{ opacity: 0 }, { opacity: 1 }], MS);
   // The real one would come back by itself if anything went wrong.
   const hidden = bubble.animate([{ opacity: 0 }, { opacity: 0 }], MS * 5);
