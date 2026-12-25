@@ -58,7 +58,7 @@
     const top = document.querySelector("main")?.getBoundingClientRect();
     const now = `seen ${r(v.height)} from ${r(v.top)} zoom ${v.scale.toFixed(2)} page ${innerHeight} scrolled ${r(scrollY)}` + (list?.clientHeight
       ? ` | chat top ${r(top.top - v.top)} list ${list.clientHeight} end ${r(list.scrollHeight - list.scrollTop - list.clientHeight)} box ${r(box.getBoundingClientRect().top - v.top)}-${r(box.getBoundingClientRect().bottom - v.top)}${panel ? ` panel ${panel.offsetHeight}${panel.hasAttribute("data-open") ? "+" : ""}` : ""}` : " | list")
-      + (document.activeElement?.matches("input,[contenteditable]") ? " cursor" : "");
+      + (document.activeElement?.matches("input,[contenteditable]") ? ` cursor in ${document.activeElement.className.toString().slice(0, 16)}` : "") + (find.composer()?.textContent ? ` "${find.composer().textContent}"` : "");
     if (now !== was) line(now);
     was = now;
   };
@@ -72,7 +72,7 @@
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };
   addEventListener("DOMContentLoaded", () => {
-    line(`${navigator.userAgent} screen ${screen.width}x${screen.height} standalone ${navigator.standalone}`);
+    line(`${navigator.userAgent} screen ${screen.width}x${screen.height} standalone ${navigator.standalone} anchors ${CSS.supports("overflow-anchor", "none")}`);
     look();
     setInterval(tell, 250);
   });

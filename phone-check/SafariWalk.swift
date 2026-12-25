@@ -187,6 +187,18 @@ final class SafariWalk: XCTestCase {
         press("bubble", "\(tag)-06-buttons", quiet: true)
         press("more", "\(tag)-07-more", then: "answer", quiet: true)
         press("answer", "\(tag)-08-answer")
+        // A tap into something written before: the cursor must be where the finger was.
+        write("Hello there my friend")
+        closeKeyboard()
+        if let place = page()?.places["composer"] {
+            at(110, top + place[1]).tap()
+            usleep(900_000)
+            write("X")
+            shot("\(tag)-09-draft")
+            closeKeyboard()
+        }
+        press("smiley", "\(tag)-10-emojis", quiet: true)
+        press("composer", "\(tag)-11-box-with-panel")
         closeKeyboard()
     }
 

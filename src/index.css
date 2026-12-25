@@ -110,8 +110,23 @@ body {
 }
 
 .phone-picker[data-slides],
-:root[data-makes-room]:not([data-room-at-once]) .phone-picker:not([data-open]) {
+:root[data-makes-room] .phone-picker:not([data-open]) {
   transition: height 0.22s ease-out;
+}
+
+/* Where the cursor waits for the keyboard, on an iPhone with iOS 27 (keyboardSpace.ts). */
+.field-at-the-top {
+  position: fixed;
+  top: 80px;
+  left: 20px;
+  width: 2px;
+  height: 20px;
+  overflow: hidden;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Otherwise a finger at the end of the chat would pull the whole page along. */
