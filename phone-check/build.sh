@@ -1,9 +1,9 @@
 #!/bin/bash
-# Temporary: builds this version ("new") with made-up chats into sites/, and other ways to keep the page still (ways.py).
+# Temporary: builds this version ("new") with made-up chats into sites/. SITES names more: the ways in ways.py fit commit 44b1918.
 set -e
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd); out=${1:-$repo/sites}
 rm -rf "$out" /tmp/site-*
-for site in ${SITES:-new jump trick back early feint first after anchor}; do
+for site in ${SITES:-new}; do
   work=/tmp/site-$site
   mkdir -p "$work/netlify/functions/link-preview" "$out"
   git -C "$repo" archive "${NEW:-HEAD}" src public index.html package.json tailwind.config.js postcss.config.js vite.config.ts tsconfig.json tsconfig.node.json | tar -x -C "$work"
