@@ -1,0 +1,246 @@
+import XCTest
+
+/// Temporary: walks through the website in the simulated iPhone's Safari, with made-up chats, and takes pictures.
+/// The page itself tells where things are (watch.js, by way of /tmp/where.json), so this only taps there.
+final class SafariWalk: XCTestCase {
+    struct Page: Decodable {
+        let site: String
+        let time: Double
+        let places: [String: [CGFloat]]
+        let height: CGFloat
+        let page: CGFloat
+        let tapped: [CGFloat]
+    }
+
+    let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    var app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    var size = CGSize.zero
+    /// Where the page begins on the screen.
+    var top: CGFloat = 62
+    var site = "4173"
+
+    override func setUp() {
+        continueAfterFailure = true
+        size = XCUIScreen.main.screenshot().image.size
+    }
+
+    func say(_ text: String) { print("STEP \(Date()) \(text)") }
+
+    func shot(_ name: String, wide: CGFloat = 300) {
+        let image = XCUIScreen.main.screenshot().image
+        let small = CGSize(width: wide, height: wide * image.size.height / image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: small, format: format).jpegData(withCompressionQuality: 0.55) { _ in
+            image.draw(in: CGRect(origin: .zero, size: small))
+        }
+        try? jpeg.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).jpg"))
+        say("picture \(name), seen \(page()?.height ?? 0) of \(page()?.page ?? 0)")
+    }
+
+    func page() -> Page? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/where-\(site).json")) else { return nil }
+        return try? JSONDecoder().decode(Page.self, from: data)
+    }
+
+    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    func wait(for name: String, _ seconds: Int = 90) -> Bool {
+        for _ in 0..<seconds {
+            if let page = page(), page.places[name] != nil, Date().timeIntervalSince1970 * 1000 - page.time < 3000 { return true }
+            sleep(1)
+        }
+        return false
+    }
+
+    @discardableResult
+    func press(_ name: String, _ picture: String, atOnce: Bool = false, then next: String? = nil, quiet: Bool = false) -> Bool {
+        guard let page = page(), let place = page.places[name], place[1] > 0, place[1] < page.height else {
+            say("no \(name) in view for \(picture), only \(self.page()?.places.keys.sorted() ?? [])")
+            return false
+        }
+        at(place[0], top + place[1]).tap()
+        if atOnce { shot("\(picture)-at-once") }
+        sleep(2)
+        if let next = next, !wait(for: next, 3) {
+            say("\(picture) NEEDS A SECOND TAP")
+            shot("\(picture)-first-tap")
+            at(place[0], top + place[1]).tap()
+            sleep(2)
+        } else if quiet { say("\(picture) with one tap") }
+        if !quiet { shot(picture) }
+        return true
+    }
+
+    func write(_ text: String) {
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 3) else { return say("NO KEYBOARD for \(text)") }
+        app.typeText(text)
+        usleep(500_000)
+    }
+
+    func closeKeyboard() {
+        let done = app.buttons.matching(NSPredicate(format: "label ==[c] 'done'")).firstMatch
+        guard done.exists else { return say("no Done button") }
+        done.tap()
+        sleep(2)
+    }
+
+    func begin(_ tag: String, on site: String) -> Bool {
+        self.site = site
+        guard wait(for: "mira") else {
+            shot("\(tag)-00-nothing")
+            XCTFail("the page has not come up")
+            return false
+        }
+        sleep(3)
+        shot("\(tag)-01-list", wide: 402)
+        // The first tap closes a hint of Safari's own.
+        for _ in 1...2 {
+            at(245, 102).tap()
+            sleep(2)
+        }
+        if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
+        say("the page begins at \(top), seen \(page()?.height ?? 0)")
+        return true
+    }
+
+    /// Writing, sending, emojis, scrolling.
+    func walk(_ tag: String, on site: String) {
+        guard begin(tag, on: site) else { return }
+        // In the released version the banner stands in front of the message box.
+        if tag == "live" { press("dismiss", "live-01-banner-closed") }
+        press("mira", "\(tag)-02-chat", then: "composer")
+        press("composer", "\(tag)-03-keyboard", atOnce: true)
+        write("Hello there")
+        shot("\(tag)-04-written")
+        press("send", "\(tag)-05-sent", atOnce: true)
+        sleep(4)
+        shot("\(tag)-06-answered")
+        write("This one is longer and needs more than one line in the chat")
+        press("send", "\(tag)-07-long-one")
+        sleep(4)
+        press("smiley", "\(tag)-08-emojis", atOnce: true)
+        press("emoji", "\(tag)-09-emoji-written")
+        press("smiley", "\(tag)-10-smiley-again", atOnce: true)
+        // At the end of the chat a finger must not pull the whole page along.
+        let end = top + (page()?.places["composer"]?[1] ?? 310) - 60
+        at(200, end).press(forDuration: 0.05, thenDragTo: at(200, end - 120))
+        sleep(1)
+        shot("\(tag)-10-pulled")
+        closeKeyboard()
+        shot("\(tag)-11-keyboard-away")
+        at(200, 300).press(forDuration: 0.05, thenDragTo: at(200, 620))
+        sleep(2)
+        shot("\(tag)-12-scrolled")
+        press("composer", "\(tag)-13-keyboard-while-reading")
+        closeKeyboard()
+    }
+
+    /// Answering, the search for animated emojis, going in and out of a chat, settings, search.
+    func walkOn(_ tag: String, on site: String) {
+        guard begin("\(tag)-b", on: site) else { return }
+        press("mira", "\(tag)-19-chat", then: "composer")
+        press("bubble", "\(tag)-20-message-buttons")
+        press("more", "\(tag)-21-more")
+        press("answer", "\(tag)-21-answer", atOnce: true)
+        closeKeyboard()
+        press("smiley", "\(tag)-22-panel-from-rest", atOnce: true)
+        press("animated", "\(tag)-23-animated", then: "find")
+        press("find", "\(tag)-24-find", atOnce: true)
+        write("cat")
+        shot("\(tag)-25-found")
+        press("cancel", "\(tag)-26-find-left", atOnce: true)
+        press("smiley", "\(tag)-27-keyboard-again", atOnce: true)
+        closeKeyboard()
+        press("back", "\(tag)-14-list-again", then: "mira")
+        for i in 1...4 {
+            press("mira", "\(tag)-open-\(i)", then: "composer", quiet: true)
+            press("back", "\(tag)-back-\(i)", then: "mira", quiet: true)
+        }
+        press("settings", "\(tag)-15-settings", then: "close")
+        press("close", "\(tag)-16-settings-closed")
+        press("search", "\(tag)-17-search")
+        closeKeyboard()
+        shot("\(tag)-18-search-left")
+    }
+
+    func testNew() { walk("new", on: "4173") }
+
+    func testRest() { walkOn("new", on: "4173") }
+
+    /// The keyboard alone, with each of the ways to keep the page in its place.
+    func testKeyboard() {
+        let site = ((try? String(contentsOfFile: "/tmp/this-site", encoding: .utf8)) ?? "4173").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = "keys-\(site)"
+        guard begin(tag, on: site) else { return }
+        press("mira", "\(tag)-02-chat", then: "composer", quiet: true)
+        for i in 1...3 {
+            press("composer", "\(tag)-03-keyboard-\(i)")
+            closeKeyboard()
+        }
+        press("smiley", "\(tag)-04-emojis", quiet: true)
+        sleep(1)
+        press("smiley", "\(tag)-05-keyboard-again")
+        closeKeyboard()
+        press("bubble", "\(tag)-06-buttons", quiet: true)
+        press("more", "\(tag)-07-more", then: "answer", quiet: true)
+        press("answer", "\(tag)-08-answer")
+        closeKeyboard()
+    }
+
+    func press(any labels: [String], in place: XCUIApplication, _ picture: String) -> Bool {
+        let found = place.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)).firstMatch
+        guard found.waitForExistence(timeout: 5) else {
+            shot("\(picture)-missing")
+            say("no \(labels) in \(place.debugDescription.split(separator: "\n").filter { $0.contains("Button") && !$0.contains("WebView") }.suffix(12).joined(separator: " / "))")
+            return false
+        }
+        for _ in 0..<20 where !found.isEnabled { sleep(1) }
+        found.tap()
+        sleep(2)
+        shot(picture)
+        return true
+    }
+
+    /// The website as an app on the home screen, which is how its own banner tells people to use it.
+    func testHomeScreen() {
+        guard begin("home-a", on: "4173") else { return }
+        // Its own words would be taken for Safari's button.
+        press("dismiss", "home-a-banner-closed")
+        let share = app.buttons["ShareButton"]
+        if share.waitForExistence(timeout: 3) && share.isHittable {
+            share.tap()
+            sleep(2)
+            shot("home-a-share")
+        } else {
+            // Safari 26 keeps it in the menu behind the three dots, Safari 27 in the page's menu.
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 { at(343, 815).tap() } else { at(114, 815).tap() }
+            sleep(2)
+            shot("home-b-more")
+            guard press(any: ["Share"], in: app, "home-c-share") else { return XCTFail("no Share button") }
+        }
+        let add = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Add to Home Screen'")).firstMatch
+        let more = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'View More', 'More'}")).firstMatch
+        if !add.exists && more.exists {
+            more.tap()
+            sleep(2)
+            shot("home-c-view-more")
+        }
+        for _ in 0..<5 where !(add.exists && add.frame.minY > 0 && add.frame.maxY < 820) {
+            at(200, 760).press(forDuration: 0.05, thenDragTo: at(200, 480))
+            sleep(1)
+        }
+        shot("home-c-looked-for")
+        guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
+        // Safari makes way for the page of the home screen that has the new icon.
+        try? FileManager.default.removeItem(atPath: "/tmp/where-4173.json")
+        guard press(any: ["Elelany"], in: home, "home-f-opened") else { return XCTFail("no icon") }
+        app = XCUIApplication(bundleIdentifier: "com.apple.webapp")
+        walk("home", on: "4173")
+        press("back", "home-14-list-again", then: "mira")
+        press("settings", "home-15-settings", then: "close")
+        press("close", "home-16-settings-closed")
+    }
+}
