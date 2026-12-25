@@ -138,9 +138,15 @@ if "photos" not in sys.argv:
     if not page()["places"].get("mira"):
         back("19-back-to-list")
 press("trip", "20-group-with-photos")
-shell("input", "swipe", "540", "900", "540", "1600", "600")
-time.sleep(2)
-press("picture", "21-photo", rest=3)
+wait_for("link", 20)
+time.sleep(4)
+for _ in range(8):
+    fresh()
+    if "picture" in page()["places"]:
+        break
+    shell("input", "swipe", "540", "900", "540", "1300", "500")
+    time.sleep(1.5)
+press("picture", "21-photo", rest=4)
 press("download", "22-download", rest=9)
 home_again()
 shot("23-app-again")
