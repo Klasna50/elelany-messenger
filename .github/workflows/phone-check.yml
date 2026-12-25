@@ -8,6 +8,10 @@ on:
         default: safari chrome
       tests:
         default: rest new home
+      ports:
+        default: 4173 4174 4175 4176
+      machines:
+        default: xcode-27 macos-26 macos-15
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -26,7 +30,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      machines: ${{ steps.machines.outputs.list }}
     steps:
+      - id: machines
+        run: echo "list=$(jq -cn '$ARGS.positional' --args ${{ inputs.machines || 'xcode-27 macos-26 macos-15' }})" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -49,10 +57,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { machine: xcode-27, system: newest }
-          - { machine: macos-26, system: iOS-26-2 }
-          - { machine: macos-15, system: iOS-18-6 }
+        machine: ${{ fromJSON(needs.build.outputs.machines) }}
+    env:
+      SYSTEM: ${{ matrix.machine == 'macos-15' && 'iOS-18-6' || matrix.machine == 'macos-26' && 'iOS-26-2' || 'newest' }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 55
     steps:
@@ -80,7 +87,7 @@ jobs:
               .sort((a, b) => a.system.localeCompare(b.system, "en", { numeric: true }));
             console.error(phones.map((d) => `${d.name} (${d.system})`).join(", "));
             const fitting = phones.filter((d) => /^iPhone (16 Pro|1[78]|1[78] Pro)$/.test(d.name));
-            const wanted = fitting.filter((d) => d.system === "${{ matrix.system }}").pop() || fitting.pop() || phones.pop();
+            const wanted = fitting.filter((d) => d.system === process.env.SYSTEM).pop() || fitting.pop() || phones.pop();
             console.error("Using", wanted.name, wanted.system);
             console.log(wanted.udid)')
           echo "PHONE=$phone" >> "$GITHUB_ENV"
@@ -116,7 +123,7 @@ jobs:
           cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
           for name in ${{ inputs.tests || 'rest new home' }}; do
             ports=4173
-            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ;; keys) test=testKeyboard ports="4174 4173 4175 4176" ;; esac
+            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ;; keys) test=testKeyboard ports="${{ inputs.ports || '4173 4174 4175 4176' }}" ;; esac
             for port in $ports; do
               open_site $port
               film $name-$port; walk $test || true; cut_film

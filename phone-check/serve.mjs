@@ -6,7 +6,7 @@ import path from "node:path";
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 const [root, here] = process.argv.slice(2);
 
-for (const [name, port] of [["new", 4173], ["jump", 4174], ["trick", 4175], ["back", 4176]]) {
+for (const [name, port] of [["new", 4173], ["jump", 4174], ["trick", 4175], ["back", 4176], ["early", 4177], ["feint", 4178], ["first", 4179], ["after", 4180], ["anchor", 4181]]) {
   http.createServer((request, answer) => {
     const url = request.url.split("?")[0];
     if (request.method === "POST") {
