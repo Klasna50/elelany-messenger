@@ -14,6 +14,8 @@ on:
         default: xcode-27 macos-26 macos-15
       get:
         default: ""
+      system:
+        default: ""
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -25,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phone-check-${{ github.sha }}-${{ inputs.get }}
+  group: phone-check-${{ github.sha }}-${{ inputs.get }}-${{ inputs.system }}
   cancel-in-progress: true
 
 jobs:
@@ -61,7 +63,7 @@ jobs:
       matrix:
         machine: ${{ fromJSON(needs.build.outputs.machines) }}
     env:
-      SYSTEM: ${{ matrix.machine == 'macos-15' && 'iOS-18-6' || matrix.machine == 'macos-26' && 'iOS-26-2' || 'newest' }}
+      SYSTEM: ${{ inputs.system || matrix.machine == 'macos-15' && 'iOS-18-6' || matrix.machine == 'macos-26' && 'iOS-26-2' || 'newest' }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 55
     steps:
@@ -90,9 +92,11 @@ jobs:
             date; xcodebuild -downloadPlatform iOS -buildVersion ${{ inputs.get }} -architectureVariant $variant 2>&1 | tr '\r' '\n' | tail -4 && break
           done
           date; xcrun simctl list runtimes
-          xcrun simctl list devicetypes | grep "iPhone 18 Pro (" || true
           runtime=$(xcrun simctl list runtimes | grep "iOS ${{ inputs.get }}" | grep -o "com.apple[^ ]*" | tail -1)
-          [ -z "$runtime" ] || xcrun simctl create "iPhone 18 Pro" "iPhone 18 Pro" "$runtime"
+          if [ -n "$runtime" ]; then
+            for model in "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro"; do xcrun simctl create "$model" "$model" "$runtime" && break; done
+            echo "SYSTEM=${runtime##*.}" >> "$GITHUB_ENV"
+          fi
       - name: Start the simulated iPhone
         timeout-minutes: 12
         run: |
