@@ -16,7 +16,8 @@ if (isWebsite) {
 }
 
 // An iPhone otherwise zooms in on every small text field, with no way back out.
-if (isPhoneApp) {
+// In Safari two fingers still zoom: it keeps this limit only for its own zooming.
+if (isPhoneApp || /iPhone|iPod/.test(navigator.userAgent)) {
   document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content += ", maximum-scale=1";
 }
 
