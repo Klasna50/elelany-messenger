@@ -65,6 +65,7 @@ jobs:
           [ -f /tmp/film-app.mp4 ] && base64 -w0 /tmp/film-app.mp4 | fold -w 60000 | awk '{ print "VIDEO-app " NR " " $0 }' || true
 
   file:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

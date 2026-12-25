@@ -5,6 +5,8 @@ from PIL import Image
 
 ADB = sys.argv[1]
 APP = "com.elelany.messenger"
+# Where the page begins on the screen: below the phone's own bar.
+top = 0.0
 
 
 def adb(*words, **more):
@@ -61,8 +63,7 @@ def press(name, picture, at_once=False, rest=2.0):
         say(f"no {name} for {picture}, only {sorted(now['places'])}")
         return False
     x, y = now["places"][name]
-    # The app fills the whole screen, so the page begins at its corner.
-    shell("input", "tap", str(round(x * now["ratio"])), str(round(y * now["ratio"])))
+    shell("input", "tap", str(round(x * now["ratio"])), str(round(top + y * now["ratio"])))
     if at_once:
         shot(f"{picture}-at-once")
     time.sleep(rest)
@@ -98,6 +99,12 @@ if not wait_for("mira"):
     sys.exit(1)
 film = subprocess.Popen([ADB, "shell", "screenrecord", "--time-limit", "100", "--size", "540x1200", "--bit-rate", "1500000", "/sdcard/film.mp4"])
 time.sleep(5)
+ratio = page()["ratio"]
+shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+time.sleep(1.5)
+if page()["tapped"]:
+    top = (110 - page()["tapped"][1]) * ratio
+say(f"the page begins at {top / ratio}, ratio {ratio}, tapped {page()['tapped']}")
 shot("01-list", 412)
 press("mira", "02-chat")
 press("composer", "03-keyboard", True)
@@ -143,6 +150,8 @@ back("29-back-leaves")
 shell("am", "start", "-n", f"{APP}/.MainActivity")
 time.sleep(3)
 shot("30-opened-again")
+time.sleep(4)
+shot("30-opened-again-later")
 shell("settings", "put", "system", "user_rotation", "1")
 shell("settings", "put", "system", "accelerometer_rotation", "0")
 time.sleep(3)
