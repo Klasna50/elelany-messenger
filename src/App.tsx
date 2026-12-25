@@ -6595,8 +6595,11 @@ export default function App() {
     showPhonePicker(lastPhonePickerTabRef.current);
     (document.activeElement as HTMLElement | null)?.blur();
   };
-  const closePickerForKeyboard = () => {
-    if (phonePickerOpen) keepPickerRef.current = afterKeyboardCame(() => setOpenPicker(null));
+  const closePickerForKeyboard = ({ relatedTarget }: React.FocusEvent) => {
+    if (!phonePickerOpen) return;
+    // Coming from the picker's search, the keyboard is up already.
+    if (relatedTarget?.matches("input")) setOpenPicker(null);
+    else keepPickerRef.current = afterKeyboardCame(() => setOpenPicker(null));
   };
 
   // While something is searched for in the picker, a tap on a button there or on Send must not take

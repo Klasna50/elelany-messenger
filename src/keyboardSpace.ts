@@ -95,6 +95,18 @@ function fitRoom() {
   if (isNeeded && window.scrollY) window.scrollTo(0, 0);
 }
 
+/** Where a finger puts the cursor on an iPhone: not into a word but behind it, or before it from its first letter. */
+function placeOfTap({ clientX, clientY }: MouseEvent) {
+  const place = document.caretRangeFromPoint(clientX, clientY);
+  if (!(place?.startContainer instanceof Text)) return place;
+  const { data } = place.startContainer;
+  const at = place.startOffset;
+  const start = data.slice(0, at).search(/\S*$/);
+  const end = at + data.slice(at).search(/\s|$/);
+  place.setStart(place.startContainer, at === end || at - start > 1 ? end : start);
+  return place;
+}
+
 if (!isPhoneApp && onTouchScreen()) {
   setPageGetsShorter(pageGetsShorter);
   let pulled = 0;
@@ -108,7 +120,7 @@ if (!isPhoneApp && onTouchScreen()) {
       if (!slidesForCursor) return box.focus({ preventScroll: true });
 
       event.preventDefault();
-      const place = document.caretRangeFromPoint(event.clientX, event.clientY);
+      const place = placeOfTap(event);
       openKeyboard(() => {
         box.focus({ preventScroll: true });
         if (place && box.contains(place.startContainer)) window.getSelection()?.collapse(place.startContainer, place.startOffset);
@@ -136,6 +148,9 @@ if (!isPhoneApp && onTouchScreen()) {
   });
 }
 
+/** What puts the cursor into the message box. A second tap on the way there replaces the first. */
+let focusBox = () => {};
+
 /**
  * Opens the keyboard for the message box: `focus` puts the cursor there.
  *
@@ -144,6 +159,8 @@ if (!isPhoneApp && onTouchScreen()) {
  * once the keyboard is up. So the keyboard comes for an unseen field up there, and `focus` follows when it is there.
  */
 export function openKeyboard(focus: () => void) {
+  focusBox = focus;
+  if (document.activeElement?.matches(`.${FIELD_AT_THE_TOP}`)) return;
   if (!slidesForCursor || !makesRoomForKeyboard() || isKeyboardUp() || document.activeElement?.matches(MESSAGE_BOX)) return focus();
 
   const field = document.createElement("div");
@@ -156,7 +173,7 @@ export function openKeyboard(focus: () => void) {
   const moveOn = () => {
     const typed = field.textContent;
     keyboardIsThere = true;
-    focus();
+    focusBox();
     keyboardIsThere = false;
     if (document.activeElement === field) field.blur();
     else if (typed) document.execCommand("insertText", false, typed);
