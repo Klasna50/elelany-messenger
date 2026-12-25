@@ -13,8 +13,26 @@ echo no | "$tools/avdmanager" create avd --name phone --package "$image" --devic
 # The newer systems leave no room for an app on the usual 2 GB.
 sed -i '/disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"; echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
 case $1 in 36.* | 37*) sed -i 's/^hw.ramSize.*/hw.ramSize=6144/' "$ANDROID_AVD_HOME/phone.avd/config.ini"; grep -q hw.ramSize "$ANDROID_AVD_HOME/phone.avd/config.ini" || echo "hw.ramSize=6144" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"; new=1 ;; esac
-nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
-sleep 10
-timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-# They also restart their own services once after they say they are ready.
-[ -z "$new" ] || { sleep 60; for _ in $(seq 40); do "$ANDROID_HOME/platform-tools/adb" shell 'pm path com.google.android.webview && dumpsys package com.google.android.webview | grep versionName' && break; sleep 3; done; }
+adb="$ANDROID_HOME/platform-tools/adb"
+start() {
+  nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim "$@" > emulator.log 2>&1 &
+  phone=$!
+  sleep 10
+  timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+}
+if [ -z "$new" ]; then start -gpu swiftshader_indirect; exit 0; fi
+# Android 16.1 and later: with the usual way to draw, the part that draws the screen crashes again and again.
+"$ANDROID_HOME/emulator/emulator" -version | head -1
+for how in "-gpu swiftshader_indirect -feature -GLDirectMem" "-gpu swangle_indirect" "-gpu swangle_indirect -feature -GLDirectMem" "-gpu software" "-gpu guest"; do
+  start $how || true
+  sleep 45
+  crashes=$("$adb" logcat -b crash -d | grep -c ">>> /system/bin/surfaceflinger" || true)
+  webview=$("$adb" shell dumpsys package com.google.android.webview | grep -m1 -o "versionName=.*" || true)
+  echo "started with $how: $crashes crashes, web view $webview"
+  if [ "$crashes" = 0 ] && [ -n "$webview" ]; then exit 0; fi
+  "$adb" emu kill || true
+  sleep 10
+  kill -9 $phone 2> /dev/null || true
+  rm -f "$ANDROID_AVD_HOME"/phone.avd/*.lock
+done
+exit 1

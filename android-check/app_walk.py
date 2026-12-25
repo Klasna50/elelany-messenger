@@ -120,16 +120,15 @@ def questions(size):
 
 
 def settle():
-    """Finds out how far below the screen's top the page begins."""
+    """Finds out how far below the screen's top the page begins. A slow phone tells late that it was tapped."""
     global top
     for _ in range(8):
-        if top:
-            return
         ratio = page()["ratio"]
         shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
         time.sleep(3)
         if page()["tapped"]:
             top = (110 - page()["tapped"][1]) * ratio
+            return
 
 
 def page_process():
@@ -312,14 +311,7 @@ if "video" in sys.argv:
     shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
     wait_for("mira")
     time.sleep(4)
-    for _ in range(8):
-        if top:
-            break
-        ratio = page()["ratio"]
-        shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
-        time.sleep(3)
-        if page()["tapped"]:
-            top = (110 - page()["tapped"][1]) * ratio
+    settle()
     press("mira", "v-chat")
     before = pid()
     press("video", "v-1-asked", rest=5)
