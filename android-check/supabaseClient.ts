@@ -75,7 +75,8 @@ say(C_MIRA, MIRA, 12, 'Write something back, and try the <span style="background
 say(C_GROUP, JONAS, 300, "I booked the cabin for Saturday.");
 ["#4f7fbf", "#b0628a", "#6d9a5a", "#c28f3e"].forEach((tint, i) => say(C_GROUP, i % 2 ? MIRA : JONAS, 60 * 24 * (9 - i), img(photo(tint)), "Attachment"));
 say(C_GROUP, JONAS, 284, img(photo()), "Attachment");
-say(C_GROUP, ME, 283, img(photo("#8a6fc0")), "Attachment");
+say(C_GROUP, ME, 283, img("https://elelany-messenger.netlify.app/pwa-512.png"), "Attachment");
+say(C_GROUP, JONAS, 282, "More at https://elelany-messenger.netlify.app/manifest.webmanifest");
 say(C_GROUP, ME, 280, "Perfect, thank you both!");
 db.reactions.push({ id: id(801), message_id: db.messages[2].id, user_id: ME, emoji: "❤️", created_at: ago(78) });
 db.reactions.push({ id: id(802), message_id: db.messages[1].id, user_id: MIRA, emoji: "👍", created_at: ago(70) });

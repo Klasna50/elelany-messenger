@@ -3,6 +3,13 @@ name: Try the Android app
 # Temporary, not for merging: walks through the Android app with made-up chats, and builds the test file.
 on:
   workflow_dispatch:
+    inputs:
+      file:
+        default: "yes"
+      walk:
+        default: '["36", "34"]'
+      parts:
+        default: ""
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -15,12 +22,13 @@ permissions:
 
 jobs:
   walk:
+    if: inputs.walk != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        system: ["36", "34"]
+        system: ${{ fromJSON(inputs.walk || '["36", "34"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,7 +60,7 @@ jobs:
           python3 -m pip install --quiet --break-system-packages pillow
           nohup node android-check/serve.mjs > /tmp/serve.log 2>&1 &
           "$ANDROID_HOME/platform-tools/adb" install /tmp/app.apk
-          python3 -u android-check/app_walk.py "$ANDROID_HOME/platform-tools/adb"
+          python3 -u android-check/app_walk.py "$ANDROID_HOME/platform-tools/adb" ${{ inputs.parts }}
       - name: Print what moved
         if: always()
         run: |
@@ -65,7 +73,7 @@ jobs:
           [ -f /tmp/film-app.mp4 ] && base64 -w0 /tmp/film-app.mp4 | fold -w 60000 | awk '{ print "VIDEO-app " NR " " $0 }' || true
 
   file:
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.file == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
