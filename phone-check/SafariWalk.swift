@@ -178,8 +178,8 @@ final class SafariWalk: XCTestCase {
             sleep(2)
             shot("home-a-share")
         } else {
-            // Safari 26 keeps it in the menu behind the three dots.
-            at(343, 815).tap()
+            // Safari 26 keeps it in the menu behind the three dots, Safari 27 in the page's menu.
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 { at(343, 815).tap() } else { at(114, 815).tap() }
             sleep(2)
             shot("home-b-more")
             guard press(any: ["Share"], in: app, "home-c-share") else { return XCTFail("no Share button") }

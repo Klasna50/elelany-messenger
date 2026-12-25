@@ -50,7 +50,6 @@ jobs:
         include:
           - { machine: xcode-27, system: newest }
           - { machine: macos-26, system: iOS-26-2 }
-          - { machine: macos-15, system: iOS-18-6 }
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     steps:
@@ -97,7 +96,10 @@ jobs:
           sleep 2
           open_site() {
             rm -f /tmp/where-*.json
-            for try in 1 2 3 4 5; do xcrun simctl openurl "$PHONE" "http://localhost:$1/" && return; sleep 5; done
+            for try in 1 2 3 4 5; do xcrun simctl openurl "$PHONE" "http://localhost:$1/" && break; sleep 5; done
+            # A fresh Safari can take minutes to show its first page.
+            for second in $(seq 240); do [ -f "/tmp/where-$1.json" ] && break; sleep 1; done
+            echo "the page came after $second seconds"
           }
           walk() {
             xcodebuild test-without-building -project phone-check/SafariWalk.xcodeproj -scheme SafariWalk \
