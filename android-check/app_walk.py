@@ -91,6 +91,10 @@ def home_again():
 adb("reverse", "tcp:4173", "tcp:4173")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + shell("dumpsys", "package", "com.google.android.webview").split("versionName=")[-1].split()[0])
+if "large" in sys.argv:
+    # As many people have it: Android's own setting for larger text.
+    shell("settings", "put", "system", "font_scale", "1.3")
+    time.sleep(3)
 adb("logcat", "-c")
 say(shell("am", "start", "-W", "-n", f"{APP}/.MainActivity").replace("\n", " "))
 if not wait_for("mira"):
