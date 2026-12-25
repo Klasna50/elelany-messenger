@@ -10,6 +10,8 @@ tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 image=$(grep -E "android-$1(\.0)?;google_apis;" /tmp/images | head -1); image=${image:-$(grep -E "android-$1(\.0)?;google_apis" /tmp/images | head -1)}; echo "takes $image"
 (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
 echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+# The newer systems leave no room for an app on the usual 2 GB.
+sed -i '/disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"; echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
 sleep 10
 timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
