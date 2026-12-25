@@ -875,6 +875,8 @@ const CALL_CHECK_MS = 10_000;
 const CALL_CHECK_FAST_MS = 2_000;
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
+// Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
+const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
 const CALL_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
@@ -2884,7 +2886,8 @@ export default function App() {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
     }
-  }, [localStreamVersion, callStatus]);
+    // Switching the camera off and on brings a new <video>, which needs the picture again.
+  }, [localStreamVersion, callStatus, callCameraOff]);
 
   useEffect(() => {
     if (remoteVideoRef.current) {
@@ -12948,7 +12951,7 @@ export default function App() {
                 <div className="grid h-full auto-rows-[minmax(0,1fr)] gap-3 md:grid-cols-2">
                   <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
                     {callMode === "video" && remoteStreamRef.current ? (
-                      <video ref={remoteVideoRef} autoPlay playsInline className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
+                      <video ref={remoteVideoRef} autoPlay playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
                       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={null} label={callRemoteName || "User"} size="lg" online showPresence />
@@ -12966,7 +12969,7 @@ export default function App() {
 
                   <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-800">
                     {callMode === "video" && localStreamRef.current && !callCameraOff ? (
-                      <video ref={localVideoRef} autoPlay muted playsInline className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
+                      <video ref={localVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
                       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
