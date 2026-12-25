@@ -11,6 +11,14 @@ import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
 
+    private static final String TINY_CHANGE = """
+        {
+          const { style } = document.documentElement;
+          style.opacity = "0.999";
+          requestAnimationFrame(() => requestAnimationFrame(() => (style.opacity = "")));
+        }
+        """;
+
     private static final long A_MINUTE = 60_000;
     private static long lastNewPage = -A_MINUTE;
 
@@ -19,6 +27,21 @@ public class MainActivity extends BridgeActivity {
         bridgeBuilder.addWebViewListener(new NewPageWhenItIsGone());
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+    }
+
+    /**
+     * After more than ten seconds away the web view can stay empty until the page changes or somebody touches it, seen on
+     * Android 16. Telling the web view to draw does not help. So the page changes for a moment, by too little to be seen.
+     */
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (getBridge() == null) return;
+
+        WebView webView = getBridge().getWebView();
+        Runnable drawAgain = () -> webView.evaluateJavascript(TINY_CHANGE, null);
+        drawAgain.run();
+        webView.postDelayed(drawAgain, 700);
     }
 
     /**
