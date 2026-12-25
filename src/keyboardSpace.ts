@@ -115,7 +115,11 @@ if (!isPhoneApp && onTouchScreen()) {
   document.addEventListener(
     "mousedown",
     (event) => {
-      const box = (event.target as Element).closest<HTMLElement>(MESSAGE_BOX);
+      const target = event.target as Element;
+      // By the second tap of a double tap the message box has gone up. What lands in the room below keeps the cursor.
+      if (target.matches(".phone-picker") && isWriting()) return event.preventDefault();
+
+      const box = target.closest<HTMLElement>(MESSAGE_BOX);
       if (!box || box === document.activeElement || !makesRoomForKeyboard()) return;
       if (!slidesForCursor) return box.focus({ preventScroll: true });
 

@@ -105,6 +105,11 @@ body {
   visibility: visible;
 }
 
+/* The second tap of a double tap on the smiley must not pick an emoji. */
+.phone-picker[data-slides] > .phone-picker-panel {
+  pointer-events: none;
+}
+
 .phone-picker-tabs {
   padding-bottom: max(6px, var(--home-bar) - 14px);
 }
