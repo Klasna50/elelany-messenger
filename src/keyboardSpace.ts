@@ -2,6 +2,9 @@ import { isPhoneApp, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
 
+/** The keyboard makes the page shorter. Only in an iPhone's browser it lies over the page, which keeps its height. */
+const pageGetsShorter = isPhoneApp || /Android/.test(navigator.userAgent);
+
 const STORAGE_KEY = "elelany_keyboard_height_v1";
 // Anything less is a browser's own bar sliding away.
 const SMALLEST = 120;
@@ -10,7 +13,7 @@ let width = window.innerWidth;
 let fullHeight = window.innerHeight;
 let keyboardHeight = Number(window.localStorage.getItem(STORAGE_KEY)) || 0;
 
-/** What the keyboard leaves of the page. In a browser it lies over the page, which keeps its height. */
+/** What the keyboard leaves of the page. */
 function visibleHeight() {
   const view = window.visualViewport;
   return view ? view.height * view.scale : window.innerHeight;
@@ -29,8 +32,8 @@ const expectedHeight = () => keyboardHeight || Math.min(336, Math.round(fullHeig
 /** The distance from the top of the page to the keyboard, also while it is away. */
 export const keyboardTop = () => fullHeight - expectedHeight();
 
-/** How much of the page the keyboard covers when it is up. In the app the page gets shorter instead. */
-export const keyboardCover = () => (isPhoneApp || !onTouchScreen() ? 0 : expectedHeight());
+/** How much of the page the keyboard covers when it is up. */
+export const keyboardCover = () => (pageGetsShorter || !onTouchScreen() ? 0 : expectedHeight());
 
 function measure() {
   const turned = window.innerWidth !== width;
@@ -41,7 +44,7 @@ function measure() {
   window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
 }
 
-/** A field low in a form would stay behind the keyboard, because the app's page gets shorter without scrolling. */
+/** A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. */
 function showField() {
   const field = document.activeElement;
   const form = field?.matches("input, textarea") ? field.closest(".overflow-y-auto") : null;
@@ -50,7 +53,7 @@ function showField() {
   if (hidden > 0) form.scrollTop += hidden;
 }
 
-if (isPhoneApp) window.addEventListener("resize", showField);
+if (pageGetsShorter) window.addEventListener("resize", showField);
 
 if (onTouchScreen()) {
   // The keyboard slides, so its height counts once it has come to rest.
@@ -65,7 +68,7 @@ if (onTouchScreen()) {
 
 /** Calls `then` once the keyboard has come up. Returns what calls it off again. */
 export function afterKeyboardCame(then: () => void) {
-  if (!isPhoneApp) {
+  if (!pageGetsShorter) {
     then();
     return () => undefined;
   }
