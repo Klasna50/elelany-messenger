@@ -1,0 +1,15 @@
+{
+  "appId": "com.elelany.messenger",
+  "appName": "Elelany",
+  "webDir": "dist",
+  "backgroundColor": "#fff7ed",
+  "plugins": {
+    "Keyboard": {
+      "resize": "none"
+    },
+    "SystemBars": {
+      "style": "LIGHT",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

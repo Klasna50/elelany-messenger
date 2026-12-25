@@ -1,5 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { App as PhoneApp } from "@capacitor/app";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
+import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
+import { usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -9,7 +13,19 @@ import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
 import { LinkPreviewCard } from "./LinkPreviewCard";
 import { attachmentItems, attachmentKeyFromClick } from "./attachmentItems";
-import { AttachmentViewer } from "./AttachmentViewer";
+import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
+import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
+import { useCalls } from "./calls";
+import { CallsPanel } from "./CallsPanel";
+import { deleteBefore, insertHtmlAt } from "./composerCaret";
+import { followNewest, watchNewest } from "./followNewest";
+import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
+import { appear, fly, takeOff } from "./messageMotion";
+import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
+import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
+import { picturesLoaded } from "./picturesLoaded";
+import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
+import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
 import pinkHeart from "./assets/stickers/sticker-pink-heart.png";
@@ -66,6 +82,9 @@ type ComposerContext = {
   previewText: string;
   previewImageUrl?: string;
 };
+
+// Marks the step in the browser history that an open chat takes on a phone.
+const CHAT_STEP = "elelanyChat";
 
 type CallMode = "voice" | "video";
 type CallStatus = "idle" | "calling" | "ringing" | "connecting" | "in-call";
@@ -402,23 +421,6 @@ function RichToolbarMenuIcon() {
 }
 
 
-function CallPhoneIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8.1 5.1 6.8 3.8a2 2 0 0 0-2.85.08L2.9 4.95c-.58.58-.78 1.43-.52 2.21 1.95 5.77 6.55 10.37 12.32 12.32.78.26 1.63.06 2.21-.52l1.07-1.05a2 2 0 0 0 .08-2.85l-1.3-1.3a2 2 0 0 0-2.63-.18l-1.1.8a.92.92 0 0 1-.95.08 12.1 12.1 0 0 1-4.53-4.53.92.92 0 0 1 .08-.95l.8-1.1a2 2 0 0 0-.33-2.78Z" />
-    </svg>
-  );
-}
-
-function CallVideoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4" y="6.5" width="11" height="11" rx="3" />
-      <path d="m15 10 4.5-2.45A1 1 0 0 1 21 8.43v7.14a1 1 0 0 1-1.5.87L15 14" />
-    </svg>
-  );
-}
-
 function CallMicIcon({ muted }: { muted?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
@@ -427,29 +429,6 @@ function CallMicIcon({ muted }: { muted?: boolean }) {
       <path d="M12 17.2v3" />
       <path d="M8.8 20.2h6.4" />
       {muted ? <path d="m4.8 4.8 14.4 14.4" /> : null}
-    </svg>
-  );
-}
-
-function StickerModernIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 4.75h7.6c2.96 0 4.4 0 5.3.92.9.9.9 2.34.9 5.3v4.3c0 2.96 0 4.4-.92 5.3-.9.9-2.34.9-5.3.9h-5.1c-2.96 0-4.4 0-5.3-.92-.9-.9-.9-2.34-.9-5.3V8A3.25 3.25 0 0 1 7 4.75Z" />
-      <path d="M13.25 4.75v3A2.75 2.75 0 0 0 16 10.5h4.75" />
-      <path d="M8.3 13.2c.9-1.4 2.3-2.2 3.7-2.2 1.42 0 2.82.8 3.72 2.2" />
-      <circle cx="9.15" cy="9.9" r=".85" fill="currentColor" stroke="none" />
-      <circle cx="14.85" cy="9.9" r=".85" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function EmojiModernIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="8.25" />
-      <path d="M8.8 14.2c.82 1.16 1.96 1.8 3.2 1.8 1.24 0 2.38-.64 3.2-1.8" />
-      <circle cx="9.25" cy="10.25" r=".85" fill="currentColor" stroke="none" />
-      <circle cx="14.75" cy="10.25" r=".85" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -553,14 +532,14 @@ function TwemojiText({ value, className = "" }: { value: string; className?: str
   return <span className={className}>{renderTextWithTwemoji(value)}</span>;
 }
 
-function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]" }: { emoji: string; className?: string }) {
+function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]", loading = "lazy" }: { emoji: string; className?: string; loading?: "lazy" | "eager" }) {
   return (
     <img
       src={twemojiUrl(emoji)}
       data-fallback-src={twemojiFallbackUrl(emoji)}
       alt={emoji}
       draggable={false}
-      loading="lazy"
+      loading={loading}
       className={className}
       onError={(event) => {
         const img = event.currentTarget;
@@ -576,6 +555,8 @@ function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[
     />
   );
 }
+
+const renderPickerEmoji = (emoji: string) => <TwemojiImage emoji={emoji} loading="eager" className="h-full w-full" />;
 
 const PLAIN_EMOJI_CLUSTER_RE = /((?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D(?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
 
@@ -662,18 +643,6 @@ function ChatMenuMiniIcon({ type }: { type: "unread" | "read" | "star" | "bell" 
       <path d="M8 9.5v8.1c0 .9.55 1.4 1.45 1.4h5.1c.9 0 1.45-.5 1.45-1.4V9.5" />
       <path d="M10.5 11.4v5.2" />
       <path d="M13.5 11.4v5.2" />
-    </svg>
-  );
-}
-
-function AnimatedEmojiIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="4" />
-      <path d="M9 14.2c.78 1 1.82 1.55 3 1.55s2.22-.55 3-1.55" />
-      <circle cx="9.2" cy="10.1" r=".8" fill="currentColor" stroke="none" />
-      <circle cx="14.8" cy="10.1" r=".8" fill="currentColor" stroke="none" />
-      <path d="M19.25 8.25 21 7.1v4.2l-1.75-1.05" />
     </svg>
   );
 }
@@ -878,6 +847,20 @@ function getEmojiSections(recentEmojis: string[] = []): EmojiSection[] {
 const ANIMATED_EMOJI_MANIFEST_URL = "https://ddsuhlptcpihdmcwacns.supabase.co/storage/v1/object/public/animated-emojis/manifest.json";
 const ANIMATED_EMOJI_BASE_URL = "https://ddsuhlptcpihdmcwacns.supabase.co/storage/v1/object/public/animated-emojis";
 
+const animatedEmojiUrl = (item: AnimatedEmojiItem) => `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+/** What stands for each category in the phone's picker. */
+const ANIMATED_EMOJI_CATEGORY_ICONS: Record<string, string> = {
+  Smileys: "😀",
+  Hearts: "❤️",
+  "Hands & people": "👋",
+  "Animals & nature": "🐻",
+  "Food & drink": "🍔",
+  "Travel & places": "🚗",
+  Activities: "⚽",
+  Objects: "💡",
+  Symbols: "🔣",
+};
+
 const INITIAL_MESSAGE_DAYS = 3;
 const OLDER_MESSAGE_PAGE_SIZE = 70;
 const LATEST_MESSAGE_SYNC_SIZE = 40;
@@ -965,8 +948,10 @@ type PendingUpload = {
   fileType: string;
   fileSize: number;
   previewUrl?: string;
-  status: "uploading" | "sending" | "error";
+  status: "uploading" | "error";
   error?: string;
+  /** Where the file is, once it has been uploaded. */
+  fileUrl?: string;
 };
 
 const STICKER_STORAGE_KEY = "elelany_custom_sticker_packs_v1";
@@ -1304,7 +1289,7 @@ const STICKER_INLINE_STYLE =
   "display:block;width:220px;height:220px;max-width:220px;max-height:220px;object-fit:contain;background:transparent;border:0;box-shadow:none;padding:0;margin:0;";
 
 function buildAnimatedEmojiHtml(item: AnimatedEmojiItem): string {
-  const src = `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+  const src = animatedEmojiUrl(item);
   const label = escapeHtml(item.emoji || item.label || item.id);
   return `<img data-animated-emoji="${escapeHtml(item.id)}" src="${src}" alt="${label}" style="${ANIMATED_EMOJI_INLINE_STYLE}" />`;
 }
@@ -1371,6 +1356,8 @@ function enrichAnimatedEmoji(item: AnimatedEmojiItem): AnimatedEmojiItem {
     tags: [...(item.tags || []), ...name.toLowerCase().split(/\s+/)],
   };
 }
+
+const animatedEmojiPlace = (item: AnimatedEmojiItem) => ANIMATED_EMOJI_META[item.id]?.o ?? Number.MAX_SAFE_INTEGER;
 
 function isAnimatedEmojiOnlyHtml(html: string): boolean {
   if (!html) return false;
@@ -1517,22 +1504,22 @@ function buildPendingAttachmentHtml({
   fileType: string;
   fileSize: number;
   previewUrl?: string;
-  status: "uploading" | "sending" | "error";
+  status: "uploading" | "error";
   error?: string;
 }): string {
   const safeName = escapeHtml(displayFileName(fileName));
   const safeSize = escapeHtml(formatFileSize(fileSize));
   const safeType = escapeHtml(fileType || "file");
   const typeLabel = [safeType.split("/")[0].toUpperCase(), safeSize].filter(Boolean).join(" • ");
-  const statusText = error || (status === "uploading" ? "Uploading..." : status === "error" ? "Upload failed" : "");
+  const statusText = error || (status === "error" ? "Upload failed" : "Uploading...");
   const statusColor = status === "error" ? "#dc2626" : "#0f766e";
   const statusIcon = status === "error" ? "⚠" : "⏳";
 
   if (fileType.startsWith("image/") && previewUrl) {
-    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</div></div>`;
+    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</div></div>`;
   }
 
-  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</span></span></div>`;
+  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</span></span></div>`;
 }
 
 function sanitizeStickerPacks(value: unknown): StickerPack[] {
@@ -1940,13 +1927,9 @@ function AuthScreen() {
       return;
     }
 
-    // In the desktop app the page origin is file://, which Supabase can't redirect
-    // to, so recovery links always point at the web app.
-    const redirectTo = window.location.origin.startsWith("http")
-      ? window.location.origin
-      : "https://elelany-messenger.netlify.app";
-
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    // Supabase can't redirect into the desktop and phone apps, so their recovery
+    // links point at the web app.
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: publicAppUrl });
 
     setStatus(
       error
@@ -2089,40 +2072,33 @@ function MessageBubble({
   const actionBarRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
+  // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
+  // buttons below the message, and the id of whoever reacted shows their name.
+  const [tapped, setTapped] = useState("");
+  const toggleTapped = (what: string) => setTapped((current) => (current === what ? "" : what));
+  usePressOutside(tapped !== "", (target) => messageRootRef.current?.contains(target), () => setTapped(""), { alsoTaps: true });
+
+  const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
+  const closePopups = () => {
+    setPickerOpen(false);
+    setActionsOpen(false);
+    setReactionCustomizeOpen(false);
+    setContextMenu(null);
+  };
+
+  // Close on a press anywhere outside the reaction/actions bar itself —
+  // including elsewhere on this same message — but not on its own triggers
+  // or popups, so the toggle buttons keep working.
+  usePressOutside(popupOpen, (target) => actionBarRef.current?.contains(target) || contextMenuRef.current?.contains(target), closePopups);
+
   useEffect(() => {
-    if (!pickerOpen && !actionsOpen && !contextMenu) return;
-
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      // Close on a click anywhere outside the reaction/actions bar itself —
-      // including elsewhere on this same message — but not on its own triggers
-      // or popups, so the toggle buttons keep working.
-      if (target && actionBarRef.current?.contains(target)) return;
-      if (target && contextMenuRef.current?.contains(target)) return;
-
-      setPickerOpen(false);
-      setActionsOpen(false);
-      setReactionCustomizeOpen(false);
-      setContextMenu(null);
-    };
-
+    if (!popupOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPickerOpen(false);
-        setActionsOpen(false);
-        setReactionCustomizeOpen(false);
-        setContextMenu(null);
-      }
+      if (event.key === "Escape") closePopups();
     };
-
-    document.addEventListener("mousedown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [pickerOpen, actionsOpen, contextMenu]);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [popupOpen]);
 
   // Write both rich HTML (so pasting into the composer keeps formatting and
   // emojis) and a plain-text fallback for other apps.
@@ -2227,7 +2203,10 @@ function MessageBubble({
         messageRef?.(node);
       }}
       data-message-id={message.id}
-      className={`group my-2 flex flex-wrap items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}
+      className={`group my-2 flex flex-wrap items-start gap-2 max-md:relative ${mine ? "justify-end" : "justify-start"}`}
+      onClick={(event) => {
+        if (onTouchScreen() && !isRepeatedTap() && !(event.target as Element).closest("a, button")) toggleTapped("message");
+      }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
       <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac]">
@@ -2300,13 +2279,14 @@ function MessageBubble({
                   className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
                   onClick={() => {
                     if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
+                    else if (onTouchScreen()) toggleTapped(reaction.user_id);
                   }}
                   aria-label={reaction.user_id === currentUserId ? "Remove your reaction" : `Reacted by ${reactorName}`}
                   title={reaction.user_id === currentUserId ? undefined : `Reacted by ${reactorName}`}
                 >
                   <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
 
-                  <span className={`pointer-events-none absolute bottom-full z-40 mb-2 hidden min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
+                  <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
                     <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
@@ -2323,7 +2303,7 @@ function MessageBubble({
 
         {/* On sent messages the row is reversed and spread, so the hover action
             bar sits at the left edge of the bubble while the ticks stay right. */}
-        <div className={`mt-0.5 flex items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
+        <div className={`mt-0.5 flex ${localPending ? "min-h-9" : ""} items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
           {mine ? (
             <>
               <span
@@ -2362,7 +2342,7 @@ function MessageBubble({
           )}
 
           {!localPending ? (
-            <div ref={actionBarRef} className={`relative ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
+            <div ref={actionBarRef} className={`relative ${pickerOpen ? "max-md:static" : ""} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -2378,9 +2358,11 @@ function MessageBubble({
 
               {/* The reaction panel opens to the right of the bar on both sides:
                   on sent messages the bar now sits at the bubble's left edge, so
-                  opening leftward would run off the message area. */}
+                  opening leftward would run off the message area. A phone has no
+                  room on either side: there it opens above the bar, centred on the
+                  whole message row. */}
               {pickerOpen ? (
-                <div className="absolute left-full top-1/2 z-30 ml-2 w-[324px] -translate-y-1/2 rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl">
+                <div className="absolute left-full top-1/2 z-30 ml-2 w-[324px] -translate-y-1/2 max-md:bottom-10 max-md:left-1/2 max-md:top-auto max-md:ml-0 max-md:-translate-x-1/2 max-md:translate-y-0 rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl">
                   <div className="flex flex-wrap items-center gap-1">
                     {reactionEmojis.map((emoji) => (
                       <button
@@ -2664,6 +2646,7 @@ export default function App() {
   const [messageCache, setMessageCache] = useState<Record<string, MessageRow[]>>({});
   const [messagesFullyLoaded, setMessagesFullyLoaded] = useState<Record<string, boolean>>({});
   const [messagesLoadingOlder, setMessagesLoadingOlder] = useState<Record<string, boolean>>({});
+  const loadingOlderRef = useRef(new Set<string>());
   const [pendingTextMessages, setPendingTextMessages] = useState<Record<string, LocalPendingMessage[]>>({});
   const [reactions, setReactions] = useState<ReactionRow[]>([]);
   const [seenSummaries, setSeenSummaries] = useState<Record<string, SeenSummary>>({});
@@ -2671,12 +2654,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [chatSortOption, setChatSortOption] = useState<ChatSortOption>("recent");
   const [chatSortMenuOpen, setChatSortMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!chatSortMenuOpen) return;
-    const close = () => setChatSortMenuOpen(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [chatSortMenuOpen]);
+  const chatSortRef = useRef<HTMLDivElement | null>(null);
+  usePressOutside(chatSortMenuOpen, (target) => chatSortRef.current?.contains(target), () => setChatSortMenuOpen(false));
   const [manualUnreadConversationIds, setManualUnreadConversationIds] = useState<string[]>([]);
   const [favoriteConversationIds, setFavoriteConversationIds] = useState<string[]>([]);
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
@@ -2737,15 +2716,17 @@ export default function App() {
   const [selectedGroupMemberIds, setSelectedGroupMemberIds] = useState<string[]>([]);
   const [groupStatus, setGroupStatus] = useState("");
   const [groupEditOpen, setGroupEditOpen] = useState(false);
+  // On a touch screen the member list opens with a tap instead of by hovering.
+  const [groupMembersShown, setGroupMembersShown] = useState(false);
+  const groupMembersRef = useRef<HTMLDivElement | null>(null);
+  usePressOutside(groupMembersShown, (target) => groupMembersRef.current?.contains(target), () => setGroupMembersShown(false));
   const [groupAddBusyId, setGroupAddBusyId] = useState("");
   const [groupAddStatus, setGroupAddStatus] = useState("");
   const [groupNameDraft, setGroupNameDraft] = useState("");
   const [groupEditSaving, setGroupEditSaving] = useState(false);
   const [groupEditStatus, setGroupEditStatus] = useState("");
   const [groupAvatarUploading, setGroupAvatarUploading] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [showStickerPicker, setShowStickerPicker] = useState(false);
-  const [showAnimatedEmojiPicker, setShowAnimatedEmojiPicker] = useState(false);
+  const [openPicker, setOpenPicker] = useState<PickerTab | null>(null);
 
   // Draggable composer pickers, each remembering its last position.
   const emojiPopover = useDraggablePopover("elelany_pos_emoji_v1");
@@ -2771,6 +2752,8 @@ export default function App() {
   const [editingMessage, setEditingMessage] = useState<MessageRow | null>(null);
   const [composerContext, setComposerContext] = useState<ComposerContext | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<MessageRow | null>(null);
+  const forwardWindowRef = useRef<HTMLDivElement | null>(null);
+  usePressOutside(forwardingMessage !== null, (target) => forwardWindowRef.current?.contains(target), () => setForwardingMessage(null));
   const [messageActionStatus, setMessageActionStatus] = useState("");
   const [attachmentStatus, setAttachmentStatus] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
@@ -2792,12 +2775,15 @@ export default function App() {
   // Purely a CSS switch below the md breakpoint — on desktop both panes are
   // always visible and this value is ignored.
   const [mobilePane, setMobilePane] = useState<"list" | "chat">("list");
+  const mobilePaneRef = useRef(mobilePane);
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>("messages");
   const [composerHeight, setComposerHeight] = useState(160);
   const [otherUserTyping, setOtherUserTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState("");
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const directChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const [openAttachmentKey, setOpenAttachmentKey] = useState("");
+  const lastAttachmentKeyRef = useRef("");
   // The chat's files from before the loaded messages, for the open viewer.
   const [olderAttachmentMessages, setOlderAttachmentMessages] = useState<MessageRow[]>([]);
   const [olderAttachmentsLoading, setOlderAttachmentsLoading] = useState(false);
@@ -2815,7 +2801,7 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedEditorRangeRef = useRef<Range | null>(null);
   const preloadedAnimatedEmojiImagesRef = useRef<HTMLImageElement[]>([]);
-  const settingsPanelRef = useRef<HTMLDivElement | null>(null);
+  const settingsWindowRef = useRef<HTMLDivElement | null>(null);
   const pickerToolbarRef = useRef<HTMLDivElement | null>(null);
   const profileEditPopupRef = useRef<HTMLDivElement | null>(null);
   const stickerPackInputRef = useRef<HTMLInputElement | null>(null);
@@ -2829,6 +2815,9 @@ export default function App() {
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const newestRef = useRef<ReturnType<typeof followNewest> | null>(null);
+  const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
+  const takeOffRef = useRef<{ id: string; from: ReturnType<typeof takeOff> } | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string } | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -2971,6 +2960,29 @@ export default function App() {
       : "";
   const activeAvatarUrl = activeIsGroup ? getConversationAvatarUrl(activeConversation) : getAvatarUrl(activeOtherUser);
 
+  const showPane = (pane: "list" | "chat") => {
+    // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
+    if (pane !== mobilePaneRef.current && onPhoneLayout()) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      setOpenPicker(null);
+    }
+    mobilePaneRef.current = pane;
+    setMobilePane(pane);
+  };
+
+  // On a phone an open chat is a step in the browser history. That makes swiping
+  // in from the left edge, and Android's back button, lead back to the list, and
+  // swiping in from the right edge lead into the chat again.
+  const showChatPane = () => {
+    if ((isPhoneApp || onPhoneLayout()) && !window.history.state?.[CHAT_STEP]) window.history.pushState({ [CHAT_STEP]: true }, "");
+    showPane("chat");
+  };
+
+  const showListPane = () => {
+    showPane("list");
+    if (window.history.state?.[CHAT_STEP]) window.history.back();
+  };
+
   // Leave the current chat and go back to the empty "pick a chat" state.
   const closeActiveChat = () => {
     activeConversationIdRef.current = null;
@@ -2978,7 +2990,7 @@ export default function App() {
     setActiveOtherUser(null);
     setActiveMembers([]);
     setEditingMessage(null);
-    setMobilePane("list");
+    showListPane();
   };
 
   // Escape closes the open chat (WhatsApp-style), but only once nothing else is
@@ -2995,9 +3007,7 @@ export default function App() {
         chatSearchOpen ||
         screenshotEditorOpen ||
         editingMessage ||
-        showEmojiPicker ||
-        showStickerPicker ||
-        showAnimatedEmojiPicker ||
+        openPicker ||
         richTextPicker !== null ||
         richTextToolbarMenuOpen ||
         chatSortMenuOpen
@@ -3016,9 +3026,7 @@ export default function App() {
     chatSearchOpen,
     screenshotEditorOpen,
     editingMessage,
-    showEmojiPicker,
-    showStickerPicker,
-    showAnimatedEmojiPicker,
+    openPicker,
     richTextPicker,
     richTextToolbarMenuOpen,
     chatSortMenuOpen,
@@ -3026,7 +3034,10 @@ export default function App() {
 
   const themeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
   const textSizeClass = `elelany-size-${uiTextSize}`;
+  const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
+  // Phones keep the text tools folded away behind one "Aa" button.
+  const [phoneTextToolsOpen, setPhoneTextToolsOpen] = useState(false);
   const showRichTextTools = richTextToolbarMode === "text" || richTextToolbarMode === "all";
   const showEmojiSetTools = richTextToolbarMode === "emoji" || richTextToolbarMode === "all";
   const showAttachmentTool = richTextToolbarMode === "all";
@@ -3107,6 +3118,50 @@ export default function App() {
   }, [activeStickerPackId, recentStickers, favoriteStickers, builtInStickers, allStickers]);
 
   const emojiSections = useMemo(() => getEmojiSections(recentEmojiValues), [recentEmojiValues]);
+
+  // What was used last keeps its place under the finger for as long as the picker is open.
+  const pickerRecents = useMemo(
+    () => ({ emojis: recentEmojiValues.slice(0, 24), stickers: recentStickers.slice(0, 8), animated: recentAnimatedEmojiItems.slice(0, 18) }),
+    [openPicker !== null, customStickerPacks, animatedEmojiItems]
+  );
+
+  const phonePickerSections = useMemo<Record<PickerTab, PickerSection[]>>(() => {
+    const emojiItem = (emoji: string): PickerItem => ({ id: emoji, label: emoji, emoji });
+    const stickerItem = ({ id, label, src, emoji }: AnySticker): PickerItem => ({ id, label, src, emoji });
+    const animatedItem = (item: AnimatedEmojiItem): PickerItem => ({
+      id: item.id,
+      label: item.label || item.emoji || item.id,
+      src: animatedEmojiUrl(item),
+      search: `${item.emoji || ""} ${item.label || ""} ${(item.tags || []).join(" ")}`,
+    });
+    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: "Recently used", items }] : []);
+    const favorites = (items: PickerItem[], what: string): PickerSection => ({ id: "favorites", label: "Favorites", items, hint: `Press and hold ${what} to keep it here.` });
+
+    const animatedSections = Array.from(new Set(animatedEmojiItems.map(getAnimatedEmojiCategory))).map((category): PickerSection => {
+      const items = animatedEmojiItems.filter((item) => getAnimatedEmojiCategory(item) === category);
+      return { id: category, label: category, icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedItem) };
+    });
+
+    return {
+      emojis: [
+        ...recent(pickerRecents.emojis.map(emojiItem)),
+        ...getEmojiSections().map(({ id, label, emojis }) => ({ id, label, icon: emojis[0], items: emojis.map(emojiItem) })),
+      ],
+      stickers: [
+        ...recent(pickerRecents.stickers.map(stickerItem)),
+        favorites(favoriteStickers.map(stickerItem), "a sticker"),
+        { id: "builtin", label: "Built-in", icon: "🌸", items: builtInStickers.map(stickerItem) },
+        ...customStickerPacks.map(({ id, name, stickers }) => ({ id, label: name, icon: stickers[0]?.src, items: stickers.map(stickerItem) })),
+      ],
+      animated: animatedSections.length
+        ? [
+            ...recent(pickerRecents.animated.map(animatedItem)),
+            favorites(animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedItem), "an animated emoji"),
+            ...animatedSections,
+          ]
+        : [{ id: "none", label: "Animated emojis", items: [], hint: "The animated emojis could not be loaded." }],
+    };
+  }, [pickerRecents, favoriteStickers, builtInStickers, customStickerPacks, animatedEmojiItems, animatedEmojiFavorites]);
 
   const registerRecentEmoji = (emoji: string) => {
     setRecentEmojiValues((current) => [emoji, ...current.filter((item) => item !== emoji)].slice(0, 36));
@@ -3402,6 +3457,23 @@ export default function App() {
     if (result?.status === "error") setUpdateStatusText(result.message || "Could not check for updates.");
   };
 
+  // Android's back button: close what is open, then the chat, then leave the app.
+  // Open files and chats are steps in the history, so for them "back" is enough.
+  const goBackRef = useRef<(canGoBack: boolean) => void>(() => undefined);
+  goBackRef.current = (canGoBack) => {
+    if (openPicker) setOpenPicker(null);
+    else if (canGoBack) window.history.back();
+    else if (settingsOpen) setSettingsOpen(false);
+    else if (phoneTab === "calls") setPhoneTab("messages");
+    else void PhoneApp.minimizeApp();
+  };
+
+  useEffect(() => {
+    if (!isPhoneApp) return;
+    const listener = PhoneApp.addListener("backButton", ({ canGoBack }) => goBackRef.current(canGoBack));
+    return () => void listener.then((handle) => handle.remove());
+  }, []);
+
   // Search the whole conversation history on the server, so results aren't
   // limited to the messages currently loaded in the flow.
   useEffect(() => {
@@ -3464,7 +3536,11 @@ export default function App() {
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      if (distanceFromBottom < 600) scrollToConversationBottom("auto");
+      if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
+        // The picture of a new message makes room for itself gently. One further up has pushed everything away.
+        const isNew = newestRef.current?.canGlide() && messagesEndRef.current?.previousElementSibling?.contains(target);
+        scrollToConversationBottom(isNew ? "smooth" : "auto");
+      }
     };
 
     // "load" doesn't bubble, so listen in the capture phase.
@@ -3524,9 +3600,7 @@ export default function App() {
     }
 
     if (richTextToolbarMode === "hidden" || richTextToolbarMode === "text") {
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
+      setOpenPicker(null);
     }
   }, [richTextToolbarMode]);
 
@@ -4090,84 +4164,52 @@ export default function App() {
     if (blockedUsersStorageKey) setBlockedUserIds(loadList(blockedUsersStorageKey));
   }, [chatSortStorageKey, manualUnreadStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
 
+  usePressOutside(chatActionMenuId !== null, (target) => target.closest("[data-chat-menu]"), () => setChatActionMenuId(null));
+
   useEffect(() => {
     if (!chatActionMenuId) return;
-
-    const closeMenu = () => setChatActionMenuId(null);
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setChatActionMenuId(null);
     };
-
-    window.addEventListener("click", closeMenu);
     window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      window.removeEventListener("click", closeMenu);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => window.removeEventListener("keydown", closeOnEscape);
   }, [chatActionMenuId]);
 
+  const composerWindowOpen = openPicker !== null || richTextPicker !== null || richTextToolbarMenuOpen;
+  const closeFloatingWindows = () => {
+    setSettingsOpen(false);
+    setOpenPicker(null);
+    setRichTextPicker(null);
+    setRichTextToolbarMenuOpen(false);
+    setStickerManagerOpen(false);
+  };
+
+  usePressOutside(settingsOpen, (target) => settingsWindowRef.current?.contains(target), closeFloatingWindows);
+  const phonePickerOpen = phoneLayout && openPicker !== null;
+  usePressOutside(composerWindowOpen && !phonePickerOpen, (target) => pickerToolbarRef.current?.contains(target), closeFloatingWindows);
+  // On a phone the picker is no window over the chat but part of writing, like the keyboard.
+  usePressOutside(phonePickerOpen, (target) => target.closest(".composer-shell, .phone-picker"), closeFloatingWindows, { alsoTaps: true });
+
   useEffect(() => {
-    const hasOpenWindow = settingsOpen || showEmojiPicker || showStickerPicker || showAnimatedEmojiPicker || richTextPicker !== null || richTextToolbarMenuOpen;
-    if (!hasOpenWindow) return;
-
-    const closeFloatingWindows = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-
-      if (settingsPanelRef.current?.contains(target)) return;
-      if (pickerToolbarRef.current?.contains(target)) return;
-
-      setSettingsOpen(false);
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
-      setRichTextPicker(null);
-      setRichTextToolbarMenuOpen(false);
-      setStickerManagerOpen(false);
+    if (!settingsOpen && !composerWindowOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFloatingWindows();
     };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [settingsOpen, composerWindowOpen]);
 
-    const closeFloatingWindowsOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-
-      setSettingsOpen(false);
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
-      setRichTextPicker(null);
-      setRichTextToolbarMenuOpen(false);
-      setStickerManagerOpen(false);
-    };
-
-    document.addEventListener("mousedown", closeFloatingWindows);
-    document.addEventListener("keydown", closeFloatingWindowsOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeFloatingWindows);
-      document.removeEventListener("keydown", closeFloatingWindowsOnEscape);
-    };
-  }, [settingsOpen, showEmojiPicker, showStickerPicker, showAnimatedEmojiPicker, richTextPicker, richTextToolbarMenuOpen]);
+  usePressOutside(profileNameEditing, (target) => profileEditPopupRef.current?.contains(target), () => cancelEditingProfileName());
 
   useEffect(() => {
     if (!profileNameEditing) return;
-
-    const closeProfilePopup = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (target && profileEditPopupRef.current?.contains(target)) return;
-      cancelEditingProfileName();
-    };
 
     const closeProfilePopupOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") cancelEditingProfileName();
     };
 
-    document.addEventListener("mousedown", closeProfilePopup);
     document.addEventListener("keydown", closeProfilePopupOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeProfilePopup);
-      document.removeEventListener("keydown", closeProfilePopupOnEscape);
-    };
+    return () => document.removeEventListener("keydown", closeProfilePopupOnEscape);
   }, [profileNameEditing, currentProfile?.display_name]);
 
   useEffect(() => {
@@ -4295,6 +4337,23 @@ export default function App() {
       }, incomingContactRequests.length),
     [conversations, mutedConversationIds, manualUnreadConversationIds, incomingContactRequests.length]
   );
+
+  const { calls, callsFailed, isNewMissedCall } = useCalls(onPhoneLayout() ? currentUserId : "", {
+    inCall: callStatus !== "idle",
+    pageOpen: phoneTab === "calls",
+  });
+  // Hidden and deleted chats keep their calls to themselves.
+  const callRows = useMemo(
+    () =>
+      calls &&
+      calls.flatMap((call) => {
+        const chat = conversations.find((item) => item.conversation.id === call.conversationId);
+        return chat && !hiddenConversationIds.includes(call.conversationId) ? [{ call, chat }] : [];
+      }),
+    [calls, conversations, hiddenConversationIds]
+  );
+  // On a phone the Calls page takes the place of the chat list.
+  const besideCalls = phoneTab === "calls" ? "max-md:hidden" : "";
 
   useEffect(() => {
     const desktop = window as unknown as {
@@ -4479,6 +4538,8 @@ export default function App() {
       setMessageActionStatus("Could not open this activity because the chat is not available in your chat list.");
       return;
     }
+
+    showChatPane();
 
     const conversationId = item.conversation_id;
     const messageId = String(item.message_id);
@@ -4723,6 +4784,7 @@ export default function App() {
     const scroller = messagesScrollRef.current;
 
     if (!node) return false;
+    newestRef.current?.leave();
 
     if (scroller && block === "center") {
       const scrollerRect = scroller.getBoundingClientRect();
@@ -4742,7 +4804,13 @@ export default function App() {
   };
 
   const scrollToConversationBottom = (behavior: ScrollBehavior = "smooth") => {
+    newestRef.current?.follow();
     window.requestAnimationFrame(() => {
+      if (newestRef.current) {
+        void newestRef.current.toEnd(behavior === "smooth");
+        return;
+      }
+
       const scroller = messagesScrollRef.current;
       if (!scroller) {
         messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
@@ -4761,6 +4829,7 @@ export default function App() {
       if (activeConversationIdRef.current !== conversationId) return;
       const savedTop = messageScrollPositionsRef.current[conversationId];
       if (typeof savedTop === "number" && messagesScrollRef.current) {
+        newestRef.current?.leave();
         messagesScrollRef.current.scrollTop = savedTop;
       }
     }, 40);
@@ -4775,12 +4844,25 @@ export default function App() {
     }
 
     for (const message of newMessages) {
-      byId.set(String(message.id), message);
+      // What was sent from here keeps its name from before the server knew it, or it would be drawn anew.
+      const localClientId = (byId.get(String(message.id)) as LocalPendingMessage | undefined)?.local_client_id;
+      byId.set(String(message.id), localClientId ? ({ local_client_id: localClientId, ...message } as MessageRow) : message);
     }
 
-    return Array.from(byId.values()).sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
+    const merged = Array.from(byId.values()) as LocalPendingMessage[];
+    const time = (message: MessageRow) => new Date(message.created_at).getTime();
+    const isOnItsWay = (message: LocalPendingMessage) => message.local_status === "sending";
+    // The server gives a message its own time, which is later. The next one, still on its way, stays below it.
+    const lastSent = Math.max(0, ...merged.filter((message) => message.local_client_id && !isOnItsWay(message)).map(time));
+    const place = (message: LocalPendingMessage) => (isOnItsWay(message) ? Math.max(time(message), lastSent + 1) : time(message));
+
+    return merged.sort((a, b) => place(a) - place(b));
+  };
+
+  /** For what is being sent. It comes last even if this device's clock is behind the server's. */
+  const timeOfNewMessage = (conversationId: string) => {
+    const [newest] = (messageCacheRef.current[conversationId] || []).slice(-1);
+    return new Date(Math.max(Date.now(), newest ? new Date(newest.created_at).getTime() + 1 : 0)).toISOString();
   };
 
   const renderMessagesForConversation = (conversationId: string, sourceMessages: MessageRow[]) => {
@@ -5158,16 +5240,14 @@ export default function App() {
   };
 
   const loadOlderMessages = async (conversationId: string) => {
-    if (messagesLoadingOlder[conversationId] || messagesFullyLoaded[conversationId]) return;
+    if (loadingOlderRef.current.has(conversationId) || messagesFullyLoaded[conversationId]) return;
 
-    const cached = messageCacheRef.current[conversationId] || [];
-    const oldestMessage = cached[0];
+    const oldestMessage = messageCacheRef.current[conversationId]?.[0];
 
     if (!oldestMessage) return;
 
+    loadingOlderRef.current.add(conversationId);
     setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: true }));
-
-    const previousScrollHeight = messagesScrollRef.current?.scrollHeight || 0;
 
     const { data, error } = await supabase
       .from("messages")
@@ -5177,37 +5257,56 @@ export default function App() {
       .order("created_at", { ascending: false })
       .limit(OLDER_MESSAGE_PAGE_SIZE);
 
-    setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: false }));
-
-    if (error) {
-      console.error(error);
-      return;
-    }
+    if (error) console.error(error);
 
     const olderMessages = ((data || []) as unknown as MessageRow[]).sort(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
-
-    if (!olderMessages.length || olderMessages.length < OLDER_MESSAGE_PAGE_SIZE) {
-      setMessagesFullyLoaded((current) => ({ ...current, [conversationId]: true }));
+    if (phoneLayout) {
+      // An iPhone would push down what is being read whenever a picture above it arrives.
+      await picturesLoaded(olderMessages.map((message) => message.body_html || ""));
+      await newestRef.current?.atRest();
     }
 
-    const merged = mergeMessages(olderMessages, cached);
-    loadedConversationIdsRef.current.add(conversationId);
-    setConversationMessages(conversationId, merged);
+    const list = activeConversationIdRef.current === conversationId ? messagesScrollRef.current : null;
+    const height = list?.scrollHeight || 0;
+    const fromEnd = list ? list.scrollHeight - list.scrollTop : 0;
+    // Out of sight there is no place to keep. They load again when somebody scrolls up to them.
+    const outOfSight = phoneLayout && !list?.clientHeight;
 
-    window.setTimeout(() => {
-      if (!messagesScrollRef.current) return;
-      const nextScrollHeight = messagesScrollRef.current.scrollHeight;
-      messagesScrollRef.current.scrollTop += nextScrollHeight - previousScrollHeight;
-    }, 40);
+    loadingOlderRef.current.delete(conversationId);
+    flushSync(() => {
+      setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: false }));
+      if (error || outOfSight) return;
+
+      if (olderMessages.length < OLDER_MESSAGE_PAGE_SIZE) {
+        setMessagesFullyLoaded((current) => ({ ...current, [conversationId]: true }));
+      }
+
+      loadedConversationIdsRef.current.add(conversationId);
+      setConversationMessages(conversationId, olderMessages);
+    });
+
+    // What is being read stays where it is: older messages only add to what lies above it.
+    if (!list || outOfSight) return;
+    list.scrollTop = list.scrollHeight - fromEnd;
+    void newestRef.current?.olderCame(list.scrollHeight - height);
   };
 
   const handleMessagesScroll = () => {
     if (!activeConversation || !messagesScrollRef.current) return;
 
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    // Without a mouse wheel, older messages load when scrolling gets near them.
+    if (phoneLayout && messagesScrollRef.current.scrollTop < messagesScrollRef.current.clientHeight * 5) void loadOlderMessages(activeConversation.id);
   };
+
+  // And by themselves as long as a chat is too short to scroll far.
+  useEffect(() => {
+    const list = messagesScrollRef.current;
+    if (!phoneLayout || !activeConversation || !list?.clientHeight) return;
+    if (list.scrollHeight - list.clientHeight < 600) void loadOlderMessages(activeConversation.id);
+  }, [messages, messagesFullyLoaded, phoneLayout, mobilePane]);
 
   const handleMessagesWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     if (!activeConversation || !messagesScrollRef.current) return;
@@ -5225,6 +5324,9 @@ export default function App() {
     // Important: do not mark as seen when the browser tab is hidden/inactive.
     // A message should become "seen" only when the user actually views the messenger.
     if (!isMessengerTabActive()) return;
+
+    // On a phone the last chat stays loaded behind the chat list, out of sight.
+    if (onPhoneLayout() && mobilePaneRef.current === "list") return;
 
     const { error } = await supabase.rpc("mark_conversation_seen", {
       target_conversation_id: conversationId,
@@ -5804,6 +5906,18 @@ export default function App() {
   }, [composerHeight]);
 
   useEffect(() => {
+    const list = messagesScrollRef.current;
+    const content = messagesEndRef.current?.parentElement;
+    if (!list || !content) return;
+    const newest = (phoneLayout ? followNewest : watchNewest)(list, content);
+    newestRef.current = newest;
+    return () => {
+      newest.stop();
+      newestRef.current = null;
+    };
+  }, [activeConversation?.id, phoneLayout]);
+
+  useEffect(() => {
     if (!activeConversation || !session) return;
 
     const markSeenIfActive = () => {
@@ -6041,7 +6155,7 @@ export default function App() {
         if (!response.ok) throw new Error("Could not load animated emojis.");
         const data = (await response.json()) as AnimatedEmojiItem[];
         if (!isCancelled) {
-          setAnimatedEmojiItems(Array.isArray(data) ? data.map(enrichAnimatedEmoji) : []);
+          setAnimatedEmojiItems(Array.isArray(data) ? data.map(enrichAnimatedEmoji).sort((a, b) => animatedEmojiPlace(a) - animatedEmojiPlace(b)) : []);
         }
       } catch (error) {
         console.error(error);
@@ -6066,15 +6180,16 @@ export default function App() {
     image.src = koalaAnimated;
   }, []);
 
+  // Phones load these hundreds of pictures only as they come into view.
   useEffect(() => {
-    if (!animatedEmojiItems.length) {
+    if (!animatedEmojiItems.length || onPhoneLayout()) {
       preloadedAnimatedEmojiImagesRef.current = [];
       return;
     }
 
     preloadedAnimatedEmojiImagesRef.current = animatedEmojiItems.map((item) => {
       const image = new Image();
-      image.src = `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+      image.src = animatedEmojiUrl(item);
       return image;
     });
   }, [animatedEmojiItems]);
@@ -6099,7 +6214,7 @@ export default function App() {
   }, [animatedEmojiRecents]);
 
   const focusEditor = () => {
-    editorRef.current?.focus();
+    editorRef.current?.focus({ preventScroll: makesRoomForKeyboard() });
   };
 
   const runEditorCommand = (command: string) => {
@@ -6426,6 +6541,13 @@ export default function App() {
   };
 
   const insertHtmlIntoEditor = (value: string) => {
+    const editor = editorRef.current;
+    if (phonePickerOpen && editor) {
+      savedEditorRangeRef.current = insertHtmlAt(editor, savedEditorRangeRef.current, value);
+      syncEditorState();
+      return;
+    }
+
     focusEditor();
 
     try {
@@ -6442,6 +6564,52 @@ export default function App() {
     insertHtmlIntoEditor(buildTwemojiImgHtml(emoji, "twemoji-composer"));
   };
 
+  const deleteInEditor = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    savedEditorRangeRef.current = deleteBefore(editor, savedEditorRangeRef.current);
+    syncEditorState();
+  };
+
+  const showPicker = (tab: PickerTab | null) => {
+    setRichTextToolbarMenuOpen(false);
+    setRichTextPicker(null);
+    setOpenPicker(tab);
+  };
+  const togglePicker = (tab: PickerTab) => showPicker(openPicker === tab ? null : tab);
+
+  const lastPhonePickerTabRef = useRef<PickerTab>("emojis");
+  const showPhonePicker = (tab: PickerTab) => {
+    lastPhonePickerTabRef.current = tab;
+    setStickerManagerOpen(false);
+    showPicker(tab);
+  };
+
+  // One button changes between the keyboard and the picker, which takes its place.
+  const keepPickerRef = useRef(() => {});
+  const togglePhonePicker = () => {
+    if (isRepeatedTap()) return;
+    if (openPicker) {
+      openKeyboard(() => restoreSavedEditorSelection() || focusEditor());
+      return;
+    }
+    keepPickerRef.current();
+    showPhonePicker(lastPhonePickerTabRef.current);
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+  const closePickerForKeyboard = ({ relatedTarget }: React.FocusEvent) => {
+    if (!phonePickerOpen) return;
+    // Coming from the picker's search, the keyboard is up already.
+    if (relatedTarget?.matches("input")) setOpenPicker(null);
+    else keepPickerRef.current = afterKeyboardCame(() => setOpenPicker(null));
+  };
+
+  // While something is searched for in the picker, a tap on a button there or on Send must not take
+  // the cursor away: the page would move under the finger, and the tap would miss.
+  const keepPickerSearch = (event: React.MouseEvent) => {
+    if (phonePickerOpen && !(event.target as Element).closest("input, .composer-copy")) event.preventDefault();
+  };
+
   const setEditorContent = (html: string) => {
     if (editorRef.current) editorRef.current.innerHTML = html;
     setComposerHtml(html);
@@ -6453,9 +6621,8 @@ export default function App() {
     setComposerContext(null);
     setMessageActionStatus("");
     setAttachmentStatus("");
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    // On a phone the picker stays, like the keyboard, for writing the next message.
+    if (!phoneLayout) setOpenPicker(null);
     setRichTextPicker(null);
     setStickerManagerOpen(false);
     setNewStickerPackStatus("");
@@ -6463,7 +6630,7 @@ export default function App() {
 
   const openConversation = async (item: ChatListItem, options?: { keepLeftPanelMode?: boolean; suppressAutoScroll?: boolean }) => {
     // On a phone, opening a chat swaps the single visible pane. No effect on desktop.
-    setMobilePane("chat");
+    showChatPane();
 
     if (!options?.keepLeftPanelMode) {
       setLeftPanelMode("chats");
@@ -6488,7 +6655,8 @@ export default function App() {
     setGroupEditOpen(false);
     setGroupNameDraft(item.conversation.title || "");
     setGroupEditStatus("");
-    clearEditor();
+    // Whoever only looked at the chat list finds their unsent text again.
+    if (!alreadyActive) clearEditor();
 
     fetchReactions(conversationId);
 
@@ -6554,7 +6722,7 @@ export default function App() {
   const startDirectChat = async (contact: Profile) => {
     if (!session) return;
     setNewChatOpen(false);
-    setMobilePane("chat");
+    showChatPane();
 
     const directKey = makeDirectKey(session.user.id, contact.id);
 
@@ -6796,6 +6964,7 @@ export default function App() {
   };
 
   const resetActiveConversationAfterGroupChange = async () => {
+    showListPane();
     activeConversationIdRef.current = null;
     setActiveConversation(null);
     setActiveOtherUser(null);
@@ -7197,8 +7366,7 @@ export default function App() {
     const conversationId = activeConversation.id;
     setAttachmentStatus("");
     resetAttachmentDragState();
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
 
     const batch: PendingUpload[] = files.map((file) => ({
@@ -7211,6 +7379,8 @@ export default function App() {
       status: "uploading",
     }));
 
+    // The preview glides in, so it has to know its size.
+    await picturesLoaded(batch.map((pending) => (pending.previewUrl ? `<img src="${pending.previewUrl}">` : "")));
     setPendingUploads((current) => [...current, ...batch]);
 
     let sentCount = 0;
@@ -7249,22 +7419,25 @@ export default function App() {
         continue;
       }
 
-      updatePendingUpload(pending.id, { status: "sending" });
-
       const { data: publicUrlData } = supabase.storage.from(CHAT_UPLOAD_BUCKET).getPublicUrl(filePath);
       const fileUrl = publicUrlData.publicUrl;
+      updatePendingUpload(pending.id, { fileUrl });
 
-      const { error: insertError } = await supabase.from("messages").insert({
-        conversation_id: conversationId,
-        sender_id: session.user.id,
-        body_text: buildAttachmentText(file.name),
-        body_html: buildAttachmentHtml({
-          fileUrl,
-          fileName: file.name,
-          fileType: file.type || "application/octet-stream",
-          fileSize: file.size,
-        }),
-      });
+      const { data: createdMessage, error: insertError } = await supabase
+        .from("messages")
+        .insert({
+          conversation_id: conversationId,
+          sender_id: session.user.id,
+          body_text: buildAttachmentText(file.name),
+          body_html: buildAttachmentHtml({
+            fileUrl,
+            fileName: file.name,
+            fileType: file.type || "application/octet-stream",
+            fileSize: file.size,
+          }),
+        })
+        .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
+        .single();
 
       if (insertError) {
         console.error(insertError);
@@ -7277,7 +7450,13 @@ export default function App() {
       }
 
       sentCount += 1;
+      // The preview stays until the message can take its place.
+      const message = createdMessage as unknown as MessageRow;
+      await picturesLoaded([message.body_html || ""]);
+      const preview = messagesScrollRef.current?.querySelector<HTMLElement>(`[data-upload="${pending.id}"] .message-copy`);
+      if (preview) takeOffRef.current = { id: message.id, from: takeOff(preview) };
       removePendingUpload(pending.id);
+      setConversationMessages(conversationId, [message]);
     }
 
     if (sentCount > 0) {
@@ -7286,12 +7465,8 @@ export default function App() {
       await fetchSeenSummaries(conversationId);
     }
 
-    if (problems.length) {
-      setAttachmentStatus(problems.join(" "));
-    } else if (sentCount > 0) {
-      setAttachmentStatus(`${sentCount} attachment${sentCount > 1 ? "s" : ""} sent.`);
-      window.setTimeout(() => setAttachmentStatus(""), 2200);
-    }
+    // What was sent shows in the chat. A line that says so would only push it up and down.
+    if (problems.length) setAttachmentStatus(problems.join(" "));
   };
 
   const handleAttachmentDrop = async (event: React.DragEvent<HTMLElement>) => {
@@ -7593,9 +7768,7 @@ export default function App() {
       return;
     }
 
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setRichTextPicker(null);
     setScreenshotEditorOpen(false);
     setScreenshotImage("");
@@ -8101,7 +8274,7 @@ export default function App() {
       sender_id: session.user.id,
       body_text: fallbackText,
       body_html: finalHtml,
-      created_at: new Date().toISOString(),
+      created_at: timeOfNewMessage(activeConversationId),
       edited_at: null,
       profiles: {
         display_name:
@@ -8117,9 +8290,10 @@ export default function App() {
       local_client_id: tempId,
     } as LocalPendingMessage;
 
+    if (editorRef.current) takeOffRef.current = { id: tempId, from: takeOff(editorRef.current) };
     addPendingTextMessage(activeConversationId, optimisticMessage);
     setConversationMessages(activeConversationId, [optimisticMessage]);
-    scrollToConversationBottom("auto");
+    scrollToConversationBottom();
 
     clearEditor();
     setTypingStatus(false);
@@ -8216,14 +8390,11 @@ export default function App() {
     setEditingMessage(message);
     setComposerContext(null);
     setMessageActionStatus("");
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
     setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
-    window.setTimeout(() => {
-      editorRef.current?.focus();
-    }, 0);
+    window.setTimeout(() => openKeyboard(focusEditor), 0);
   };
 
   const deleteMessage = async (message: MessageRow) => {
@@ -8367,7 +8538,7 @@ export default function App() {
       sender_id: session.user.id,
       body_text: stickerText,
       body_html: stickerHtml,
-      created_at: new Date().toISOString(),
+      created_at: timeOfNewMessage(activeConversationId),
       edited_at: null,
       profiles: {
         display_name:
@@ -8410,7 +8581,7 @@ export default function App() {
     scrollToConversationBottom("smooth");
 
     registerRecentSticker(sticker.id);
-    setShowStickerPicker(false);
+    if (!phoneLayout) setOpenPicker(null);
     setStickerManagerOpen(false);
     setTypingStatus(false);
     lastTypingSentRef.current = 0;
@@ -8483,8 +8654,19 @@ export default function App() {
     insertHtmlIntoEditor(buildAnimatedEmojiHtml(item));
     registerAnimatedEmojiRecent(item.id);
     setMessageActionStatus("");
-    setShowStickerPicker(false);
-    setShowEmojiPicker(false);
+  };
+
+  const pickInPhonePicker = (tab: PickerTab, id: string) => {
+    const animatedEmoji = animatedEmojiItems.find((item) => item.id === id);
+    if (tab === "emojis") insertTwemojiIntoEditor(id);
+    else if (tab === "stickers") void sendSticker(stickerById[id]);
+    else if (animatedEmoji) insertAnimatedEmoji(animatedEmoji);
+  };
+
+  const toggleFavoriteInPhonePicker = (tab: PickerTab, id: string) => {
+    if (tab === "stickers") toggleFavoriteSticker(id);
+    else toggleAnimatedEmojiFavorite(id);
+    return !(tab === "stickers" ? favoriteStickerIds : animatedEmojiFavorites).includes(id);
   };
 
   const startComposerContext = (kind: "answer" | "quote", message: MessageRow) => {
@@ -8499,14 +8681,10 @@ export default function App() {
       previewText: thumbnailUrl && preview === "Attachment" ? "Photo" : preview,
       previewImageUrl: thumbnailUrl,
     });
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
 
-    window.setTimeout(() => {
-      editorRef.current?.focus();
-    }, 0);
+    window.setTimeout(() => openKeyboard(focusEditor), 0);
   };
 
   const startAnswerMessage = (message: MessageRow) => startComposerContext("answer", message);
@@ -8514,9 +8692,7 @@ export default function App() {
 
   const startForwardMessage = (message: MessageRow) => {
     setForwardingMessage(message);
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
   };
 
@@ -8737,22 +8913,25 @@ export default function App() {
     return pc;
   };
 
-  const startCall = async (mode: CallMode) => {
-    if (!session || !activeConversation) return;
+  // Calls the open chat, or the given one from the Calls page.
+  const startCall = async (mode: CallMode, chat?: ChatListItem) => {
+    const conversation = chat?.conversation || activeConversation;
+    const title = chat?.displayName || activeTitle;
+    if (!session || !conversation) return;
 
     if (callStatusRef.current !== "idle") {
       setCallError("Another call is already active.");
       return;
     }
 
-    const recipients = getActiveCallRecipientIds();
+    const recipients = !chat ? getActiveCallRecipientIds() : chat.otherUser ? [chat.otherUser.id] : [];
 
     if (!recipients.length) {
       setCallError("No available user to call.");
       return;
     }
 
-    if (activeIsGroup) {
+    if (conversation.type === "group") {
       setCallError("Group calls need a multi-user call room. This first version supports private voice/video calls.");
       return;
     }
@@ -8761,14 +8940,14 @@ export default function App() {
     setCallStatus("calling");
     callStatusRef.current = "calling";
     setCallMode(mode);
-    setCallConversation(activeConversation);
-    setCallRemoteName(activeTitle);
+    setCallConversation(conversation);
+    setCallRemoteName(title);
     setCallError("");
 
     const { data, error } = await supabase
       .from("calls")
       .insert({
-        conversation_id: activeConversation.id,
+        conversation_id: conversation.id,
         caller_id: session.user.id,
         mode,
         status: "ringing",
@@ -8785,7 +8964,7 @@ export default function App() {
     }
 
     const call = data as CallRow;
-    setCallActiveContext(call.id, activeConversation, mode);
+    setCallActiveContext(call.id, conversation, mode);
 
     try {
       await ensureLocalCallStream(mode);
@@ -8804,10 +8983,10 @@ export default function App() {
           {
             mode,
             callerName: currentProfile?.display_name || session.user.email?.split("@")[0] || "User",
-            conversationTitle: activeTitle,
+            conversationTitle: title,
           },
           recipientId,
-          { callId: call.id, conversationId: activeConversation.id }
+          { callId: call.id, conversationId: conversation.id }
         )
       )
     );
@@ -9121,6 +9300,7 @@ export default function App() {
     const conversationId = activeConversation?.id;
     if (!conversationId) return;
 
+    lastAttachmentKeyRef.current = key;
     setOlderAttachmentMessages([]);
     setOlderAttachmentsLoading(true);
     setOpenAttachmentKey(key);
@@ -9138,6 +9318,38 @@ export default function App() {
     if (error) console.warn("Older files could not be loaded", error);
     else setOlderAttachmentMessages((data || []) as unknown as MessageRow[]);
   };
+
+  const goToHistoryStepRef = useRef<(step: Record<string, unknown> | null) => void>(() => undefined);
+  goToHistoryStepRef.current = (step) => {
+    const conversationId = activeConversationIdRef.current;
+
+    if (step?.[VIEWER_STEP]) {
+      // Forward to the file that was just closed, unless it is gone by now.
+      const key = lastAttachmentKeyRef.current;
+      if (viewerItems(messages).some((item) => item.key === key)) void openAttachmentViewer(key);
+      else window.history.back();
+    } else if (!step?.[CHAT_STEP]) {
+      showPane("list");
+    } else if (!conversationId) {
+      // The chat was left or deleted meanwhile.
+      window.history.back();
+    } else if (mobilePaneRef.current === "list") {
+      showPane("chat");
+      markChatAsReadLocally(conversationId);
+      if (conversations.some((item) => item.conversation.id === conversationId && item.unreadCount > 0)) {
+        scrollConversationOnOpen(conversationId, []);
+      }
+      void markConversationAsSeen(conversationId);
+    }
+  };
+
+  useEffect(() => {
+    // After a reload nothing is open, whatever step the browser remembers.
+    if (window.history.state) window.history.replaceState(null, "");
+    const onStep = (event: PopStateEvent) => goToHistoryStepRef.current(event.state);
+    window.addEventListener("popstate", onStep);
+    return () => window.removeEventListener("popstate", onStep);
+  }, []);
 
   // Draw on a photo from the chat. The result goes into the message box as a new
   // picture; the original message stays as it is.
@@ -9163,6 +9375,12 @@ export default function App() {
     [pendingUploads, activeConversation?.id]
   );
 
+  // A file that is already in the chat waits there until its preview makes way.
+  const shownMessages = useMemo(() => {
+    const previewed = pendingUploadsForActiveConversation.flatMap((upload) => (upload.fileUrl ? escapeHtml(upload.fileUrl) : []));
+    return previewed.length ? messages.filter((message) => !previewed.some((url) => message.body_html?.includes(url))) : messages;
+  }, [messages, pendingUploadsForActiveConversation]);
+
 
   const earliestUnreadMessageId = useMemo(() => {
     if (activeConversation?.id && suppressUnreadSeparatorConversationId === activeConversation.id) {
@@ -9184,6 +9402,9 @@ export default function App() {
 
   useEffect(() => {
     if (earliestUnreadMessageId) {
+      // Whoever is looking at the newest message sees the next one come in, so the line would only push the chat up and down.
+      const cameWhileReading = earliestUnreadMessageId !== unreadSeparatorMessageId && Boolean(messagesScrollRef.current?.clientHeight);
+      if (cameWhileReading && (phoneLayout || isMessengerTabActive()) && newestRef.current?.canGlide()) return;
       setDisplayedUnreadSeparatorMessageId(earliestUnreadMessageId);
       setUnreadSeparatorLeaving(false);
       return;
@@ -9199,6 +9420,34 @@ export default function App() {
 
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
+
+  // The chat glides up for whatever comes, and what is sent sets out from the message box.
+  useLayoutEffect(() => {
+    const before = shownRef.current;
+    const message = shownMessages[shownMessages.length - 1] as LocalPendingMessage | undefined;
+    const upload = pendingUploadsForActiveConversation[pendingUploadsForActiveConversation.length - 1];
+    const shown = {
+      chat: upload?.conversationId || message?.conversation_id || "",
+      count: shownMessages.length + pendingUploadsForActiveConversation.length,
+      newest: upload?.id || message?.local_client_id || message?.id || "",
+      separator: displayedUnreadSeparatorMessageId || "",
+    };
+    shownRef.current = shown;
+
+    const list = messagesScrollRef.current;
+    const newest = newestRef.current;
+    const start = takeOffRef.current;
+    const sent = start && messageRefs.current[start.id];
+    if (sent) takeOffRef.current = null;
+    if (!list?.clientHeight || !newest?.follows()) return;
+    if (sent) {
+      fly(start.from, list, sent, newest.toEnd());
+    } else if (shown.chat === before.chat && newest.canGlide() && (shown.count !== before.count || shown.separator !== before.separator)) {
+      const last = messagesEndRef.current?.previousElementSibling;
+      if (last && shown.count > before.count && shown.newest !== before.newest) appear(list, last);
+      void newest.toEnd();
+    }
+  }, [shownMessages, pendingUploadsForActiveConversation, displayedUnreadSeparatorMessageId]);
 
 
   const animatedEmojiCategories = useMemo(() => {
@@ -9315,7 +9564,7 @@ export default function App() {
       return;
     }
 
-    const appLink = window.location.origin;
+    const appLink = publicAppUrl;
     const inviterName = currentProfile?.display_name || session?.user.email?.split("@")[0] || "me";
     const subject = "Join me on Elelany";
     const body = [
@@ -9365,6 +9614,40 @@ export default function App() {
   if (!authChecked) return <SplashScreen />;
   if (!session) return <AuthScreen />;
 
+  const stickerManager = stickerManagerOpen ? (
+    <div className="mb-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+      <div className="mb-2 text-[14px] font-semibold text-slate-700">Create custom sticker pack</div>
+      <div className="grid gap-2">
+        <input
+          value={newStickerPackName}
+          onChange={(event) => setNewStickerPackName(event.target.value)}
+          placeholder="Sticker pack name"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300 max-md:text-[16px]"
+        />
+        <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">Save pack</button>
+          {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
+        </div>
+      </div>
+
+      {customStickerPacks.length ? (
+        <div className="mt-3 border-t border-slate-200 pt-3">
+          <div className="mb-2 text-[13px] font-semibold text-slate-700">Existing custom packs</div>
+          <div className="flex flex-wrap gap-2">
+            {customStickerPacks.map((pack) => (
+              <div key={pack.id} className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] shadow-sm">
+                <span className="font-semibold text-slate-700">{pack.name}</span>
+                <span className="text-slate-400">{pack.stickers.length}</span>
+                <button type="button" onClick={() => deleteStickerPack(pack.id)} className="text-rose-500 hover:text-rose-700">✕</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <>
       <style>{`
@@ -9395,6 +9678,16 @@ export default function App() {
           }
         }
 
+        @keyframes elelanyUnreadRibbonFold {
+          0% {
+            max-height: 34px;
+          }
+          100% {
+            max-height: 0;
+            margin-block: 0;
+          }
+        }
+
         .elelany-unread-separator {
           transform-origin: center;
           will-change: opacity, transform;
@@ -9407,6 +9700,14 @@ export default function App() {
         .elelany-unread-separator-exit {
           animation: elelanyUnreadRibbonOut 240ms ease-in both;
           pointer-events: none;
+        }
+
+        /* Coming back to the window: the line gives its room away little by little, so the chat does not jump. */
+        @media (min-width: 768px) {
+          .elelany-unread-separator-exit {
+            overflow: hidden;
+            animation: elelanyUnreadRibbonOut 240ms ease-in both, elelanyUnreadRibbonFold 240ms ease-in-out both;
+          }
         }
 
         .elelany-typing-dots i {
@@ -9538,12 +9839,20 @@ export default function App() {
           position: relative;
         }
 
-        .elelany-lato .composer-toolbar .rich-editor-tool:hover,
-        .elelany-lato .composer-toolbar .composer-media-tool:hover,
         .elelany-lato .composer-toolbar .rich-editor-active {
           background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
           color: var(--accent-700) !important;
           box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
+        }
+
+        /* Only where there is a mouse: after a tap, a touch screen leaves the button looking hovered. */
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-toolbar .rich-editor-tool:hover,
+          .elelany-lato .composer-toolbar .composer-media-tool:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+            color: var(--accent-700) !important;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
+          }
         }
 
         .elelany-lato .composer-toolbar .rich-editor-tool[aria-label]::after,
@@ -9578,6 +9887,13 @@ export default function App() {
           transition-delay: 1s;
         }
 
+        /* On a touch screen a tap counts as hovering, and the name would stay. */
+        @media not all and (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-toolbar [aria-label]::after {
+            display: none;
+          }
+        }
+
         .elelany-lato .rich-editor-popover {
           border-color: color-mix(in srgb, var(--accent-100) 82%, white) !important;
           box-shadow: 0 24px 68px rgba(15,23,42,0.16), 0 0 0 1px rgba(255,255,255,0.78) inset !important;
@@ -9588,12 +9904,14 @@ export default function App() {
           border-color: color-mix(in srgb, var(--accent-100) 55%, white) !important;
         }
 
-        .elelany-lato .rich-editor-popover-action:hover,
-        .elelany-lato .rich-editor-popover-close:hover,
-        .elelany-lato .rich-editor-size-choice:hover,
-        .elelany-lato .rich-editor-mode-choice:hover {
-          background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-popover-action:hover,
+          .elelany-lato .rich-editor-popover-close:hover,
+          .elelany-lato .rich-editor-size-choice:hover,
+          .elelany-lato .rich-editor-mode-choice:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
+            border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+          }
         }
 
         .elelany-lato .rich-editor-popover-body {
@@ -9614,9 +9932,11 @@ export default function App() {
           box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255,255,255,0.65) !important;
         }
 
-        .elelany-lato .rich-editor-swatch-card:hover {
-          transform: translateY(-2px) scale(1.02);
-          box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-swatch-card:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+          }
         }
 
         .elelany-lato .rich-editor-swatch-sample {
@@ -9666,10 +9986,12 @@ export default function App() {
           opacity: 0.65;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover {
-          transform: translateY(-1px);
-          border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
-          box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover {
+            transform: translateY(-1px);
+            border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
+            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+          }
         }
 
         .elelany-lato .rich-editor-palette-orb {
@@ -9744,12 +10066,14 @@ export default function App() {
           box-shadow: 0 3px 8px rgba(15,23,42,0.08) !important;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover,
-        .elelany-lato .rich-editor-swatch-card:hover,
-        .elelany-lato .rich-editor-swatch:hover {
-          transform: translateY(-1px) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 72%, rgba(15,23,42,0.16)) !important;
-          box-shadow: 0 6px 13px rgba(15,23,42,0.12) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover,
+          .elelany-lato .rich-editor-swatch-card:hover,
+          .elelany-lato .rich-editor-swatch:hover {
+            transform: translateY(-1px) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 72%, rgba(15,23,42,0.16)) !important;
+            box-shadow: 0 6px 13px rgba(15,23,42,0.12) !important;
+          }
         }
 
         .elelany-lato .rich-editor-palette-choice::after,
@@ -9802,9 +10126,14 @@ export default function App() {
           color: var(--accent-700) !important;
         }
 
-        .elelany-lato .rich-editor-swatch:hover,
         .elelany-lato .rich-editor-swatch:focus {
           --tw-ring-color: color-mix(in srgb, var(--accent-200) 85%, transparent) !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-swatch:hover {
+            --tw-ring-color: color-mix(in srgb, var(--accent-200) 85%, transparent) !important;
+          }
         }
 
 
@@ -9842,15 +10171,22 @@ export default function App() {
           content: none !important;
         }
 
-        .elelany-lato .rich-editor-palette-choice:hover,
-        .elelany-lato .rich-editor-swatch-card:hover,
-        .elelany-lato .rich-editor-swatch:hover,
         .elelany-lato .rich-editor-palette-choice:focus-visible,
         .elelany-lato .rich-editor-swatch-card:focus-visible,
         .elelany-lato .rich-editor-swatch:focus-visible {
           transform: translateY(-1px) !important;
           box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
           outline: none !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .rich-editor-palette-choice:hover,
+          .elelany-lato .rich-editor-swatch-card:hover,
+          .elelany-lato .rich-editor-swatch:hover {
+            transform: translateY(-1px) !important;
+            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+            outline: none !important;
+          }
         }
 
         .elelany-lato .rich-editor-palette-orb,
@@ -9872,8 +10208,10 @@ export default function App() {
           color: #334155 !important;
         }
 
-        .elelany-lato .composer-action-banner-close:hover {
-          background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-action-banner-close:hover {
+            background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+          }
         }
 
         .elelany-lato .message-forward-dialog {
@@ -9892,9 +10230,11 @@ export default function App() {
           border-color: color-mix(in srgb, var(--accent-100) 64%, #e2e8f0) !important;
         }
 
-        .elelany-lato .message-forward-chat:hover {
-          background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .message-forward-chat:hover {
+            background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+          }
         }
 
         .elelany-lato .screenshot-editor-canvas {
@@ -10078,10 +10418,16 @@ export default function App() {
           border-color: transparent !important;
         }
 
-        .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover,
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar button[data-open="true"] {
           background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
           color: var(--accent-700) !important;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover {
+            background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+            color: var(--accent-700) !important;
+          }
         }
 
         .elelany-lato:not(.accent-effect-plain) .activity-message-highlight {
@@ -10115,8 +10461,10 @@ export default function App() {
           background-color: var(--accent-400) !important;
         }
 
-        .elelany-lato .hover\:bg-emerald-500:hover {
-          background-color: var(--accent-500) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .hover\:bg-emerald-500:hover {
+            background-color: var(--accent-500) !important;
+          }
         }
 
         .elelany-lato .bg-emerald-50,
@@ -10161,8 +10509,10 @@ export default function App() {
           color: #ffffff !important;
         }
 
-        .elelany-lato .hover\:border-emerald-100:hover {
-          border-color: var(--accent-100) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .hover\:border-emerald-100:hover {
+            border-color: var(--accent-100) !important;
+          }
         }
 
         .elelany-lato .ring-emerald-200\/70 {
@@ -10211,10 +10561,12 @@ export default function App() {
           -webkit-tap-highlight-color: transparent;
         }
 
-        .elelany-lato .composer-toolbar button:hover,
-        .elelany-lato .reaction-hover:hover {
-          background-color: var(--accent-50) !important;
-          color: var(--accent-700) !important;
+        @media (hover: hover) and (pointer: fine) {
+          .elelany-lato .composer-toolbar button:hover,
+          .elelany-lato .reaction-hover:hover {
+            background-color: var(--accent-50) !important;
+            color: var(--accent-700) !important;
+          }
         }
 
         .elelany-lato .mine-message-bubble.ring-2 {
@@ -10300,18 +10652,20 @@ export default function App() {
 
       `}</style>
 
-      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-screen p-0 sm:p-4 md:p-6`} style={themeStyle}>
+      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[100dvh] p-0 sm:p-4 md:p-6`} style={themeStyle}>
       {/* Full bleed on a phone; the floating card look starts at sm. 100dvh
-          rather than vh so the browser's own chrome doesn't crop the composer. */}
-      <div className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none border-0 bg-[#f4f4f4] shadow-2xl backdrop-blur sm:h-[92vh] sm:rounded-[28px] sm:border sm:border-slate-100">
+          rather than vh so the browser's own chrome doesn't crop the composer.
+          Nor may the page around it be any taller, or the keyboard would push
+          the composer up too far. */}
+      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] backdrop-blur sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
-          className={`relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
+          className={`group/list relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
           }`}
           style={{ width: `${sidebarWidth}px` }}
         >
           <div className="flex h-full w-full min-w-0 flex-col md:w-[390px] md:min-w-[390px]">
-            <div className="border-b border-slate-200 p-5">
+            <div className={`border-b border-slate-200 p-5 ${besideCalls}`}>
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <button
@@ -10353,7 +10707,7 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[104px] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
@@ -10619,7 +10973,7 @@ export default function App() {
           {/* Someone wants to be a contact. Sits above the chat list so it is
               the first thing seen, and cannot be missed the way a tab badge can. */}
           {incomingContactRequests.length ? (
-            <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-3">
+            <div className={`border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 ${besideCalls}`}>
               <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-700">
                 {incomingContactRequests.length === 1 ? "Contact request" : `${incomingContactRequests.length} contact requests`}
               </div>
@@ -10666,7 +11020,7 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className="flex min-h-0 flex-1 flex-col p-4">
+          <div className={`flex min-h-0 flex-1 flex-col p-4 max-md:pb-0 ${besideCalls}`}>
             <div className="z-30 mb-3 grid shrink-0 grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 px-1 py-1 backdrop-blur">
               <button
                 type="button"
@@ -10697,10 +11051,9 @@ export default function App() {
               </button>
 
               {/* Third button: the chat-sort selector, opening a small menu. */}
-              <div className="relative">
+              <div ref={chatSortRef} className="relative">
                 <button
                   type="button"
-                  onMouseDown={(event) => event.stopPropagation()}
                   onClick={() => setChatSortMenuOpen((open) => !open)}
                   className={`w-full rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${chatSortMenuOpen ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
                   title="Sort chats"
@@ -10708,10 +11061,7 @@ export default function App() {
                   {CHAT_SORT_OPTIONS.find((option) => option.value === chatSortOption)?.short || "Recent"}
                 </button>
                 {chatSortMenuOpen ? (
-                  <div
-                    className="absolute right-0 top-full z-40 mt-1 w-[150px] overflow-hidden rounded-2xl border border-slate-100 bg-white p-1 shadow-xl"
-                    onMouseDown={(event) => event.stopPropagation()}
-                  >
+                  <div className="absolute right-0 top-full z-40 mt-1 w-[150px] overflow-hidden rounded-2xl border border-slate-100 bg-white p-1 shadow-xl">
                     {CHAT_SORT_OPTIONS.map((option) => (
                       <button
                         key={option.value}
@@ -10733,7 +11083,7 @@ export default function App() {
 
             <div className="relative min-h-0 flex-1 overflow-hidden">
               <div
-                className={`absolute inset-0 overflow-y-auto pr-1 ${leftPanelMode === "activity" ? "opacity-100" : "pointer-events-none opacity-0"}`}
+                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${leftPanelMode === "activity" ? "opacity-100" : "pointer-events-none opacity-0"}`}
                 aria-hidden={leftPanelMode !== "activity"}
               >
               <div className="space-y-2">
@@ -10744,7 +11094,7 @@ export default function App() {
                       type="button"
                       onClick={() => openActivityItem(item)}
                       className={`flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition ${
-                        selectedActivityId === item.id
+                        selectedActivityId === item.id && !phoneLayout
                           ? "border-transparent bg-[var(--accent-100)] shadow-sm ring-2 ring-[var(--accent-200)]"
                           : "border-transparent bg-white/75 hover:border-emerald-100 hover:bg-white"
                       }`}
@@ -10768,14 +11118,15 @@ export default function App() {
               </div>
 
               <div
-                className={`absolute inset-0 overflow-y-auto pr-1 ${leftPanelMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
+                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${leftPanelMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
                 aria-hidden={leftPanelMode !== "chats"}
               >
               <>
                 <div className="space-y-2">
                   {sortedConversations.length ? (
                     sortedConversations.map((item) => {
-                      const active = activeConversation?.id === item.conversation.id;
+                      // On a phone the list takes the chat's place, so no chat is open beside it.
+                      const active = !phoneLayout && activeConversation?.id === item.conversation.id;
                       const unreadCount = getChatUnreadCount(item);
                       const unread = unreadCount > 0;
                       const manuallyUnread = isChatManuallyUnread(item.conversation.id);
@@ -10865,11 +11216,9 @@ export default function App() {
                               active
                                 ? "text-white hover:bg-white/25 hover:text-white"
                                 : "text-slate-400 hover:bg-white hover:text-slate-700"
-                            } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100"}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id);
-                            }}
+                            } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100 touch:opacity-100"}`}
+                            onClick={() => setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id)}
+                            data-chat-menu
                             title="Chat options"
                             aria-label="Chat options"
                           >
@@ -10879,7 +11228,7 @@ export default function App() {
                           {chatActionMenuId === item.conversation.id ? (
                             <div
                               className="absolute right-2 top-12 z-50 min-w-[214px] overflow-hidden rounded-2xl border border-slate-100 bg-white/95 p-1 shadow-xl backdrop-blur"
-                              onClick={(event) => event.stopPropagation()}
+                              data-chat-menu
                             >
                               <button
                                 type="button"
@@ -10969,10 +11318,21 @@ export default function App() {
             </div>
           </div>
 
-          <div ref={settingsPanelRef} className="relative bg-[#f4f4f4] p-4">
+          {phoneTab === "calls" ? (
+            <CallsPanel
+              rows={callRows}
+              failed={callsFailed}
+              calling={callStatus !== "idle"}
+              renderAvatar={(chat) => <AvatarCircle imageUrl={chat.avatarUrl} label={chat.displayName} online={isUserOnline(chat.otherUser?.id)} showPresence={!chat.isGroup} />}
+              onOpenChat={openConversation}
+              onCall={(chat, mode) => void startCall(mode, chat)}
+            />
+          ) : null}
+
+          <div className="relative bg-[#f4f4f4] p-4 max-md:p-0">
             <button
               type="button"
-              className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition"
+              className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
               onClick={() => setSettingsOpen((value) => !value)}
               onMouseEnter={() => {
                 // Remount the animated image (new key) so its single play starts
@@ -11019,8 +11379,8 @@ export default function App() {
             </button>
 
             {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4" onMouseDown={() => setSettingsOpen(false)}>
-                <div className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
+                <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
                 {/* Header is a real flex row outside the scroll area, so scrolled
                     content can never show through or under it. */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
@@ -11239,15 +11599,17 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="truncate text-[12px] text-slate-500">{updateStatusText || "Updates install automatically."}</div>
+                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? `Updates come from ${phoneStoreName}.` : updateStatusText || "Updates install automatically."}</div>
                     </div>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                      onClick={checkForUpdatesFromSettings}
-                    >
-                      Check for updates
-                    </button>
+                    {isPhoneApp ? null : (
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                        onClick={checkForUpdatesFromSettings}
+                      >
+                        Check for updates
+                      </button>
+                    )}
                   </div>
                 </div>
                 </div>
@@ -11257,6 +11619,15 @@ export default function App() {
           </div>
 
           </div>
+
+          <PhoneTabBar
+            tab={phoneTab}
+            unreadMessages={totalUnreadCount}
+            missedCalls={callRows?.filter(({ call }) => isNewMissedCall(call)).length || 0}
+            settingsOpen={settingsOpen}
+            onTab={setPhoneTab}
+            onSettings={() => setSettingsOpen(true)}
+          />
 
           <div
             className="absolute right-0 top-0 hidden h-full w-2 cursor-col-resize touch-none select-none bg-transparent outline-none md:block"
@@ -11286,14 +11657,14 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className="shrink-0 border-b border-slate-200 px-4 py-4 sm:px-6">
+          <div className="shrink-0 border-b border-slate-200 px-4 py-4 max-md:px-3 max-md:py-2 sm:px-6">
             <div className="flex items-center justify-between">
               <div className="flex min-w-0 items-center gap-3">
                 {/* Phones show one pane at a time, so they need a way back. */}
                 <button
                   type="button"
-                  className="-ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
-                  onClick={() => setMobilePane("list")}
+                  className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
+                  onClick={showListPane}
                   aria-label="Back to chats"
                   title="Back to chats"
                 >
@@ -11335,11 +11706,17 @@ export default function App() {
                     ) : null}
                   </div>
                   {activeIsGroup ? (
-                    <div className="group/members relative inline-block max-w-full">
+                    <div
+                      ref={groupMembersRef}
+                      className="group/members relative inline-block max-w-full"
+                      onClick={() => {
+                        if (onTouchScreen()) setGroupMembersShown((shown) => !shown);
+                      }}
+                    >
                       <div className="truncate text-[17px] text-slate-500">
                         {groupAvatarUploading ? "Uploading group avatar..." : groupEditSaving ? "Saving group..." : groupEditStatus || activeStatus}
                       </div>
-                      <div className="pointer-events-none absolute left-0 top-full z-40 mt-2 hidden w-[300px] rounded-3xl border border-slate-100 bg-white p-3 text-left shadow-2xl group-hover/members:block">
+                      <div className={`absolute left-0 top-full z-40 mt-2 w-[300px] max-md:w-[250px] rounded-3xl border border-slate-100 bg-white p-3 text-left shadow-2xl group-hover/members:block ${groupMembersShown ? "" : "pointer-events-none hidden"}`}>
                         <div className="mb-2 text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">Group members</div>
                         <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1">
                           {activeMembers.map((member) => (
@@ -11384,7 +11761,7 @@ export default function App() {
 
                     <button
                       type="button"
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("voice")}
                       disabled={activeIsGroup || callStatus !== "idle"}
                       title={activeIsGroup ? "Private voice calls are available first" : "Voice call"}
@@ -11394,7 +11771,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45"
+                      className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("video")}
                       disabled={activeIsGroup || callStatus !== "idle"}
                       title={activeIsGroup ? "Private video calls are available first" : "Video call"}
@@ -11405,9 +11782,6 @@ export default function App() {
                   </>
                 ) : null}
 
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] md:hidden" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
-                  Sign out
-                </button>
               </div>
             </div>
 
@@ -11649,14 +12023,14 @@ export default function App() {
                   ) : null}
 
                   {activeConversation && messagesLoadingOlder[activeConversation.id] ? (
-                    <div className="mb-2 flex justify-center">
+                    <div className="mb-2 flex justify-center max-md:absolute max-md:inset-x-0 max-md:top-0">
                       <div className="rounded-full bg-slate-100 px-4 py-2 text-[13px] font-semibold text-slate-500">
                         Loading earlier messages...
                       </div>
                     </div>
                   ) : null}
 
-                  {messages.map((message) => (
+                  {shownMessages.map((message) => (
                     <Fragment key={(message as MessageRow & { local_client_id?: string }).local_client_id || message.id}>
                       {displayedUnreadSeparatorMessageId === message.id ? (
                         <div className={`elelany-unread-separator my-4 flex items-center gap-3 ${unreadSeparatorLeaving ? "elelany-unread-separator-exit" : "elelany-unread-separator-enter"}`} aria-label="Unread messages start here">
@@ -11697,7 +12071,7 @@ export default function App() {
                   
 
 {pendingUploadsForActiveConversation.map((pending) => (
-                    <div key={pending.id} className="flex justify-end">
+                    <div key={pending.id} data-upload={pending.id} className="flex justify-end">
                       <div className="flex flex-col items-end">
                         <div className="attachment-message-content max-w-[360px] bg-transparent p-0 shadow-none">
                           <div
@@ -11715,7 +12089,7 @@ export default function App() {
                           />
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 pr-3 text-[12px] leading-none text-slate-400">
-                          <span>{pending.status === "error" ? "Upload failed" : pending.status === "uploading" ? "Uploading..." : ""}</span>
+                          <span>{pending.status === "error" ? "Upload failed" : "Uploading..."}</span>
                         </div>
                       </div>
                     </div>
@@ -11727,14 +12101,15 @@ export default function App() {
                 </div>
               )}
 
-              <div ref={messagesEndRef} className="h-3 shrink-0" aria-hidden="true" />
+              {/* Chrome must not hold on to what lies below the newest message, or the chat would jump to the next one. */}
+              <div ref={messagesEndRef} className="h-3 shrink-0 [overflow-anchor:none]" aria-hidden="true" />
             </div>
 
             {/* Typing indicator, pinned to the bottom-left of the message flow.
                 The sticky wrapper is zero-height and the label is absolutely
                 positioned inside it, so showing or hiding it can never change
                 the layout or scroll position — no jump, no flicker. */}
-            <div className="pointer-events-none sticky bottom-0 z-20 h-0" aria-live="polite">
+            <div className="pointer-events-none sticky bottom-0 z-20 h-0 [overflow-anchor:none]" aria-live="polite">
               <div
                 className={`absolute bottom-1 left-0 transition-opacity duration-200 ${typingIndicatorLabel ? "opacity-100" : "opacity-0"}`}
               >
@@ -11749,11 +12124,12 @@ export default function App() {
           </div>
 
           <div
-            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
+            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 max-md:pt-2 sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onDragEnter={handleAttachmentDragEnter}
             onDragOver={handleAttachmentDragOver}
             onDragLeave={handleAttachmentDragLeave}
             onDrop={handleAttachmentDrop}
+            onMouseDown={keepPickerSearch}
           >
             <div
               className="absolute left-0 top-0 hidden h-3 w-full -translate-y-1/2 cursor-row-resize touch-none select-none bg-transparent outline-none md:block"
@@ -11803,13 +12179,13 @@ export default function App() {
 
             {/* Toolbar sits BELOW the editor (order-2), on the same line as the
                 Send button but outside the white composer box. */}
-            <div className="order-2 mt-2 flex items-center gap-2 sm:gap-3">
+            <div className="order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3">
               {/* Wraps to a second row on a phone rather than overflowing.
                   Wrapping (not overflow-x) keeps overflow-visible intact, which
                   the emoji, colour and sticker popups need to escape the bar. */}
               <div ref={pickerToolbarRef} className={`composer-toolbar ${toolbarIconSizeClass} relative min-w-0 flex flex-1 flex-wrap items-center gap-1.5 overflow-visible bg-transparent px-0 py-1`}>
                 {showRichTextTools ? (
-                  <>
+                  <div className={`contents ${phoneTextToolsOpen ? "max-md:flex max-md:w-full max-md:items-center max-md:overflow-x-auto max-md:[&>button]:!w-9" : "max-md:hidden"}`}>
                     <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bold)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")} aria-label="Bold">
                       <RichBoldIcon />
                     </button>
@@ -11831,9 +12207,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textColor" ? null : "textColor"));
                       }}
                       aria-label="Text coloring"
@@ -11846,9 +12220,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "overlayColor" ? null : "overlayColor"));
                       }}
                       aria-label="Text highlight color"
@@ -11861,9 +12233,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textSize" ? null : "textSize"));
                       }}
                       aria-label="Text sizing"
@@ -11873,14 +12243,12 @@ export default function App() {
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
+                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
                         setRichTextPicker(null);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         void openScreenshotCapture();
                       }}
                       aria-label="Screenshot"
@@ -11888,7 +12256,23 @@ export default function App() {
                     >
                       <RichScreenshotIcon />
                     </button>
-                  </>
+                  </div>
+                ) : null}
+
+                {showRichTextTools ? (
+                  <button
+                    type="button"
+                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden ${phoneTextToolsOpen ? "rich-editor-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setRichTextPicker(null);
+                      setPhoneTextToolsOpen((open) => !open);
+                    }}
+                    aria-label="Text tools"
+                    aria-expanded={phoneTextToolsOpen}
+                  >
+                    Aa
+                  </button>
                 ) : null}
 
                 {showAttachmentTool ? (
@@ -11900,64 +12284,54 @@ export default function App() {
                   <input ref={attachmentInputRef} type="file" multiple className="hidden" onChange={handleAttachmentInputChange} />
                 )}
 
-                {showEmojiSetTools ? (
+                {!showEmojiSetTools ? null : phoneLayout ? (
+                  <button
+                    type="button"
+                    className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 ${openPicker ? "rich-editor-active" : ""}`}
+                    aria-label={openPicker ? "Keyboard" : "Emojis and stickers"}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={togglePhonePicker}
+                  >
+                    {openPicker ? <KeyboardIcon /> : <EmojiModernIcon />}
+                  </button>
+                ) : (
                   <>
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${showStickerPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "stickers" ? "rich-editor-active" : ""}`}
                       aria-label="Send sticker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowAnimatedEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowStickerPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("stickers")}
                     >
                       <StickerModernIcon />
                     </button>
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${showAnimatedEmojiPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "animated" ? "rich-editor-active" : ""}`}
                       aria-label="Animated emoji picker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowStickerPicker(false);
-                        setShowEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowAnimatedEmojiPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("animated")}
                     >
                       <AnimatedEmojiIcon />
                     </button>
                     <button
                       type="button"
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white ${showEmojiPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white ${openPicker === "emojis" ? "rich-editor-active" : ""}`}
                       aria-label="Emoji picker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowEmojiPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("emojis")}
                     >
                       <EmojiModernIcon />
                     </button>
                   </>
-                ) : null}
+                )}
 
                 <button
                   type="button"
-                  className={`rich-editor-menu-button rich-editor-tool ml-auto inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richTextToolbarMenuOpen ? "rich-editor-active" : ""}`}
+                  className={`${showRichTextTools && !phoneTextToolsOpen ? "max-md:hidden" : ""} rich-editor-menu-button rich-editor-tool ml-auto inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richTextToolbarMenuOpen ? "rich-editor-active" : ""}`}
                   aria-label="Rich text toolbar options"
                   onClick={() => {
                     setRichTextPicker(null);
-                    setShowEmojiPicker(false);
-                    setShowStickerPicker(false);
-                    setShowAnimatedEmojiPicker(false);
+                    setOpenPicker(null);
                     setRichTextToolbarMenuOpen((current) => !current);
                   }}
                 >
@@ -12127,353 +12501,332 @@ export default function App() {
                   </div>
                 ) : null}
 
-                <div
-                  ref={animatedEmojiPopover.ref}
-                  style={animatedEmojiPopover.floatingStyle}
-                  className={`absolute bottom-full left-0 z-30 mb-2 w-[520px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${showAnimatedEmojiPicker ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
-                  aria-hidden={!showAnimatedEmojiPicker}
-                >
-                    <div className="mb-3 flex items-center justify-between gap-3" {...animatedEmojiPopover.dragHandleProps}>
-                      <div>
-                        <div className="text-[15px] font-semibold text-slate-700">Animated emojis</div>
-                        <div className="text-[12px] text-slate-500">Drag to move · built in for all users</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50"
-                        onClick={() => setShowAnimatedEmojiPicker(false)}
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={animatedEmojiSearch}
-                      onChange={(e) => setAnimatedEmojiSearch(e.target.value)}
-                      placeholder="Search animated emojis"
-                      className="mb-3 w-full rounded-2xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
-                    />
-
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("all")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "all" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("favorites")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "favorites" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        Favorites
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("recent")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "recent" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        Recent
-                      </button>
-                      {animatedEmojiCategories.map((category) => (
-                        <button
-                          key={category}
-                          type="button"
-                          onClick={() => setAnimatedEmojiTab(category)}
-                          className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === category ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                        >
-                          {category}
-                        </button>
-                      ))}
-                    </div>
-
-                    {recentAnimatedEmojiItems.length && animatedEmojiTab !== "recent" && !animatedEmojiSearch.trim() ? (
-                      <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                        <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
-                        <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
-                          {recentAnimatedEmojiItems.slice(0, 10).map((item) => (
-                            <button
-                              key={`recent-animated-${item.id}`}
-                              type="button"
-                              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
-                              onClick={() => insertAnimatedEmoji(item)}
-                              title={item.emoji || item.label || item.id}
-                            >
-                              <img
-                                src={`${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`}
-                                alt={item.emoji || item.label || item.id}
-                                className="h-8 w-8 object-contain"
-                                loading="eager"
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="max-h-[360px] overflow-y-auto pr-1">
-                      {animatedEmojiLoading ? (
-                        <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">Loading animated emojis…</div>
-                      ) : groupedAnimatedEmojiItems.length ? (
-                        <div className="space-y-4">
-                          {groupedAnimatedEmojiItems.map(([groupName, items]) => (
-                            <div key={groupName}>
-                              {animatedEmojiTab === "all" ? (
-                                <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{groupName}</div>
-                              ) : null}
-                              <div className="grid grid-cols-7 gap-2">
-                                {items.map((item) => {
-                                  const isFavorite = animatedEmojiFavorites.includes(item.id);
-                                  return (
-                                    <div key={item.id} className="group relative">
-                                      <button
-                                        type="button"
-                                        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50 transition hover:bg-emerald-50"
-                                        onClick={() => insertAnimatedEmoji(item)}
-                                        title={item.emoji || item.label || item.id}
-                                      >
-                                        <img
-                                          src={`${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`}
-                                          alt={item.emoji || item.label || item.id}
-                                          className="h-9 w-9 object-contain"
-                                          loading="eager"
-                                        />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleAnimatedEmojiFavorite(item.id)}
-                                        className={`absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition ${isFavorite ? "bg-amber-100 text-amber-600 opacity-100" : "bg-white/90 text-slate-400 opacity-0 group-hover:opacity-100"}`}
-                                        title={isFavorite ? "Remove favorite" : "Add favorite"}
-                                      >
-                                        ★
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No animated emojis found.</div>
-                      )}
-                    </div>
-                  </div>
-
-                {showStickerPicker ? (
-                  <div
-                    ref={stickerPopover.ref}
-                    style={stickerPopover.floatingStyle}
-                    className="absolute bottom-full left-0 z-30 mb-2 w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl"
-                  >
-                    <div className="mb-3 flex items-center justify-between gap-3" {...stickerPopover.dragHandleProps}>
-                      <div>
-                        <div className="text-[15px] font-semibold text-slate-700">Sticker picker</div>
-                        <div className="text-[12px] text-slate-500">Drag to move · built-in, custom, favorites, recent</div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="inline-flex items-center justify-center rounded-full bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
-                          onClick={() => setStickerManagerOpen((prev) => !prev)}
-                        >
-                          {stickerManagerOpen ? "Close manager" : "Manage packs"}
-                        </button>
-                        <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => { setShowStickerPicker(false); setStickerManagerOpen(false); }}>✕</button>
-                      </div>
-                    </div>
-
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("builtin")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "builtin" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Built-in
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("recent")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "recent" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Recent {recentStickers.length ? `(${recentStickers.length})` : ""}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("favorites")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "favorites" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Favorites {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
-                      </button>
-                      {customStickerPacks.map((pack) => (
-                        <button
-                          key={pack.id}
-                          type="button"
-                          onClick={() => setActiveStickerPackId(pack.id)}
-                          className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === pack.id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                        >
-                          {pack.name}
-                        </button>
-                      ))}
-                    </div>
-
-                    {recentStickers.length && activeStickerPackId !== "recent" ? (
-                      <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                        <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
-                        <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
-                          {recentStickers.slice(0, 8).map((sticker) => (
-                            <button
-                              key={`recent-sticker-${sticker.id}`}
-                              type="button"
-                              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
-                              onClick={() => sendSticker(sticker)}
-                              title={sticker.label}
-                            >
-                              {sticker.src ? (
-                                <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-12 max-w-12 rounded-lg object-contain" />
-                              ) : (
-                                <span className="text-[34px] leading-none">{sticker.emoji}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {stickerManagerOpen ? (
-                      <div className="mb-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
-                        <div className="mb-2 text-[14px] font-semibold text-slate-700">Create custom sticker pack</div>
-                        <div className="grid gap-2">
-                          <input
-                            value={newStickerPackName}
-                            onChange={(event) => setNewStickerPackName(event.target.value)}
-                            placeholder="Sticker pack name"
-                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                          />
-                          <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">Save pack</button>
-                            {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
+                {phoneLayout ? null : (
+                  <>
+                    <div
+                      ref={animatedEmojiPopover.ref}
+                      style={animatedEmojiPopover.floatingStyle}
+                      className={`absolute bottom-full left-0 z-30 mb-2 w-[520px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${openPicker === "animated" ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
+                      aria-hidden={openPicker !== "animated"}
+                    >
+                        <div className="mb-3 flex items-center justify-between gap-3" {...animatedEmojiPopover.dragHandleProps}>
+                          <div>
+                            <div className="text-[15px] font-semibold text-slate-700">Animated emojis</div>
+                            <div className="text-[12px] text-slate-500">Drag to move · built in for all users</div>
                           </div>
+                          <button
+                            type="button"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50"
+                            onClick={() => setOpenPicker(null)}
+                          >
+                            ✕
+                          </button>
                         </div>
 
-                        {customStickerPacks.length ? (
-                          <div className="mt-3 border-t border-slate-200 pt-3">
-                            <div className="mb-2 text-[13px] font-semibold text-slate-700">Existing custom packs</div>
-                            <div className="flex flex-wrap gap-2">
-                              {customStickerPacks.map((pack) => (
-                                <div key={pack.id} className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] shadow-sm">
-                                  <span className="font-semibold text-slate-700">{pack.name}</span>
-                                  <span className="text-slate-400">{pack.stickers.length}</span>
-                                  <button type="button" onClick={() => deleteStickerPack(pack.id)} className="text-rose-500 hover:text-rose-700">✕</button>
-                                </div>
+                        <input
+                          type="text"
+                          value={animatedEmojiSearch}
+                          onChange={(e) => setAnimatedEmojiSearch(e.target.value)}
+                          placeholder="Search animated emojis"
+                          className="mb-3 w-full rounded-2xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
+                        />
+
+                        <div className="mb-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("all")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "all" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("favorites")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "favorites" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            Favorites
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("recent")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "recent" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            Recent
+                          </button>
+                          {animatedEmojiCategories.map((category) => (
+                            <button
+                              key={category}
+                              type="button"
+                              onClick={() => setAnimatedEmojiTab(category)}
+                              className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === category ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                            >
+                              {category}
+                            </button>
+                          ))}
+                        </div>
+
+                        {recentAnimatedEmojiItems.length && animatedEmojiTab !== "recent" && !animatedEmojiSearch.trim() ? (
+                          <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
+                              {recentAnimatedEmojiItems.slice(0, 10).map((item) => (
+                                <button
+                                  key={`recent-animated-${item.id}`}
+                                  type="button"
+                                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
+                                  onClick={() => insertAnimatedEmoji(item)}
+                                  title={item.emoji || item.label || item.id}
+                                >
+                                  <img
+                                    src={animatedEmojiUrl(item)}
+                                    alt={item.emoji || item.label || item.id}
+                                    className="h-8 w-8 object-contain"
+                                    loading="eager"
+                                  />
+                                </button>
                               ))}
                             </div>
                           </div>
                         ) : null}
+
+                        <div className="max-h-[360px] overflow-y-auto pr-1">
+                          {animatedEmojiLoading ? (
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">Loading animated emojis…</div>
+                          ) : groupedAnimatedEmojiItems.length ? (
+                            <div className="space-y-4">
+                              {groupedAnimatedEmojiItems.map(([groupName, items]) => (
+                                <div key={groupName}>
+                                  {animatedEmojiTab === "all" ? (
+                                    <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{groupName}</div>
+                                  ) : null}
+                                  <div className="grid grid-cols-7 gap-2">
+                                    {items.map((item) => {
+                                      const isFavorite = animatedEmojiFavorites.includes(item.id);
+                                      return (
+                                        <div key={item.id} className="group relative">
+                                          <button
+                                            type="button"
+                                            className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50 transition hover:bg-emerald-50"
+                                            onClick={() => insertAnimatedEmoji(item)}
+                                            title={item.emoji || item.label || item.id}
+                                          >
+                                            <img
+                                              src={animatedEmojiUrl(item)}
+                                              alt={item.emoji || item.label || item.id}
+                                              className="h-9 w-9 object-contain"
+                                              loading="eager"
+                                            />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleAnimatedEmojiFavorite(item.id)}
+                                            className={`absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition ${isFavorite ? "bg-amber-100 text-amber-600 opacity-100" : "bg-white/90 text-slate-400 opacity-0 group-hover:opacity-100 touch:opacity-60"}`}
+                                            title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                          >
+                                            ★
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No animated emojis found.</div>
+                          )}
+                        </div>
+                      </div>
+
+                    {openPicker === "stickers" ? (
+                      <div
+                        ref={stickerPopover.ref}
+                        style={stickerPopover.floatingStyle}
+                        className="absolute bottom-full left-0 z-30 mb-2 w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl"
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-3" {...stickerPopover.dragHandleProps}>
+                          <div>
+                            <div className="text-[15px] font-semibold text-slate-700">Sticker picker</div>
+                            <div className="text-[12px] text-slate-500">Drag to move · built-in, custom, favorites, recent</div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center rounded-full bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                              onClick={() => setStickerManagerOpen((prev) => !prev)}
+                            >
+                              {stickerManagerOpen ? "Close manager" : "Manage packs"}
+                            </button>
+                            <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => { setOpenPicker(null); setStickerManagerOpen(false); }}>✕</button>
+                          </div>
+                        </div>
+
+                        <div className="mb-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("builtin")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "builtin" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Built-in
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("recent")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "recent" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Recent {recentStickers.length ? `(${recentStickers.length})` : ""}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("favorites")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "favorites" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Favorites {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
+                          </button>
+                          {customStickerPacks.map((pack) => (
+                            <button
+                              key={pack.id}
+                              type="button"
+                              onClick={() => setActiveStickerPackId(pack.id)}
+                              className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === pack.id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                            >
+                              {pack.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        {recentStickers.length && activeStickerPackId !== "recent" ? (
+                          <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
+                              {recentStickers.slice(0, 8).map((sticker) => (
+                                <button
+                                  key={`recent-sticker-${sticker.id}`}
+                                  type="button"
+                                  className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
+                                  onClick={() => sendSticker(sticker)}
+                                  title={sticker.label}
+                                >
+                                  {sticker.src ? (
+                                    <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-12 max-w-12 rounded-lg object-contain" />
+                                  ) : (
+                                    <span className="text-[34px] leading-none">{sticker.emoji}</span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {stickerManager}
+
+                        <div className="grid max-h-[320px] grid-cols-3 gap-3 overflow-y-auto pr-1">
+                          {visibleStickerChoices.length ? (
+                            visibleStickerChoices.map((sticker) => {
+                              const isFavorite = favoriteStickerIds.includes(sticker.id);
+                              return (
+                                <div key={sticker.id} className="relative">
+                                  <button
+                                    type="button"
+                                    className="flex min-h-[138px] w-full flex-col items-center justify-center rounded-2xl border border-slate-200 px-3 py-3 text-center transition hover:border-emerald-200 hover:bg-emerald-50/40"
+                                    onClick={() => {
+                                      sendSticker(sticker);
+                                    }}
+                                  >
+                                    {sticker.src ? (
+                                      <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-[78px] max-w-[78px] rounded-xl object-contain" />
+                                    ) : (
+                                      <span className="text-[42px] leading-none">{sticker.emoji}</span>
+                                    )}
+                                    <span className="mt-2 text-[13px] font-semibold text-slate-700">{sticker.label}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      toggleFavoriteSticker(sticker.id);
+                                    }}
+                                    className={`absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-sm transition ${isFavorite ? "bg-amber-100 text-amber-600" : "bg-white/90 text-slate-400 hover:text-amber-500"}`}
+                                    title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                  >
+                                    ★
+                                  </button>
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <div className="col-span-3 rounded-2xl bg-slate-50 px-4 py-8 text-center text-[14px] text-slate-500">
+                              No stickers in this section yet.
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ) : null}
 
-                    <div className="grid max-h-[320px] grid-cols-3 gap-3 overflow-y-auto pr-1">
-                      {visibleStickerChoices.length ? (
-                        visibleStickerChoices.map((sticker) => {
-                          const isFavorite = favoriteStickerIds.includes(sticker.id);
-                          return (
-                            <div key={sticker.id} className="relative">
-                              <button
-                                type="button"
-                                className="flex min-h-[138px] w-full flex-col items-center justify-center rounded-2xl border border-slate-200 px-3 py-3 text-center transition hover:border-emerald-200 hover:bg-emerald-50/40"
-                                onClick={() => {
-                                  sendSticker(sticker);
-                                }}
-                              >
-                                {sticker.src ? (
-                                  <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-[78px] max-w-[78px] rounded-xl object-contain" />
-                                ) : (
-                                  <span className="text-[42px] leading-none">{sticker.emoji}</span>
-                                )}
-                                <span className="mt-2 text-[13px] font-semibold text-slate-700">{sticker.label}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  toggleFavoriteSticker(sticker.id);
-                                }}
-                                className={`absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-sm transition ${isFavorite ? "bg-amber-100 text-amber-600" : "bg-white/90 text-slate-400 hover:text-amber-500"}`}
-                                title={isFavorite ? "Remove favorite" : "Add favorite"}
-                              >
-                                ★
-                              </button>
+                    {/* Kept mounted (visibility toggled) like the animated-emoji
+                        picker, so reopening it returns to where you last scrolled. */}
+                    <div
+                      ref={emojiPopover.ref}
+                      style={emojiPopover.floatingStyle}
+                      className={`absolute bottom-full left-0 z-30 mb-2 w-[360px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${openPicker === "emojis" ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
+                      aria-hidden={openPicker !== "emojis"}
+                    >
+                        <div className="mb-2 flex items-center justify-between" {...emojiPopover.dragHandleProps}>
+                          <div className="text-[15px] font-semibold text-slate-700">Emoji picker</div>
+                          <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => setOpenPicker(null)}>✕</button>
+                        </div>
+
+                        <div className="mb-3 flex max-h-[72px] flex-wrap gap-1.5 overflow-y-auto pr-1">
+                          {emojiSections.filter((section) => section.id !== "recent").map((section) => (
+                            <button
+                              key={`jump-${section.id}`}
+                              type="button"
+                              className="rounded-full bg-slate-100 px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-700"
+                              onClick={() => {
+                                document.getElementById(`emoji-section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                              }}
+                            >
+                              {section.id === "recent" ? "Recent" : section.label.replace(" & ", " / ")}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="max-h-[330px] overflow-y-auto pr-2">
+                          {emojiSections.map((section) => (
+                            <div id={`emoji-section-${section.id}`} key={section.id} className="scroll-mt-2 mb-3 last:mb-0">
+                              <div className="sticky top-0 z-10 mb-1 bg-white/95 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                                {section.label}
+                              </div>
+                              <div className="grid grid-cols-8 gap-2">
+                                {section.emojis.map((emoji) => (
+                                  <button
+                                    key={`${section.id}-${emoji}`}
+                                    type="button"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-transparent leading-none transition hover:bg-emerald-50"
+                                    onClick={() => {
+                                      insertTwemojiIntoEditor(emoji);
+                                    }}
+                                  >
+                                    <TwemojiImage emoji={emoji} className="h-[28px] w-[28px] shrink-0" />
+                                  </button>
+                                ))}
+                              </div>
                             </div>
-                          );
-                        })
-                      ) : (
-                        <div className="col-span-3 rounded-2xl bg-slate-50 px-4 py-8 text-center text-[14px] text-slate-500">
-                          No stickers in this section yet.
+                          ))}
                         </div>
-                      )}
                     </div>
-                  </div>
-                ) : null}
-
-                {/* Kept mounted (visibility toggled) like the animated-emoji
-                    picker, so reopening it returns to where you last scrolled. */}
-                <div
-                  ref={emojiPopover.ref}
-                  style={emojiPopover.floatingStyle}
-                  className={`absolute bottom-full left-0 z-30 mb-2 w-[360px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${showEmojiPicker ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
-                  aria-hidden={!showEmojiPicker}
-                >
-                    <div className="mb-2 flex items-center justify-between" {...emojiPopover.dragHandleProps}>
-                      <div className="text-[15px] font-semibold text-slate-700">Emoji picker</div>
-                      <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => setShowEmojiPicker(false)}>✕</button>
-                    </div>
-
-                    <div className="mb-3 flex max-h-[72px] flex-wrap gap-1.5 overflow-y-auto pr-1">
-                      {emojiSections.filter((section) => section.id !== "recent").map((section) => (
-                        <button
-                          key={`jump-${section.id}`}
-                          type="button"
-                          className="rounded-full bg-slate-100 px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-700"
-                          onClick={() => {
-                            document.getElementById(`emoji-section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                          }}
-                        >
-                          {section.id === "recent" ? "Recent" : section.label.replace(" & ", " / ")}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="max-h-[330px] overflow-y-auto pr-2">
-                      {emojiSections.map((section) => (
-                        <div id={`emoji-section-${section.id}`} key={section.id} className="scroll-mt-2 mb-3 last:mb-0">
-                          <div className="sticky top-0 z-10 mb-1 bg-white/95 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                            {section.label}
-                          </div>
-                          <div className="grid grid-cols-8 gap-2">
-                            {section.emojis.map((emoji) => (
-                              <button
-                                key={`${section.id}-${emoji}`}
-                                type="button"
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-transparent leading-none transition hover:bg-emerald-50"
-                                onClick={() => {
-                                  insertTwemojiIntoEditor(emoji);
-                                }}
-                              >
-                                <TwemojiImage emoji={emoji} className="h-[28px] w-[28px] shrink-0" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                </div>
+                  </>
+                )}
               </div>
 
-              <button disabled={!activeConversation} onClick={sendMessage} className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300" type="button">
+              <button
+                disabled={!activeConversation}
+                // The keyboard stays open for the next message.
+                onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
+                onClick={sendMessage}
+                className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300"
+                type="button"
+              >
                 <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? "Save" : "Send"}</span></span>
               </button>
             </div>
@@ -12510,14 +12863,15 @@ export default function App() {
                 ) : null}
 
                 <div
-                  className={`composer-surface relative overflow-hidden rounded-xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
-                  style={{ height: `${composerHeight}px` }}
+                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl max-md:h-auto max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
+                  style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}
                 >
                   <div
                     ref={editorRef}
                     contentEditable
                     spellCheck
                     suppressContentEditableWarning
+                    onFocus={closePickerForKeyboard}
                     onInput={syncEditorState}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
@@ -12533,12 +12887,28 @@ export default function App() {
                       }
                     }}
                     data-placeholder={editingMessage ? "Edit your message" : activeConversation ? "Type a message" : "Select a chat first"}
-                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px] max-md:py-2 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
                   />
                 </div>
               </div>
             </div>
           </div>
+
+          {phoneLayout ? (
+            <PhonePicker
+              tab={openPicker}
+              sections={phonePickerSections}
+              loading={animatedEmojiLoading}
+              packManager={stickerManager}
+              renderEmoji={renderPickerEmoji}
+              onTab={showPhonePicker}
+              onPick={pickInPhonePicker}
+              onHold={toggleFavoriteInPhonePicker}
+              onManagePacks={() => setStickerManagerOpen((current) => !current)}
+              onMouseDown={keepPickerSearch}
+              onBackspace={deleteInEditor}
+            />
+          ) : null}
         </main>
 
         {callStatus !== "idle" ? (
@@ -12893,7 +13263,7 @@ export default function App() {
 
         {forwardingMessage ? (
           <div className="message-forward-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4">
-            <div className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
+            <div ref={forwardWindowRef} className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
               <div className="mb-1 text-[20px] font-semibold text-slate-900">Forward message</div>
               <div className="mb-4 text-[14px] text-slate-500">Choose a chat or group to forward this message to.</div>
 

@@ -12,9 +12,133 @@ body,
   height: 100%;
 }
 
+/* The phone's floating menu bar: its distance from the bottom edge, and the room
+   that lists leave below their last row so the bar never covers it. */
+:root {
+  --tab-bar-gap: max(12px, calc(env(safe-area-inset-bottom) - 12px));
+  --below-tab-bar: calc(var(--tab-bar-gap) + 74px);
+}
+
 body {
   margin: 0;
   font-family: "Lato", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (max-width: 767px) {
+  /* What lies below the list shows through Safari's own bar. */
+  html:has([data-phone-view="list"]),
+  html:has([data-phone-view="settings"]) {
+    background: #f4f4f4;
+  }
+
+  /* The website's "Install Elelany" banner stands above the menu bar, and never covers a chat's message box. */
+  body:has([data-phone-view]) .install-prompt {
+    display: none;
+  }
+
+  body:has([data-phone-view="list"]) .install-prompt {
+    display: block;
+    bottom: var(--below-tab-bar);
+  }
+}
+
+/* The phone's emoji and sticker picker. Open, it reaches from the keyboard's upper
+   edge down to the bottom. The app's page gets shorter while the keyboard is up, so
+   the picker then makes way by itself and the message box above it stays in place.
+   Closed, it is the room below the message box for the phone's home bar, and for the
+   keyboard in an iPhone's browser, which lays it over the page (keyboardSpace.ts). */
+.phone-picker {
+  --home-bar: 0px;
+  --picker-height: clamp(var(--home-bar), 100dvh - var(--keyboard-top), 60dvh);
+  position: relative;
+  flex-shrink: 0;
+  height: max(var(--home-bar), var(--keyboard-room, 0px));
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.phone-picker input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@media (max-width: 639px) {
+  .phone-picker {
+    --home-bar: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+/* Typing in the picker itself: a low window between message box and keyboard. */
+.phone-picker:has(input:not([type="file"]):focus) {
+  --picker-height: calc(min(176px, 40dvh) + var(--keyboard-cover));
+}
+
+.phone-picker:has(input:not([type="file"]):focus) > .phone-picker-panel {
+  padding-bottom: var(--keyboard-cover);
+}
+
+.phone-picker:has(input:not([type="file"]):focus) .phone-picker-tabs {
+  display: none;
+}
+
+.phone-picker[data-open] {
+  height: var(--picker-height);
+}
+
+.phone-picker-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--picker-height);
+  background: #f4f4f4;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.phone-picker[data-open] > .phone-picker-panel {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* The second tap of a double tap on the smiley must not pick an emoji. */
+.phone-picker[data-slides] > .phone-picker-panel {
+  pointer-events: none;
+}
+
+.phone-picker-tabs {
+  padding-bottom: max(6px, var(--home-bar) - 14px);
+}
+
+.phone-picker[data-slides],
+:root[data-makes-room] .phone-picker:not([data-open]) {
+  transition: height 0.22s ease-out;
+}
+
+/* Where the cursor waits for the keyboard, on an iPhone with iOS 27 (keyboardSpace.ts). */
+.field-at-the-top {
+  position: fixed;
+  top: 80px;
+  left: 20px;
+  width: 2px;
+  height: 20px;
+  overflow: hidden;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Otherwise a finger at the end of the chat would pull the whole page along. */
+:root[data-makes-room] .message-flow-surface {
+  overscroll-behavior-y: contain;
+}
+
+.phone-picker[data-slides]:not([data-open]) > .phone-picker-panel {
+  transition: opacity 0.22s ease-in, visibility 0s 0.22s;
 }
