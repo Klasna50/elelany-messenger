@@ -239,7 +239,8 @@ final class SafariWalk: XCTestCase {
 
     /// The website as an app on the home screen, which is how its own banner tells people to use it.
     func testHomeScreen() {
-        guard begin("home-a", on: "4173") else { return }
+        let port = ((try? String(contentsOfFile: "/tmp/this-site", encoding: .utf8)) ?? "4173").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard begin("home-a", on: port) else { return }
         // Its own words would be taken for Safari's button.
         press("dismiss", "home-a-banner-closed")
         let share = app.buttons["ShareButton"]
@@ -268,10 +269,14 @@ final class SafariWalk: XCTestCase {
         shot("home-c-looked-for")
         guard press(any: ["Add to Home Screen"], in: app, "home-d-add"), press(any: ["Add"], in: app, "home-e-added") else { return XCTFail("not added") }
         // Safari makes way for the page of the home screen that has the new icon.
-        try? FileManager.default.removeItem(atPath: "/tmp/where-4173.json")
         guard press(any: ["Elelany"], in: home, "home-f-opened") else { return XCTFail("no icon") }
         app = XCUIApplication(bundleIdentifier: "com.apple.webapp")
-        walk("home", on: "4173")
+        site = "\(port)-app"
+        for i in 1...14 where page() == nil {
+            sleep(15)
+            shot("home-g-waiting-\(i)")
+        }
+        walk("home", on: "\(port)-app")
         press("back", "home-14-list-again", then: "mira")
         press("settings", "home-15-settings", then: "close")
         press("close", "home-16-settings-closed")

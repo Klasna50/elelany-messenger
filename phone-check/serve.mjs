@@ -6,16 +6,18 @@ import path from "node:path";
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 const [root, here] = process.argv.slice(2);
 
-for (const [name, port] of [["new", 4173], ["jump", 4174], ["trick", 4175], ["back", 4176], ["early", 4177], ["feint", 4178], ["first", 4179], ["after", 4180], ["anchor", 4181]]) {
+for (const [name, port] of [["new", 4173], ["released", 4174], ["plain", 4175]]) {
   http.createServer((request, answer) => {
     const url = request.url.split("?")[0];
+    if (!/^\/(where|diary)$/.test(url)) fs.appendFileSync("/tmp/requests.log", `REQUEST ${new Date().toISOString().slice(11, 19)} ${port} ${request.method} ${url} ${(request.headers["user-agent"] || "").slice(-60)}\n`);
     if (request.method === "POST") {
       let body = "";
       request.on("data", (part) => (body += part));
       request.on("end", () => {
         if (url === "/where") {
-          fs.writeFileSync(`/tmp/where-${port}.part`, body);
-          fs.renameSync(`/tmp/where-${port}.part`, `/tmp/where-${port}.json`);
+          const site = JSON.parse(body).standalone ? `${port}-app` : port;
+          fs.writeFileSync(`/tmp/where-${site}.part`, body);
+          fs.renameSync(`/tmp/where-${site}.part`, `/tmp/where-${site}.json`);
         } else fs.appendFileSync("/tmp/diary.log", body.split("\n").map((text) => `DIARY ${name} ${text}\n`).join(""));
         answer.writeHead(204).end();
       });

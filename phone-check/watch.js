@@ -3,6 +3,10 @@
   const start = Date.now(), lines = [];
   let was = "", tapped = null;
   const post = (to, body) => fetch(to, { method: "POST", body, keepalive: true }).catch(() => {});
+  post("/diary", `0 BEGIN standalone ${navigator.standalone} inner ${innerWidth}x${innerHeight}`);
+  addEventListener("error", (e) => post("/diary", `${Date.now() - start} ERROR ${e.message} ${e.filename || e.target?.src || e.target?.href}:${e.lineno}`), true);
+  addEventListener("unhandledrejection", (e) => post("/diary", `${Date.now() - start} REJECTED ${e.reason}`));
+  document.addEventListener("readystatechange", () => post("/diary", `${Date.now() - start} STATE ${document.readyState} inner ${innerWidth}x${innerHeight}`));
   const button = (test) => [...document.querySelectorAll("button")].find((b) => b.offsetParent && test(b.getAttribute("aria-label") || "", (b.innerText || "").trim()));
   // Only what is in view of the chat's list, not what lies below the message box or above the chat's name.
   const inView = (e) => {
@@ -68,7 +72,7 @@
       const e = find[name](), q = e?.getBoundingClientRect();
       if (q?.width) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
     }
-    post("/where", JSON.stringify({ site: location.port, time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, tapped: tapped || [] }));
+    post("/where", JSON.stringify({ site: location.port, time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [] }));
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };
   addEventListener("DOMContentLoaded", () => {

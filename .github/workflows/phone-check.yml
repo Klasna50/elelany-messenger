@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phone-check-${{ github.sha }}-${{ inputs.get }}-${{ inputs.system }}
+  group: phone-check-${{ github.sha }}-${{ inputs.get }}-${{ inputs.system }}-${{ inputs.ports }}-${{ inputs.tests }}
   cancel-in-progress: true
 
 jobs:
@@ -135,14 +135,14 @@ jobs:
           walk() {
             xcodebuild test-without-building -project phone-check/SafariWalk.xcodeproj -scheme SafariWalk \
               -destination "id=$PHONE" -derivedDataPath build-check -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 "-only-testing:SafariWalk/SafariWalk/$1" 2>&1 \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 "-only-testing:SafariWalk/SafariWalk/$1" 2>&1 \
               | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-600
           }
           film() { xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/film-$1.mov" > /dev/null 2>&1 & }
           cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
           for name in ${{ inputs.tests || 'rest new home' }}; do
             ports=4173
-            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ;; keys) test=testKeyboard ports="${{ inputs.ports || '4173 4174 4175 4176' }}" ;; esac
+            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ports="${{ inputs.ports || '4173' }}" ;; keys) test=testKeyboard ports="${{ inputs.ports || '4173 4174 4175 4176' }}" ;; esac
             for port in $ports; do
               open_site $port
               film $name-$port; walk $test || true; cut_film
@@ -151,7 +151,9 @@ jobs:
       - name: Print the pictures
         if: always()
         run: |
-          cat /tmp/serve.log
+          cat /tmp/serve.log /tmp/requests.log
+          ls -t ~/Library/Logs/DiagnosticReports | head -20
+          xcrun simctl spawn "$PHONE" log show --last 9m --style compact --predicate '(process == "Web" OR process BEGINSWITH "com.apple.WebKit") AND messageType IN {"error", "fault"}' | cut -c1-260 | tail -120 | sed 's/^/SYSTEM /' || true
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
       - name: Print what moved
         if: always()
