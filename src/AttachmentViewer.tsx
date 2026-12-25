@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AttachmentItem } from "./attachmentItems";
 import { withDownloadName } from "./messageLinks";
+import { usePressOutside } from "./pressOutside";
 import type { MessageRow } from "./types";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -39,6 +40,8 @@ const BOTTOM_BUTTON =
   "h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 text-[15px] font-medium text-slate-800 shadow-sm transition hover:bg-slate-50";
 
 const ZOOMS = [1, 1.5, 2, 3];
+/** A swipe that begins this close to the side of the screen goes back or forward, not to the next photo. */
+const SCREEN_EDGE = 24;
 /** Marks the step in the browser history that an open file takes. */
 export const VIEWER_STEP = "elelanyViewer";
 
@@ -95,6 +98,7 @@ export function AttachmentViewer(props: Props) {
   const [turns, setTurns] = useState(0);
   const [failed, setFailed] = useState(false);
   const [popup, setPopup] = useState<"more" | "react" | null>(null);
+  usePressOutside(popup !== null, (target) => target.closest("[data-popup]"), () => setPopup(null));
   const [allMediaOpen, setAllMediaOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [notice, setNotice] = useState("");
@@ -255,7 +259,6 @@ export function AttachmentViewer(props: Props) {
       tabIndex={-1}
       // Below the forward (z-40) and call (z-50) windows, so those open on top.
       className="attachment-viewer fixed inset-0 z-[39] flex flex-col bg-white text-slate-900 outline-none"
-      onClick={() => setPopup(null)}
     >
       <div
         className="relative z-10 flex shrink-0 items-center gap-0.5 border-b border-slate-300 bg-[#f1f2f4] px-1 pb-1.5 pt-1.5 sm:gap-1 sm:px-3"
@@ -284,7 +287,7 @@ export function AttachmentViewer(props: Props) {
                 <Icon name="share" />
               </button>
             ) : null}
-            <div className="relative" onClick={(event) => event.stopPropagation()}>
+            <div className="relative" data-popup>
               <button type="button" className={TOP_BUTTON} title="More" aria-label="More" aria-expanded={popup === "more"} onClick={() => setPopup(popup === "more" ? null : "more")}>
                 <Icon name="more" />
               </button>
@@ -357,8 +360,9 @@ export function AttachmentViewer(props: Props) {
         <div
           className="relative min-h-0 flex-1 bg-white"
           onTouchStart={(event) => {
-            const touch = event.touches[0];
-            touchStartRef.current = event.touches.length === 1 && zoomStep === 0 && item.kind === "image" ? { x: touch.clientX, y: touch.clientY } : null;
+            const { clientX: x, clientY: y } = event.touches[0];
+            const atEdge = x < SCREEN_EDGE || x > window.innerWidth - SCREEN_EDGE;
+            touchStartRef.current = event.touches.length === 1 && zoomStep === 0 && item.kind === "image" && !atEdge ? { x, y } : null;
           }}
           onTouchEnd={(event) => {
             const start = touchStartRef.current;
@@ -454,7 +458,7 @@ export function AttachmentViewer(props: Props) {
               </button>
             ))}
           </div>
-          <div className="relative ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
+          <div className="relative ml-auto shrink-0" data-popup>
             <button
               type="button"
               title="Reaction"

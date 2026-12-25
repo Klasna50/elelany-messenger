@@ -4,14 +4,12 @@ import { CallPhoneIcon } from "./callIcons";
 
 export type PhoneTab = "messages" | "calls";
 
+const TAB = "flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full transition";
+const ACTIVE_TAB = "bg-[var(--accent-100)] text-[var(--accent-700)]";
+
 function Tab({ label, badge = 0, active, onClick, children }: { label: string; badge?: number; active: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full transition ${active ? "bg-[var(--accent-100)] text-[var(--accent-700)]" : "text-slate-500"}`}
-      onClick={onClick}
-      aria-current={active ? "page" : undefined}
-    >
+    <button type="button" className={`${TAB} ${active ? ACTIVE_TAB : "text-slate-500"}`} onClick={onClick} aria-current={active ? "page" : undefined}>
       <span className="relative flex h-6 w-6 items-center justify-center">
         {children}
         {badge > 0 ? (
@@ -51,9 +49,9 @@ export function PhoneTabBar({
       <Tab label="Calls" badge={missedCalls} active={tab === "calls"} onClick={() => onTab("calls")}>
         <CallPhoneIcon className="h-[23px] w-[23px]" />
       </Tab>
-      <Tab label="Settings" active={settingsOpen} onClick={onSettings}>
-        <img src={koala} alt="" draggable={false} className={`h-[27px] w-[27px] max-w-none object-contain ${settingsOpen ? "" : "grayscale"}`} />
-      </Tab>
+      <button type="button" className={`${TAB} ${settingsOpen ? ACTIVE_TAB : ""}`} onClick={onSettings} aria-label="Settings">
+        <img src={koala} alt="" draggable={false} className={`h-[46px] w-[46px] object-contain ${settingsOpen ? "" : "grayscale"}`} />
+      </button>
     </nav>
   );
 }

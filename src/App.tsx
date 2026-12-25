@@ -1,7 +1,8 @@
 import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl } from "./platform";
+import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
+import { usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -15,7 +16,11 @@ import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
+import { deleteBefore, insertHtmlAt } from "./composerCaret";
+import { afterKeyboardCame } from "./keyboardSpace";
+import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
+import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
 import pinkHeart from "./assets/stickers/sticker-pink-heart.png";
@@ -423,29 +428,6 @@ function CallMicIcon({ muted }: { muted?: boolean }) {
   );
 }
 
-function StickerModernIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 4.75h7.6c2.96 0 4.4 0 5.3.92.9.9.9 2.34.9 5.3v4.3c0 2.96 0 4.4-.92 5.3-.9.9-2.34.9-5.3.9h-5.1c-2.96 0-4.4 0-5.3-.92-.9-.9-.9-2.34-.9-5.3V8A3.25 3.25 0 0 1 7 4.75Z" />
-      <path d="M13.25 4.75v3A2.75 2.75 0 0 0 16 10.5h4.75" />
-      <path d="M8.3 13.2c.9-1.4 2.3-2.2 3.7-2.2 1.42 0 2.82.8 3.72 2.2" />
-      <circle cx="9.15" cy="9.9" r=".85" fill="currentColor" stroke="none" />
-      <circle cx="14.85" cy="9.9" r=".85" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function EmojiModernIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="8.25" />
-      <path d="M8.8 14.2c.82 1.16 1.96 1.8 3.2 1.8 1.24 0 2.38-.64 3.2-1.8" />
-      <circle cx="9.25" cy="10.25" r=".85" fill="currentColor" stroke="none" />
-      <circle cx="14.75" cy="10.25" r=".85" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 function PaperclipModernIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
@@ -545,14 +527,14 @@ function TwemojiText({ value, className = "" }: { value: string; className?: str
   return <span className={className}>{renderTextWithTwemoji(value)}</span>;
 }
 
-function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]" }: { emoji: string; className?: string }) {
+function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]", loading = "lazy" }: { emoji: string; className?: string; loading?: "lazy" | "eager" }) {
   return (
     <img
       src={twemojiUrl(emoji)}
       data-fallback-src={twemojiFallbackUrl(emoji)}
       alt={emoji}
       draggable={false}
-      loading="lazy"
+      loading={loading}
       className={className}
       onError={(event) => {
         const img = event.currentTarget;
@@ -568,6 +550,8 @@ function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[
     />
   );
 }
+
+const renderPickerEmoji = (emoji: string) => <TwemojiImage emoji={emoji} loading="eager" className="h-full w-full" />;
 
 const PLAIN_EMOJI_CLUSTER_RE = /((?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D(?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
 
@@ -654,18 +638,6 @@ function ChatMenuMiniIcon({ type }: { type: "unread" | "read" | "star" | "bell" 
       <path d="M8 9.5v8.1c0 .9.55 1.4 1.45 1.4h5.1c.9 0 1.45-.5 1.45-1.4V9.5" />
       <path d="M10.5 11.4v5.2" />
       <path d="M13.5 11.4v5.2" />
-    </svg>
-  );
-}
-
-function AnimatedEmojiIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="composer-media-svg" fill="none" stroke="currentColor" strokeWidth="1.68" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="4" />
-      <path d="M9 14.2c.78 1 1.82 1.55 3 1.55s2.22-.55 3-1.55" />
-      <circle cx="9.2" cy="10.1" r=".8" fill="currentColor" stroke="none" />
-      <circle cx="14.8" cy="10.1" r=".8" fill="currentColor" stroke="none" />
-      <path d="M19.25 8.25 21 7.1v4.2l-1.75-1.05" />
     </svg>
   );
 }
@@ -869,6 +841,20 @@ function getEmojiSections(recentEmojis: string[] = []): EmojiSection[] {
 
 const ANIMATED_EMOJI_MANIFEST_URL = "https://ddsuhlptcpihdmcwacns.supabase.co/storage/v1/object/public/animated-emojis/manifest.json";
 const ANIMATED_EMOJI_BASE_URL = "https://ddsuhlptcpihdmcwacns.supabase.co/storage/v1/object/public/animated-emojis";
+
+const animatedEmojiUrl = (item: AnimatedEmojiItem) => `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+/** What stands for each category in the phone's picker. */
+const ANIMATED_EMOJI_CATEGORY_ICONS: Record<string, string> = {
+  Smileys: "😀",
+  Hearts: "❤️",
+  "Hands & people": "👋",
+  "Animals & nature": "🐻",
+  "Food & drink": "🍔",
+  "Travel & places": "🚗",
+  Activities: "⚽",
+  Objects: "💡",
+  Symbols: "🔣",
+};
 
 const INITIAL_MESSAGE_DAYS = 3;
 const OLDER_MESSAGE_PAGE_SIZE = 70;
@@ -1296,7 +1282,7 @@ const STICKER_INLINE_STYLE =
   "display:block;width:220px;height:220px;max-width:220px;max-height:220px;object-fit:contain;background:transparent;border:0;box-shadow:none;padding:0;margin:0;";
 
 function buildAnimatedEmojiHtml(item: AnimatedEmojiItem): string {
-  const src = `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+  const src = animatedEmojiUrl(item);
   const label = escapeHtml(item.emoji || item.label || item.id);
   return `<img data-animated-emoji="${escapeHtml(item.id)}" src="${src}" alt="${label}" style="${ANIMATED_EMOJI_INLINE_STYLE}" />`;
 }
@@ -1363,6 +1349,8 @@ function enrichAnimatedEmoji(item: AnimatedEmojiItem): AnimatedEmojiItem {
     tags: [...(item.tags || []), ...name.toLowerCase().split(/\s+/)],
   };
 }
+
+const animatedEmojiPlace = (item: AnimatedEmojiItem) => ANIMATED_EMOJI_META[item.id]?.o ?? Number.MAX_SAFE_INTEGER;
 
 function isAnimatedEmojiOnlyHtml(html: string): boolean {
   if (!html) return false;
@@ -2028,18 +2016,6 @@ function AuthScreen() {
   );
 }
 
-/** Calls `leave` at the next press anywhere outside the element, as long as `active`. */
-function usePressOutside(ref: React.RefObject<HTMLElement | null>, active: boolean, leave: () => void) {
-  useEffect(() => {
-    if (!active) return;
-    const onPress = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) leave();
-    };
-    document.addEventListener("pointerdown", onPress);
-    return () => document.removeEventListener("pointerdown", onPress);
-  }, [active]);
-}
-
 function MessageBubble({
   message,
   reactions,
@@ -2093,42 +2069,29 @@ function MessageBubble({
   // buttons below the message, and the id of whoever reacted shows their name.
   const [tapped, setTapped] = useState("");
   const toggleTapped = (what: string) => setTapped((current) => (current === what ? "" : what));
-  usePressOutside(messageRootRef, tapped !== "", () => setTapped(""));
+  usePressOutside(tapped !== "", (target) => messageRootRef.current?.contains(target), () => setTapped(""), { alsoTaps: true });
+
+  const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
+  const closePopups = () => {
+    setPickerOpen(false);
+    setActionsOpen(false);
+    setReactionCustomizeOpen(false);
+    setContextMenu(null);
+  };
+
+  // Close on a press anywhere outside the reaction/actions bar itself —
+  // including elsewhere on this same message — but not on its own triggers
+  // or popups, so the toggle buttons keep working.
+  usePressOutside(popupOpen, (target) => actionBarRef.current?.contains(target) || contextMenuRef.current?.contains(target), closePopups);
 
   useEffect(() => {
-    if (!pickerOpen && !actionsOpen && !contextMenu) return;
-
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      // Close on a click anywhere outside the reaction/actions bar itself —
-      // including elsewhere on this same message — but not on its own triggers
-      // or popups, so the toggle buttons keep working.
-      if (target && actionBarRef.current?.contains(target)) return;
-      if (target && contextMenuRef.current?.contains(target)) return;
-
-      setPickerOpen(false);
-      setActionsOpen(false);
-      setReactionCustomizeOpen(false);
-      setContextMenu(null);
-    };
-
+    if (!popupOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPickerOpen(false);
-        setActionsOpen(false);
-        setReactionCustomizeOpen(false);
-        setContextMenu(null);
-      }
+      if (event.key === "Escape") closePopups();
     };
-
-    document.addEventListener("mousedown", closeOnOutsideClick);
     document.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [pickerOpen, actionsOpen, contextMenu]);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [popupOpen]);
 
   // Write both rich HTML (so pasting into the composer keeps formatting and
   // emojis) and a plain-text fallback for other apps.
@@ -2683,12 +2646,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [chatSortOption, setChatSortOption] = useState<ChatSortOption>("recent");
   const [chatSortMenuOpen, setChatSortMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!chatSortMenuOpen) return;
-    const close = () => setChatSortMenuOpen(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [chatSortMenuOpen]);
+  const chatSortRef = useRef<HTMLDivElement | null>(null);
+  usePressOutside(chatSortMenuOpen, (target) => chatSortRef.current?.contains(target), () => setChatSortMenuOpen(false));
   const [manualUnreadConversationIds, setManualUnreadConversationIds] = useState<string[]>([]);
   const [favoriteConversationIds, setFavoriteConversationIds] = useState<string[]>([]);
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
@@ -2752,16 +2711,14 @@ export default function App() {
   // On a touch screen the member list opens with a tap instead of by hovering.
   const [groupMembersShown, setGroupMembersShown] = useState(false);
   const groupMembersRef = useRef<HTMLDivElement | null>(null);
-  usePressOutside(groupMembersRef, groupMembersShown, () => setGroupMembersShown(false));
+  usePressOutside(groupMembersShown, (target) => groupMembersRef.current?.contains(target), () => setGroupMembersShown(false));
   const [groupAddBusyId, setGroupAddBusyId] = useState("");
   const [groupAddStatus, setGroupAddStatus] = useState("");
   const [groupNameDraft, setGroupNameDraft] = useState("");
   const [groupEditSaving, setGroupEditSaving] = useState(false);
   const [groupEditStatus, setGroupEditStatus] = useState("");
   const [groupAvatarUploading, setGroupAvatarUploading] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [showStickerPicker, setShowStickerPicker] = useState(false);
-  const [showAnimatedEmojiPicker, setShowAnimatedEmojiPicker] = useState(false);
+  const [openPicker, setOpenPicker] = useState<PickerTab | null>(null);
 
   // Draggable composer pickers, each remembering its last position.
   const emojiPopover = useDraggablePopover("elelany_pos_emoji_v1");
@@ -2787,6 +2744,8 @@ export default function App() {
   const [editingMessage, setEditingMessage] = useState<MessageRow | null>(null);
   const [composerContext, setComposerContext] = useState<ComposerContext | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<MessageRow | null>(null);
+  const forwardWindowRef = useRef<HTMLDivElement | null>(null);
+  usePressOutside(forwardingMessage !== null, (target) => forwardWindowRef.current?.contains(target), () => setForwardingMessage(null));
   const [messageActionStatus, setMessageActionStatus] = useState("");
   const [attachmentStatus, setAttachmentStatus] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
@@ -2834,7 +2793,7 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedEditorRangeRef = useRef<Range | null>(null);
   const preloadedAnimatedEmojiImagesRef = useRef<HTMLImageElement[]>([]);
-  const settingsPanelRef = useRef<HTMLDivElement | null>(null);
+  const settingsWindowRef = useRef<HTMLDivElement | null>(null);
   const pickerToolbarRef = useRef<HTMLDivElement | null>(null);
   const profileEditPopupRef = useRef<HTMLDivElement | null>(null);
   const stickerPackInputRef = useRef<HTMLInputElement | null>(null);
@@ -2991,8 +2950,11 @@ export default function App() {
   const activeAvatarUrl = activeIsGroup ? getConversationAvatarUrl(activeConversation) : getAvatarUrl(activeOtherUser);
 
   const showPane = (pane: "list" | "chat") => {
-    // Whoever was typing here is leaving: put the keyboard away.
-    if (pane !== mobilePaneRef.current && onPhoneLayout()) (document.activeElement as HTMLElement | null)?.blur();
+    // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
+    if (pane !== mobilePaneRef.current && onPhoneLayout()) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      setOpenPicker(null);
+    }
     mobilePaneRef.current = pane;
     setMobilePane(pane);
   };
@@ -3034,9 +2996,7 @@ export default function App() {
         chatSearchOpen ||
         screenshotEditorOpen ||
         editingMessage ||
-        showEmojiPicker ||
-        showStickerPicker ||
-        showAnimatedEmojiPicker ||
+        openPicker ||
         richTextPicker !== null ||
         richTextToolbarMenuOpen ||
         chatSortMenuOpen
@@ -3055,9 +3015,7 @@ export default function App() {
     chatSearchOpen,
     screenshotEditorOpen,
     editingMessage,
-    showEmojiPicker,
-    showStickerPicker,
-    showAnimatedEmojiPicker,
+    openPicker,
     richTextPicker,
     richTextToolbarMenuOpen,
     chatSortMenuOpen,
@@ -3065,6 +3023,7 @@ export default function App() {
 
   const themeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
   const textSizeClass = `elelany-size-${uiTextSize}`;
+  const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
   // Phones keep the text tools folded away behind one "Aa" button.
   const [phoneTextToolsOpen, setPhoneTextToolsOpen] = useState(false);
@@ -3148,6 +3107,50 @@ export default function App() {
   }, [activeStickerPackId, recentStickers, favoriteStickers, builtInStickers, allStickers]);
 
   const emojiSections = useMemo(() => getEmojiSections(recentEmojiValues), [recentEmojiValues]);
+
+  // What was used last keeps its place under the finger for as long as the picker is open.
+  const pickerRecents = useMemo(
+    () => ({ emojis: recentEmojiValues.slice(0, 24), stickers: recentStickers.slice(0, 8), animated: recentAnimatedEmojiItems.slice(0, 18) }),
+    [openPicker !== null, customStickerPacks, animatedEmojiItems]
+  );
+
+  const phonePickerSections = useMemo<Record<PickerTab, PickerSection[]>>(() => {
+    const emojiItem = (emoji: string): PickerItem => ({ id: emoji, label: emoji, emoji });
+    const stickerItem = ({ id, label, src, emoji }: AnySticker): PickerItem => ({ id, label, src, emoji });
+    const animatedItem = (item: AnimatedEmojiItem): PickerItem => ({
+      id: item.id,
+      label: item.label || item.emoji || item.id,
+      src: animatedEmojiUrl(item),
+      search: `${item.emoji || ""} ${item.label || ""} ${(item.tags || []).join(" ")}`,
+    });
+    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: "Recently used", items }] : []);
+    const favorites = (items: PickerItem[], what: string): PickerSection => ({ id: "favorites", label: "Favorites", items, hint: `Press and hold ${what} to keep it here.` });
+
+    const animatedSections = Array.from(new Set(animatedEmojiItems.map(getAnimatedEmojiCategory))).map((category): PickerSection => {
+      const items = animatedEmojiItems.filter((item) => getAnimatedEmojiCategory(item) === category);
+      return { id: category, label: category, icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedItem) };
+    });
+
+    return {
+      emojis: [
+        ...recent(pickerRecents.emojis.map(emojiItem)),
+        ...getEmojiSections().map(({ id, label, emojis }) => ({ id, label, icon: emojis[0], items: emojis.map(emojiItem) })),
+      ],
+      stickers: [
+        ...recent(pickerRecents.stickers.map(stickerItem)),
+        favorites(favoriteStickers.map(stickerItem), "a sticker"),
+        { id: "builtin", label: "Built-in", icon: "🌸", items: builtInStickers.map(stickerItem) },
+        ...customStickerPacks.map(({ id, name, stickers }) => ({ id, label: name, icon: stickers[0]?.src, items: stickers.map(stickerItem) })),
+      ],
+      animated: animatedSections.length
+        ? [
+            ...recent(pickerRecents.animated.map(animatedItem)),
+            favorites(animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedItem), "an animated emoji"),
+            ...animatedSections,
+          ]
+        : [{ id: "none", label: "Animated emojis", items: [], hint: "The animated emojis could not be loaded." }],
+    };
+  }, [pickerRecents, favoriteStickers, builtInStickers, customStickerPacks, animatedEmojiItems, animatedEmojiFavorites]);
 
   const registerRecentEmoji = (emoji: string) => {
     setRecentEmojiValues((current) => [emoji, ...current.filter((item) => item !== emoji)].slice(0, 36));
@@ -3445,20 +3448,18 @@ export default function App() {
 
   // Android's back button: close what is open, then the chat, then leave the app.
   // Open files and chats are steps in the history, so for them "back" is enough.
-  const goBackRef = useRef<() => boolean>(() => false);
-  goBackRef.current = () => {
-    if (settingsOpen) setSettingsOpen(false);
+  const goBackRef = useRef<(canGoBack: boolean) => void>(() => undefined);
+  goBackRef.current = (canGoBack) => {
+    if (openPicker) setOpenPicker(null);
+    else if (canGoBack) window.history.back();
+    else if (settingsOpen) setSettingsOpen(false);
     else if (phoneTab === "calls") setPhoneTab("messages");
-    else return false;
-    return true;
+    else void PhoneApp.minimizeApp();
   };
 
   useEffect(() => {
     if (!isPhoneApp) return;
-    const listener = PhoneApp.addListener("backButton", ({ canGoBack }) => {
-      if (canGoBack) window.history.back();
-      else if (!goBackRef.current()) void PhoneApp.minimizeApp();
-    });
+    const listener = PhoneApp.addListener("backButton", ({ canGoBack }) => goBackRef.current(canGoBack));
     return () => void listener.then((handle) => handle.remove());
   }, []);
 
@@ -3584,9 +3585,7 @@ export default function App() {
     }
 
     if (richTextToolbarMode === "hidden" || richTextToolbarMode === "text") {
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
+      setOpenPicker(null);
     }
   }, [richTextToolbarMode]);
 
@@ -4150,84 +4149,52 @@ export default function App() {
     if (blockedUsersStorageKey) setBlockedUserIds(loadList(blockedUsersStorageKey));
   }, [chatSortStorageKey, manualUnreadStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
 
+  usePressOutside(chatActionMenuId !== null, (target) => target.closest("[data-chat-menu]"), () => setChatActionMenuId(null));
+
   useEffect(() => {
     if (!chatActionMenuId) return;
-
-    const closeMenu = () => setChatActionMenuId(null);
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setChatActionMenuId(null);
     };
-
-    window.addEventListener("click", closeMenu);
     window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      window.removeEventListener("click", closeMenu);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => window.removeEventListener("keydown", closeOnEscape);
   }, [chatActionMenuId]);
 
+  const composerWindowOpen = openPicker !== null || richTextPicker !== null || richTextToolbarMenuOpen;
+  const closeFloatingWindows = () => {
+    setSettingsOpen(false);
+    setOpenPicker(null);
+    setRichTextPicker(null);
+    setRichTextToolbarMenuOpen(false);
+    setStickerManagerOpen(false);
+  };
+
+  usePressOutside(settingsOpen, (target) => settingsWindowRef.current?.contains(target), closeFloatingWindows);
+  const phonePickerOpen = phoneLayout && openPicker !== null;
+  usePressOutside(composerWindowOpen && !phonePickerOpen, (target) => pickerToolbarRef.current?.contains(target), closeFloatingWindows);
+  // On a phone the picker is no window over the chat but part of writing, like the keyboard.
+  usePressOutside(phonePickerOpen, (target) => target.closest(".composer-shell, .phone-picker"), closeFloatingWindows, { alsoTaps: true });
+
   useEffect(() => {
-    const hasOpenWindow = settingsOpen || showEmojiPicker || showStickerPicker || showAnimatedEmojiPicker || richTextPicker !== null || richTextToolbarMenuOpen;
-    if (!hasOpenWindow) return;
-
-    const closeFloatingWindows = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-
-      if (settingsPanelRef.current?.contains(target)) return;
-      if (pickerToolbarRef.current?.contains(target)) return;
-
-      setSettingsOpen(false);
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
-      setRichTextPicker(null);
-      setRichTextToolbarMenuOpen(false);
-      setStickerManagerOpen(false);
+    if (!settingsOpen && !composerWindowOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFloatingWindows();
     };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [settingsOpen, composerWindowOpen]);
 
-    const closeFloatingWindowsOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-
-      setSettingsOpen(false);
-      setShowEmojiPicker(false);
-      setShowStickerPicker(false);
-      setShowAnimatedEmojiPicker(false);
-      setRichTextPicker(null);
-      setRichTextToolbarMenuOpen(false);
-      setStickerManagerOpen(false);
-    };
-
-    document.addEventListener("mousedown", closeFloatingWindows);
-    document.addEventListener("keydown", closeFloatingWindowsOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeFloatingWindows);
-      document.removeEventListener("keydown", closeFloatingWindowsOnEscape);
-    };
-  }, [settingsOpen, showEmojiPicker, showStickerPicker, showAnimatedEmojiPicker, richTextPicker, richTextToolbarMenuOpen]);
+  usePressOutside(profileNameEditing, (target) => profileEditPopupRef.current?.contains(target), () => cancelEditingProfileName());
 
   useEffect(() => {
     if (!profileNameEditing) return;
-
-    const closeProfilePopup = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (target && profileEditPopupRef.current?.contains(target)) return;
-      cancelEditingProfileName();
-    };
 
     const closeProfilePopupOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") cancelEditingProfileName();
     };
 
-    document.addEventListener("mousedown", closeProfilePopup);
     document.addEventListener("keydown", closeProfilePopupOnEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", closeProfilePopup);
-      document.removeEventListener("keydown", closeProfilePopupOnEscape);
-    };
+    return () => document.removeEventListener("keydown", closeProfilePopupOnEscape);
   }, [profileNameEditing, currentProfile?.display_name]);
 
   useEffect(() => {
@@ -6140,7 +6107,7 @@ export default function App() {
         if (!response.ok) throw new Error("Could not load animated emojis.");
         const data = (await response.json()) as AnimatedEmojiItem[];
         if (!isCancelled) {
-          setAnimatedEmojiItems(Array.isArray(data) ? data.map(enrichAnimatedEmoji) : []);
+          setAnimatedEmojiItems(Array.isArray(data) ? data.map(enrichAnimatedEmoji).sort((a, b) => animatedEmojiPlace(a) - animatedEmojiPlace(b)) : []);
         }
       } catch (error) {
         console.error(error);
@@ -6165,15 +6132,16 @@ export default function App() {
     image.src = koalaAnimated;
   }, []);
 
+  // Phones load these hundreds of pictures only as they come into view.
   useEffect(() => {
-    if (!animatedEmojiItems.length) {
+    if (!animatedEmojiItems.length || onPhoneLayout()) {
       preloadedAnimatedEmojiImagesRef.current = [];
       return;
     }
 
     preloadedAnimatedEmojiImagesRef.current = animatedEmojiItems.map((item) => {
       const image = new Image();
-      image.src = `${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`;
+      image.src = animatedEmojiUrl(item);
       return image;
     });
   }, [animatedEmojiItems]);
@@ -6525,6 +6493,13 @@ export default function App() {
   };
 
   const insertHtmlIntoEditor = (value: string) => {
+    const editor = editorRef.current;
+    if (phonePickerOpen && editor) {
+      savedEditorRangeRef.current = insertHtmlAt(editor, savedEditorRangeRef.current, value);
+      syncEditorState();
+      return;
+    }
+
     focusEditor();
 
     try {
@@ -6541,6 +6516,48 @@ export default function App() {
     insertHtmlIntoEditor(buildTwemojiImgHtml(emoji, "twemoji-composer"));
   };
 
+  const deleteInEditor = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    savedEditorRangeRef.current = deleteBefore(editor, savedEditorRangeRef.current);
+    syncEditorState();
+  };
+
+  const showPicker = (tab: PickerTab | null) => {
+    setRichTextToolbarMenuOpen(false);
+    setRichTextPicker(null);
+    setOpenPicker(tab);
+  };
+  const togglePicker = (tab: PickerTab) => showPicker(openPicker === tab ? null : tab);
+
+  const lastPhonePickerTabRef = useRef<PickerTab>("emojis");
+  const showPhonePicker = (tab: PickerTab) => {
+    lastPhonePickerTabRef.current = tab;
+    setStickerManagerOpen(false);
+    showPicker(tab);
+  };
+
+  // One button changes between the keyboard and the picker, which takes its place.
+  const keepPickerRef = useRef(() => {});
+  const togglePhonePicker = () => {
+    if (openPicker) {
+      if (!restoreSavedEditorSelection()) focusEditor();
+      return;
+    }
+    keepPickerRef.current();
+    showPhonePicker(lastPhonePickerTabRef.current);
+    editorRef.current?.blur();
+  };
+  const closePickerForKeyboard = () => {
+    if (phonePickerOpen) keepPickerRef.current = afterKeyboardCame(() => setOpenPicker(null));
+  };
+
+  // While something is searched for in the picker, a tap on a button there or on Send must not take
+  // the cursor away: the page would move under the finger, and the tap would miss.
+  const keepPickerSearch = (event: React.MouseEvent) => {
+    if (phonePickerOpen && !(event.target as Element).closest("input, .composer-copy")) event.preventDefault();
+  };
+
   const setEditorContent = (html: string) => {
     if (editorRef.current) editorRef.current.innerHTML = html;
     setComposerHtml(html);
@@ -6552,9 +6569,8 @@ export default function App() {
     setComposerContext(null);
     setMessageActionStatus("");
     setAttachmentStatus("");
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    // On a phone the picker stays, like the keyboard, for writing the next message.
+    if (!phoneLayout) setOpenPicker(null);
     setRichTextPicker(null);
     setStickerManagerOpen(false);
     setNewStickerPackStatus("");
@@ -7298,8 +7314,7 @@ export default function App() {
     const conversationId = activeConversation.id;
     setAttachmentStatus("");
     resetAttachmentDragState();
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
 
     const batch: PendingUpload[] = files.map((file) => ({
@@ -7694,9 +7709,7 @@ export default function App() {
       return;
     }
 
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setRichTextPicker(null);
     setScreenshotEditorOpen(false);
     setScreenshotImage("");
@@ -8317,8 +8330,7 @@ export default function App() {
     setEditingMessage(message);
     setComposerContext(null);
     setMessageActionStatus("");
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
     setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
@@ -8511,7 +8523,7 @@ export default function App() {
     scrollToConversationBottom("smooth");
 
     registerRecentSticker(sticker.id);
-    setShowStickerPicker(false);
+    if (!phoneLayout) setOpenPicker(null);
     setStickerManagerOpen(false);
     setTypingStatus(false);
     lastTypingSentRef.current = 0;
@@ -8584,8 +8596,19 @@ export default function App() {
     insertHtmlIntoEditor(buildAnimatedEmojiHtml(item));
     registerAnimatedEmojiRecent(item.id);
     setMessageActionStatus("");
-    setShowStickerPicker(false);
-    setShowEmojiPicker(false);
+  };
+
+  const pickInPhonePicker = (tab: PickerTab, id: string) => {
+    const animatedEmoji = animatedEmojiItems.find((item) => item.id === id);
+    if (tab === "emojis") insertTwemojiIntoEditor(id);
+    else if (tab === "stickers") void sendSticker(stickerById[id]);
+    else if (animatedEmoji) insertAnimatedEmoji(animatedEmoji);
+  };
+
+  const toggleFavoriteInPhonePicker = (tab: PickerTab, id: string) => {
+    if (tab === "stickers") toggleFavoriteSticker(id);
+    else toggleAnimatedEmojiFavorite(id);
+    return !(tab === "stickers" ? favoriteStickerIds : animatedEmojiFavorites).includes(id);
   };
 
   const startComposerContext = (kind: "answer" | "quote", message: MessageRow) => {
@@ -8600,9 +8623,7 @@ export default function App() {
       previewText: thumbnailUrl && preview === "Attachment" ? "Photo" : preview,
       previewImageUrl: thumbnailUrl,
     });
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
 
     window.setTimeout(() => {
@@ -8615,9 +8636,7 @@ export default function App() {
 
   const startForwardMessage = (message: MessageRow) => {
     setForwardingMessage(message);
-    setShowEmojiPicker(false);
-    setShowStickerPicker(false);
-    setShowAnimatedEmojiPicker(false);
+    setOpenPicker(null);
     setStickerManagerOpen(false);
   };
 
@@ -9501,6 +9520,40 @@ export default function App() {
 
   if (!authChecked) return <SplashScreen />;
   if (!session) return <AuthScreen />;
+
+  const stickerManager = stickerManagerOpen ? (
+    <div className="mb-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+      <div className="mb-2 text-[14px] font-semibold text-slate-700">Create custom sticker pack</div>
+      <div className="grid gap-2">
+        <input
+          value={newStickerPackName}
+          onChange={(event) => setNewStickerPackName(event.target.value)}
+          placeholder="Sticker pack name"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300 max-md:text-[16px]"
+        />
+        <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">Save pack</button>
+          {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
+        </div>
+      </div>
+
+      {customStickerPacks.length ? (
+        <div className="mt-3 border-t border-slate-200 pt-3">
+          <div className="mb-2 text-[13px] font-semibold text-slate-700">Existing custom packs</div>
+          <div className="flex flex-wrap gap-2">
+            {customStickerPacks.map((pack) => (
+              <div key={pack.id} className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] shadow-sm">
+                <span className="font-semibold text-slate-700">{pack.name}</span>
+                <span className="text-slate-400">{pack.stickers.length}</span>
+                <button type="button" onClick={() => deleteStickerPack(pack.id)} className="text-rose-500 hover:text-rose-700">✕</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -10841,10 +10894,9 @@ export default function App() {
               </button>
 
               {/* Third button: the chat-sort selector, opening a small menu. */}
-              <div className="relative">
+              <div ref={chatSortRef} className="relative">
                 <button
                   type="button"
-                  onMouseDown={(event) => event.stopPropagation()}
                   onClick={() => setChatSortMenuOpen((open) => !open)}
                   className={`w-full rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${chatSortMenuOpen ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
                   title="Sort chats"
@@ -10852,10 +10904,7 @@ export default function App() {
                   {CHAT_SORT_OPTIONS.find((option) => option.value === chatSortOption)?.short || "Recent"}
                 </button>
                 {chatSortMenuOpen ? (
-                  <div
-                    className="absolute right-0 top-full z-40 mt-1 w-[150px] overflow-hidden rounded-2xl border border-slate-100 bg-white p-1 shadow-xl"
-                    onMouseDown={(event) => event.stopPropagation()}
-                  >
+                  <div className="absolute right-0 top-full z-40 mt-1 w-[150px] overflow-hidden rounded-2xl border border-slate-100 bg-white p-1 shadow-xl">
                     {CHAT_SORT_OPTIONS.map((option) => (
                       <button
                         key={option.value}
@@ -10888,7 +10937,7 @@ export default function App() {
                       type="button"
                       onClick={() => openActivityItem(item)}
                       className={`flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition ${
-                        selectedActivityId === item.id
+                        selectedActivityId === item.id && !phoneLayout
                           ? "border-transparent bg-[var(--accent-100)] shadow-sm ring-2 ring-[var(--accent-200)]"
                           : "border-transparent bg-white/75 hover:border-emerald-100 hover:bg-white"
                       }`}
@@ -10919,7 +10968,8 @@ export default function App() {
                 <div className="space-y-2">
                   {sortedConversations.length ? (
                     sortedConversations.map((item) => {
-                      const active = activeConversation?.id === item.conversation.id;
+                      // On a phone the list takes the chat's place, so no chat is open beside it.
+                      const active = !phoneLayout && activeConversation?.id === item.conversation.id;
                       const unreadCount = getChatUnreadCount(item);
                       const unread = unreadCount > 0;
                       const manuallyUnread = isChatManuallyUnread(item.conversation.id);
@@ -11010,10 +11060,8 @@ export default function App() {
                                 ? "text-white hover:bg-white/25 hover:text-white"
                                 : "text-slate-400 hover:bg-white hover:text-slate-700"
                             } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100 touch:opacity-100"}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id);
-                            }}
+                            onClick={() => setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id)}
+                            data-chat-menu
                             title="Chat options"
                             aria-label="Chat options"
                           >
@@ -11023,7 +11071,7 @@ export default function App() {
                           {chatActionMenuId === item.conversation.id ? (
                             <div
                               className="absolute right-2 top-12 z-50 min-w-[214px] overflow-hidden rounded-2xl border border-slate-100 bg-white/95 p-1 shadow-xl backdrop-blur"
-                              onClick={(event) => event.stopPropagation()}
+                              data-chat-menu
                             >
                               <button
                                 type="button"
@@ -11124,7 +11172,7 @@ export default function App() {
             />
           ) : null}
 
-          <div ref={settingsPanelRef} className="relative bg-[#f4f4f4] p-4 max-md:p-0">
+          <div className="relative bg-[#f4f4f4] p-4 max-md:p-0">
             <button
               type="button"
               className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
@@ -11174,8 +11222,8 @@ export default function App() {
             </button>
 
             {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4" onMouseDown={() => setSettingsOpen(false)}>
-                <div className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
+                <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
                 {/* Header is a real flex row outside the scroll area, so scrolled
                     content can never show through or under it. */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
@@ -11438,7 +11486,7 @@ export default function App() {
           />
         </aside>
 
-        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#ffffff] max-sm:pb-[env(safe-area-inset-bottom)] md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
+        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#ffffff] md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
           {/* Nothing selected: a clean prompt instead of an empty chat frame. */}
           {!activeConversation ? (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white px-8 text-center">
@@ -11923,6 +11971,7 @@ export default function App() {
             onDragOver={handleAttachmentDragOver}
             onDragLeave={handleAttachmentDragLeave}
             onDrop={handleAttachmentDrop}
+            onMouseDown={keepPickerSearch}
           >
             <div
               className="absolute left-0 top-0 hidden h-3 w-full -translate-y-1/2 cursor-row-resize touch-none select-none bg-transparent outline-none md:block"
@@ -12000,9 +12049,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textColor" ? null : "textColor"));
                       }}
                       aria-label="Text coloring"
@@ -12015,9 +12062,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "overlayColor" ? null : "overlayColor"));
                       }}
                       aria-label="Text highlight color"
@@ -12030,9 +12075,7 @@ export default function App() {
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textSize" ? null : "textSize"));
                       }}
                       aria-label="Text sizing"
@@ -12047,9 +12090,7 @@ export default function App() {
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
                         setRichTextPicker(null);
-                        setShowEmojiPicker(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
+                        setOpenPicker(null);
                         void openScreenshotCapture();
                       }}
                       aria-label="Screenshot"
@@ -12085,54 +12126,46 @@ export default function App() {
                   <input ref={attachmentInputRef} type="file" multiple className="hidden" onChange={handleAttachmentInputChange} />
                 )}
 
-                {showEmojiSetTools ? (
+                {!showEmojiSetTools ? null : phoneLayout ? (
+                  <button
+                    type="button"
+                    className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 ${openPicker ? "rich-editor-active" : ""}`}
+                    aria-label={openPicker ? "Keyboard" : "Emojis and stickers"}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={togglePhonePicker}
+                  >
+                    {openPicker ? <KeyboardIcon /> : <EmojiModernIcon />}
+                  </button>
+                ) : (
                   <>
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${showStickerPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "stickers" ? "rich-editor-active" : ""}`}
                       aria-label="Send sticker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowEmojiPicker(false);
-                        setShowAnimatedEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowStickerPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("stickers")}
                     >
                       <StickerModernIcon />
                     </button>
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${showAnimatedEmojiPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "animated" ? "rich-editor-active" : ""}`}
                       aria-label="Animated emoji picker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowStickerPicker(false);
-                        setShowEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowAnimatedEmojiPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("animated")}
                     >
                       <AnimatedEmojiIcon />
                     </button>
                     <button
                       type="button"
-                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white ${showEmojiPicker ? "rich-editor-active" : ""}`}
+                      className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white ${openPicker === "emojis" ? "rich-editor-active" : ""}`}
                       aria-label="Emoji picker"
-                      onClick={() => {
-                        setRichTextToolbarMenuOpen(false);
-                        setShowStickerPicker(false);
-                        setShowAnimatedEmojiPicker(false);
-                        setRichTextPicker(null);
-                        setShowEmojiPicker((prev) => !prev);
-                      }}
+                      onClick={() => togglePicker("emojis")}
                     >
                       <EmojiModernIcon />
                     </button>
                   </>
-                ) : null}
+                )}
 
                 <button
                   type="button"
@@ -12140,9 +12173,7 @@ export default function App() {
                   aria-label="Rich text toolbar options"
                   onClick={() => {
                     setRichTextPicker(null);
-                    setShowEmojiPicker(false);
-                    setShowStickerPicker(false);
-                    setShowAnimatedEmojiPicker(false);
+                    setOpenPicker(null);
                     setRichTextToolbarMenuOpen((current) => !current);
                   }}
                 >
@@ -12312,350 +12343,322 @@ export default function App() {
                   </div>
                 ) : null}
 
-                <div
-                  ref={animatedEmojiPopover.ref}
-                  style={animatedEmojiPopover.floatingStyle}
-                  className={`absolute bottom-full left-0 z-30 mb-2 w-[520px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${showAnimatedEmojiPicker ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
-                  aria-hidden={!showAnimatedEmojiPicker}
-                >
-                    <div className="mb-3 flex items-center justify-between gap-3" {...animatedEmojiPopover.dragHandleProps}>
-                      <div>
-                        <div className="text-[15px] font-semibold text-slate-700">Animated emojis</div>
-                        <div className="text-[12px] text-slate-500">Drag to move · built in for all users</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50"
-                        onClick={() => setShowAnimatedEmojiPicker(false)}
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={animatedEmojiSearch}
-                      onChange={(e) => setAnimatedEmojiSearch(e.target.value)}
-                      placeholder="Search animated emojis"
-                      className="mb-3 w-full rounded-2xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
-                    />
-
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("all")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "all" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("favorites")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "favorites" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        Favorites
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnimatedEmojiTab("recent")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "recent" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                      >
-                        Recent
-                      </button>
-                      {animatedEmojiCategories.map((category) => (
-                        <button
-                          key={category}
-                          type="button"
-                          onClick={() => setAnimatedEmojiTab(category)}
-                          className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === category ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
-                        >
-                          {category}
-                        </button>
-                      ))}
-                    </div>
-
-                    {recentAnimatedEmojiItems.length && animatedEmojiTab !== "recent" && !animatedEmojiSearch.trim() ? (
-                      <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                        <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
-                        <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
-                          {recentAnimatedEmojiItems.slice(0, 10).map((item) => (
-                            <button
-                              key={`recent-animated-${item.id}`}
-                              type="button"
-                              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
-                              onClick={() => insertAnimatedEmoji(item)}
-                              title={item.emoji || item.label || item.id}
-                            >
-                              <img
-                                src={`${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`}
-                                alt={item.emoji || item.label || item.id}
-                                className="h-8 w-8 object-contain"
-                                loading="eager"
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="max-h-[360px] overflow-y-auto pr-1">
-                      {animatedEmojiLoading ? (
-                        <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">Loading animated emojis…</div>
-                      ) : groupedAnimatedEmojiItems.length ? (
-                        <div className="space-y-4">
-                          {groupedAnimatedEmojiItems.map(([groupName, items]) => (
-                            <div key={groupName}>
-                              {animatedEmojiTab === "all" ? (
-                                <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{groupName}</div>
-                              ) : null}
-                              <div className="grid grid-cols-7 gap-2">
-                                {items.map((item) => {
-                                  const isFavorite = animatedEmojiFavorites.includes(item.id);
-                                  return (
-                                    <div key={item.id} className="group relative">
-                                      <button
-                                        type="button"
-                                        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50 transition hover:bg-emerald-50"
-                                        onClick={() => insertAnimatedEmoji(item)}
-                                        title={item.emoji || item.label || item.id}
-                                      >
-                                        <img
-                                          src={`${ANIMATED_EMOJI_BASE_URL}/${encodeURIComponent(item.filename)}`}
-                                          alt={item.emoji || item.label || item.id}
-                                          className="h-9 w-9 object-contain"
-                                          loading="eager"
-                                        />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleAnimatedEmojiFavorite(item.id)}
-                                        className={`absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition ${isFavorite ? "bg-amber-100 text-amber-600 opacity-100" : "bg-white/90 text-slate-400 opacity-0 group-hover:opacity-100 touch:opacity-60"}`}
-                                        title={isFavorite ? "Remove favorite" : "Add favorite"}
-                                      >
-                                        ★
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No animated emojis found.</div>
-                      )}
-                    </div>
-                  </div>
-
-                {showStickerPicker ? (
-                  <div
-                    ref={stickerPopover.ref}
-                    style={stickerPopover.floatingStyle}
-                    className="absolute bottom-full left-0 z-30 mb-2 w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl"
-                  >
-                    <div className="mb-3 flex items-center justify-between gap-3" {...stickerPopover.dragHandleProps}>
-                      <div>
-                        <div className="text-[15px] font-semibold text-slate-700">Sticker picker</div>
-                        <div className="text-[12px] text-slate-500">Drag to move · built-in, custom, favorites, recent</div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="inline-flex items-center justify-center rounded-full bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
-                          onClick={() => setStickerManagerOpen((prev) => !prev)}
-                        >
-                          {stickerManagerOpen ? "Close manager" : "Manage packs"}
-                        </button>
-                        <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => { setShowStickerPicker(false); setStickerManagerOpen(false); }}>✕</button>
-                      </div>
-                    </div>
-
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("builtin")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "builtin" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Built-in
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("recent")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "recent" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Recent {recentStickers.length ? `(${recentStickers.length})` : ""}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveStickerPackId("favorites")}
-                        className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "favorites" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                      >
-                        Favorites {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
-                      </button>
-                      {customStickerPacks.map((pack) => (
-                        <button
-                          key={pack.id}
-                          type="button"
-                          onClick={() => setActiveStickerPackId(pack.id)}
-                          className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === pack.id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                        >
-                          {pack.name}
-                        </button>
-                      ))}
-                    </div>
-
-                    {recentStickers.length && activeStickerPackId !== "recent" ? (
-                      <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                        <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
-                        <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
-                          {recentStickers.slice(0, 8).map((sticker) => (
-                            <button
-                              key={`recent-sticker-${sticker.id}`}
-                              type="button"
-                              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
-                              onClick={() => sendSticker(sticker)}
-                              title={sticker.label}
-                            >
-                              {sticker.src ? (
-                                <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-12 max-w-12 rounded-lg object-contain" />
-                              ) : (
-                                <span className="text-[34px] leading-none">{sticker.emoji}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {stickerManagerOpen ? (
-                      <div className="mb-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
-                        <div className="mb-2 text-[14px] font-semibold text-slate-700">Create custom sticker pack</div>
-                        <div className="grid gap-2">
-                          <input
-                            value={newStickerPackName}
-                            onChange={(event) => setNewStickerPackName(event.target.value)}
-                            placeholder="Sticker pack name"
-                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                          />
-                          <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">Save pack</button>
-                            {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
+                {phoneLayout ? null : (
+                  <>
+                    <div
+                      ref={animatedEmojiPopover.ref}
+                      style={animatedEmojiPopover.floatingStyle}
+                      className={`absolute bottom-full left-0 z-30 mb-2 w-[520px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${openPicker === "animated" ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
+                      aria-hidden={openPicker !== "animated"}
+                    >
+                        <div className="mb-3 flex items-center justify-between gap-3" {...animatedEmojiPopover.dragHandleProps}>
+                          <div>
+                            <div className="text-[15px] font-semibold text-slate-700">Animated emojis</div>
+                            <div className="text-[12px] text-slate-500">Drag to move · built in for all users</div>
                           </div>
+                          <button
+                            type="button"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50"
+                            onClick={() => setOpenPicker(null)}
+                          >
+                            ✕
+                          </button>
                         </div>
 
-                        {customStickerPacks.length ? (
-                          <div className="mt-3 border-t border-slate-200 pt-3">
-                            <div className="mb-2 text-[13px] font-semibold text-slate-700">Existing custom packs</div>
-                            <div className="flex flex-wrap gap-2">
-                              {customStickerPacks.map((pack) => (
-                                <div key={pack.id} className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] shadow-sm">
-                                  <span className="font-semibold text-slate-700">{pack.name}</span>
-                                  <span className="text-slate-400">{pack.stickers.length}</span>
-                                  <button type="button" onClick={() => deleteStickerPack(pack.id)} className="text-rose-500 hover:text-rose-700">✕</button>
-                                </div>
+                        <input
+                          type="text"
+                          value={animatedEmojiSearch}
+                          onChange={(e) => setAnimatedEmojiSearch(e.target.value)}
+                          placeholder="Search animated emojis"
+                          className="mb-3 w-full rounded-2xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
+                        />
+
+                        <div className="mb-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("all")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "all" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("favorites")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "favorites" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            Favorites
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAnimatedEmojiTab("recent")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "recent" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                          >
+                            Recent
+                          </button>
+                          {animatedEmojiCategories.map((category) => (
+                            <button
+                              key={category}
+                              type="button"
+                              onClick={() => setAnimatedEmojiTab(category)}
+                              className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === category ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
+                            >
+                              {category}
+                            </button>
+                          ))}
+                        </div>
+
+                        {recentAnimatedEmojiItems.length && animatedEmojiTab !== "recent" && !animatedEmojiSearch.trim() ? (
+                          <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
+                              {recentAnimatedEmojiItems.slice(0, 10).map((item) => (
+                                <button
+                                  key={`recent-animated-${item.id}`}
+                                  type="button"
+                                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
+                                  onClick={() => insertAnimatedEmoji(item)}
+                                  title={item.emoji || item.label || item.id}
+                                >
+                                  <img
+                                    src={animatedEmojiUrl(item)}
+                                    alt={item.emoji || item.label || item.id}
+                                    className="h-8 w-8 object-contain"
+                                    loading="eager"
+                                  />
+                                </button>
                               ))}
                             </div>
                           </div>
                         ) : null}
+
+                        <div className="max-h-[360px] overflow-y-auto pr-1">
+                          {animatedEmojiLoading ? (
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">Loading animated emojis…</div>
+                          ) : groupedAnimatedEmojiItems.length ? (
+                            <div className="space-y-4">
+                              {groupedAnimatedEmojiItems.map(([groupName, items]) => (
+                                <div key={groupName}>
+                                  {animatedEmojiTab === "all" ? (
+                                    <div className="mb-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{groupName}</div>
+                                  ) : null}
+                                  <div className="grid grid-cols-7 gap-2">
+                                    {items.map((item) => {
+                                      const isFavorite = animatedEmojiFavorites.includes(item.id);
+                                      return (
+                                        <div key={item.id} className="group relative">
+                                          <button
+                                            type="button"
+                                            className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50 transition hover:bg-emerald-50"
+                                            onClick={() => insertAnimatedEmoji(item)}
+                                            title={item.emoji || item.label || item.id}
+                                          >
+                                            <img
+                                              src={animatedEmojiUrl(item)}
+                                              alt={item.emoji || item.label || item.id}
+                                              className="h-9 w-9 object-contain"
+                                              loading="eager"
+                                            />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleAnimatedEmojiFavorite(item.id)}
+                                            className={`absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition ${isFavorite ? "bg-amber-100 text-amber-600 opacity-100" : "bg-white/90 text-slate-400 opacity-0 group-hover:opacity-100 touch:opacity-60"}`}
+                                            title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                          >
+                                            ★
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No animated emojis found.</div>
+                          )}
+                        </div>
+                      </div>
+
+                    {openPicker === "stickers" ? (
+                      <div
+                        ref={stickerPopover.ref}
+                        style={stickerPopover.floatingStyle}
+                        className="absolute bottom-full left-0 z-30 mb-2 w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl"
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-3" {...stickerPopover.dragHandleProps}>
+                          <div>
+                            <div className="text-[15px] font-semibold text-slate-700">Sticker picker</div>
+                            <div className="text-[12px] text-slate-500">Drag to move · built-in, custom, favorites, recent</div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center rounded-full bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                              onClick={() => setStickerManagerOpen((prev) => !prev)}
+                            >
+                              {stickerManagerOpen ? "Close manager" : "Manage packs"}
+                            </button>
+                            <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => { setOpenPicker(null); setStickerManagerOpen(false); }}>✕</button>
+                          </div>
+                        </div>
+
+                        <div className="mb-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("builtin")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "builtin" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Built-in
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("recent")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "recent" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Recent {recentStickers.length ? `(${recentStickers.length})` : ""}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveStickerPackId("favorites")}
+                            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "favorites" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                          >
+                            Favorites {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
+                          </button>
+                          {customStickerPacks.map((pack) => (
+                            <button
+                              key={pack.id}
+                              type="button"
+                              onClick={() => setActiveStickerPackId(pack.id)}
+                              className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === pack.id ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                            >
+                              {pack.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        {recentStickers.length && activeStickerPackId !== "recent" ? (
+                          <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
+                              {recentStickers.slice(0, 8).map((sticker) => (
+                                <button
+                                  key={`recent-sticker-${sticker.id}`}
+                                  type="button"
+                                  className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-sm ring-1 ring-orange-100 transition hover:-translate-y-0.5 hover:bg-orange-50"
+                                  onClick={() => sendSticker(sticker)}
+                                  title={sticker.label}
+                                >
+                                  {sticker.src ? (
+                                    <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-12 max-w-12 rounded-lg object-contain" />
+                                  ) : (
+                                    <span className="text-[34px] leading-none">{sticker.emoji}</span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {stickerManager}
+
+                        <div className="grid max-h-[320px] grid-cols-3 gap-3 overflow-y-auto pr-1">
+                          {visibleStickerChoices.length ? (
+                            visibleStickerChoices.map((sticker) => {
+                              const isFavorite = favoriteStickerIds.includes(sticker.id);
+                              return (
+                                <div key={sticker.id} className="relative">
+                                  <button
+                                    type="button"
+                                    className="flex min-h-[138px] w-full flex-col items-center justify-center rounded-2xl border border-slate-200 px-3 py-3 text-center transition hover:border-emerald-200 hover:bg-emerald-50/40"
+                                    onClick={() => {
+                                      sendSticker(sticker);
+                                    }}
+                                  >
+                                    {sticker.src ? (
+                                      <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-[78px] max-w-[78px] rounded-xl object-contain" />
+                                    ) : (
+                                      <span className="text-[42px] leading-none">{sticker.emoji}</span>
+                                    )}
+                                    <span className="mt-2 text-[13px] font-semibold text-slate-700">{sticker.label}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      toggleFavoriteSticker(sticker.id);
+                                    }}
+                                    className={`absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-sm transition ${isFavorite ? "bg-amber-100 text-amber-600" : "bg-white/90 text-slate-400 hover:text-amber-500"}`}
+                                    title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                  >
+                                    ★
+                                  </button>
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <div className="col-span-3 rounded-2xl bg-slate-50 px-4 py-8 text-center text-[14px] text-slate-500">
+                              No stickers in this section yet.
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ) : null}
 
-                    <div className="grid max-h-[320px] grid-cols-3 gap-3 overflow-y-auto pr-1">
-                      {visibleStickerChoices.length ? (
-                        visibleStickerChoices.map((sticker) => {
-                          const isFavorite = favoriteStickerIds.includes(sticker.id);
-                          return (
-                            <div key={sticker.id} className="relative">
-                              <button
-                                type="button"
-                                className="flex min-h-[138px] w-full flex-col items-center justify-center rounded-2xl border border-slate-200 px-3 py-3 text-center transition hover:border-emerald-200 hover:bg-emerald-50/40"
-                                onClick={() => {
-                                  sendSticker(sticker);
-                                }}
-                              >
-                                {sticker.src ? (
-                                  <img loading="lazy" src={sticker.src} alt={sticker.label} className="max-h-[78px] max-w-[78px] rounded-xl object-contain" />
-                                ) : (
-                                  <span className="text-[42px] leading-none">{sticker.emoji}</span>
-                                )}
-                                <span className="mt-2 text-[13px] font-semibold text-slate-700">{sticker.label}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  toggleFavoriteSticker(sticker.id);
-                                }}
-                                className={`absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-sm transition ${isFavorite ? "bg-amber-100 text-amber-600" : "bg-white/90 text-slate-400 hover:text-amber-500"}`}
-                                title={isFavorite ? "Remove favorite" : "Add favorite"}
-                              >
-                                ★
-                              </button>
+                    {/* Kept mounted (visibility toggled) like the animated-emoji
+                        picker, so reopening it returns to where you last scrolled. */}
+                    <div
+                      ref={emojiPopover.ref}
+                      style={emojiPopover.floatingStyle}
+                      className={`absolute bottom-full left-0 z-30 mb-2 w-[360px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${openPicker === "emojis" ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
+                      aria-hidden={openPicker !== "emojis"}
+                    >
+                        <div className="mb-2 flex items-center justify-between" {...emojiPopover.dragHandleProps}>
+                          <div className="text-[15px] font-semibold text-slate-700">Emoji picker</div>
+                          <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => setOpenPicker(null)}>✕</button>
+                        </div>
+
+                        <div className="mb-3 flex max-h-[72px] flex-wrap gap-1.5 overflow-y-auto pr-1">
+                          {emojiSections.filter((section) => section.id !== "recent").map((section) => (
+                            <button
+                              key={`jump-${section.id}`}
+                              type="button"
+                              className="rounded-full bg-slate-100 px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-700"
+                              onClick={() => {
+                                document.getElementById(`emoji-section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                              }}
+                            >
+                              {section.id === "recent" ? "Recent" : section.label.replace(" & ", " / ")}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="max-h-[330px] overflow-y-auto pr-2">
+                          {emojiSections.map((section) => (
+                            <div id={`emoji-section-${section.id}`} key={section.id} className="scroll-mt-2 mb-3 last:mb-0">
+                              <div className="sticky top-0 z-10 mb-1 bg-white/95 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                                {section.label}
+                              </div>
+                              <div className="grid grid-cols-8 gap-2">
+                                {section.emojis.map((emoji) => (
+                                  <button
+                                    key={`${section.id}-${emoji}`}
+                                    type="button"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-transparent leading-none transition hover:bg-emerald-50"
+                                    onClick={() => {
+                                      insertTwemojiIntoEditor(emoji);
+                                    }}
+                                  >
+                                    <TwemojiImage emoji={emoji} className="h-[28px] w-[28px] shrink-0" />
+                                  </button>
+                                ))}
+                              </div>
                             </div>
-                          );
-                        })
-                      ) : (
-                        <div className="col-span-3 rounded-2xl bg-slate-50 px-4 py-8 text-center text-[14px] text-slate-500">
-                          No stickers in this section yet.
+                          ))}
                         </div>
-                      )}
                     </div>
-                  </div>
-                ) : null}
-
-                {/* Kept mounted (visibility toggled) like the animated-emoji
-                    picker, so reopening it returns to where you last scrolled. */}
-                <div
-                  ref={emojiPopover.ref}
-                  style={emojiPopover.floatingStyle}
-                  className={`absolute bottom-full left-0 z-30 mb-2 w-[360px] rounded-2xl border border-emerald-100 bg-white p-3 shadow-xl transition duration-150 ${showEmojiPicker ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0"}`}
-                  aria-hidden={!showEmojiPicker}
-                >
-                    <div className="mb-2 flex items-center justify-between" {...emojiPopover.dragHandleProps}>
-                      <div className="text-[15px] font-semibold text-slate-700">Emoji picker</div>
-                      <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => setShowEmojiPicker(false)}>✕</button>
-                    </div>
-
-                    <div className="mb-3 flex max-h-[72px] flex-wrap gap-1.5 overflow-y-auto pr-1">
-                      {emojiSections.filter((section) => section.id !== "recent").map((section) => (
-                        <button
-                          key={`jump-${section.id}`}
-                          type="button"
-                          className="rounded-full bg-slate-100 px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-700"
-                          onClick={() => {
-                            document.getElementById(`emoji-section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                          }}
-                        >
-                          {section.id === "recent" ? "Recent" : section.label.replace(" & ", " / ")}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="max-h-[330px] overflow-y-auto pr-2">
-                      {emojiSections.map((section) => (
-                        <div id={`emoji-section-${section.id}`} key={section.id} className="scroll-mt-2 mb-3 last:mb-0">
-                          <div className="sticky top-0 z-10 mb-1 bg-white/95 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                            {section.label}
-                          </div>
-                          <div className="grid grid-cols-8 gap-2">
-                            {section.emojis.map((emoji) => (
-                              <button
-                                key={`${section.id}-${emoji}`}
-                                type="button"
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-transparent leading-none transition hover:bg-emerald-50"
-                                onClick={() => {
-                                  insertTwemojiIntoEditor(emoji);
-                                }}
-                              >
-                                <TwemojiImage emoji={emoji} className="h-[28px] w-[28px] shrink-0" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                </div>
+                  </>
+                )}
               </div>
 
               <button disabled={!activeConversation} onClick={sendMessage} className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300" type="button">
@@ -12703,6 +12706,7 @@ export default function App() {
                     contentEditable
                     spellCheck
                     suppressContentEditableWarning
+                    onFocus={closePickerForKeyboard}
                     onInput={syncEditorState}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
@@ -12724,6 +12728,22 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {phoneLayout ? (
+            <PhonePicker
+              tab={openPicker}
+              sections={phonePickerSections}
+              loading={animatedEmojiLoading}
+              packManager={stickerManager}
+              renderEmoji={renderPickerEmoji}
+              onTab={showPhonePicker}
+              onPick={pickInPhonePicker}
+              onHold={toggleFavoriteInPhonePicker}
+              onManagePacks={() => setStickerManagerOpen((current) => !current)}
+              onMouseDown={keepPickerSearch}
+              onBackspace={deleteInEditor}
+            />
+          ) : null}
         </main>
 
         {callStatus !== "idle" ? (
@@ -13078,7 +13098,7 @@ export default function App() {
 
         {forwardingMessage ? (
           <div className="message-forward-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4">
-            <div className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
+            <div ref={forwardWindowRef} className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
               <div className="mb-1 text-[20px] font-semibold text-slate-900">Forward message</div>
               <div className="mb-4 text-[14px] text-slate-500">Choose a chat or group to forward this message to.</div>
 

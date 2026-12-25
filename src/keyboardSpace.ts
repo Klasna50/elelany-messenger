@@ -1,0 +1,77 @@
+import { isPhoneApp, onTouchScreen } from "./platform";
+
+/** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
+
+const STORAGE_KEY = "elelany_keyboard_height_v1";
+// Anything less is a browser's own bar sliding away.
+const SMALLEST = 120;
+
+let width = window.innerWidth;
+let fullHeight = window.innerHeight;
+let keyboardHeight = Number(window.localStorage.getItem(STORAGE_KEY)) || 0;
+
+/** What the keyboard leaves of the page. In a browser it lies over the page, which keeps its height. */
+function visibleHeight() {
+  const view = window.visualViewport;
+  return view ? view.height * view.scale : window.innerHeight;
+}
+
+/** The cursor is in a text field, so the keyboard is up or on its way. */
+export function isTyping() {
+  const focused = document.activeElement as HTMLElement | null;
+  return Boolean(focused?.isContentEditable || focused?.matches("input, textarea"));
+}
+
+export const isKeyboardUp = () => fullHeight - visibleHeight() > SMALLEST;
+
+const expectedHeight = () => keyboardHeight || Math.min(336, Math.round(fullHeight * 0.4));
+
+/** The distance from the top of the page to the keyboard, also while it is away. */
+export const keyboardTop = () => fullHeight - expectedHeight();
+
+/** How much of the page the keyboard covers when it is up. In the app the page gets shorter instead. */
+export const keyboardCover = () => (isPhoneApp || !onTouchScreen() ? 0 : expectedHeight());
+
+function measure() {
+  const turned = window.innerWidth !== width;
+  width = window.innerWidth;
+  fullHeight = turned || !isTyping() ? window.innerHeight : Math.max(fullHeight, window.innerHeight);
+  if (!isKeyboardUp()) return;
+  keyboardHeight = Math.round(fullHeight - visibleHeight());
+  window.localStorage.setItem(STORAGE_KEY, String(keyboardHeight));
+}
+
+if (onTouchScreen()) {
+  // The keyboard slides, so its height counts once it has come to rest.
+  let sliding = 0;
+  const onResize = () => {
+    window.clearTimeout(sliding);
+    sliding = window.setTimeout(measure, 150);
+  };
+  window.addEventListener("resize", onResize);
+  window.visualViewport?.addEventListener("resize", onResize);
+}
+
+/** Calls `then` once the keyboard has come up. Returns what calls it off again. */
+export function afterKeyboardCame(then: () => void) {
+  if (!isPhoneApp) {
+    then();
+    return () => undefined;
+  }
+
+  let timer = window.setTimeout(finish, 600);
+  function onResize() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(finish, 120);
+  }
+  function stop() {
+    window.clearTimeout(timer);
+    window.removeEventListener("resize", onResize);
+  }
+  function finish() {
+    stop();
+    then();
+  }
+  window.addEventListener("resize", onResize);
+  return stop;
+}

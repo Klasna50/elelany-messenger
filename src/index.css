@@ -25,3 +25,75 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* The phone's emoji and sticker picker. Open, it reaches from the keyboard's upper
+   edge down to the bottom. The app's page gets shorter while the keyboard is up, so
+   the picker then makes way by itself and the message box above it stays in place.
+   Closed, it is the room below the message box for the phone's home bar. */
+.phone-picker {
+  --home-bar: 0px;
+  --picker-height: clamp(var(--home-bar), 100dvh - var(--keyboard-top), 60dvh);
+  position: relative;
+  flex-shrink: 0;
+  height: var(--home-bar);
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.phone-picker input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@media (max-width: 639px) {
+  .phone-picker {
+    --home-bar: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+/* Typing in the picker itself: a low window between message box and keyboard. */
+.phone-picker:has(input:not([type="file"]):focus) {
+  --picker-height: calc(min(176px, 40dvh) + var(--keyboard-cover));
+}
+
+.phone-picker:has(input:not([type="file"]):focus) > .phone-picker-panel {
+  padding-bottom: var(--keyboard-cover);
+}
+
+.phone-picker:has(input:not([type="file"]):focus) .phone-picker-tabs {
+  display: none;
+}
+
+.phone-picker[data-open] {
+  height: var(--picker-height);
+}
+
+.phone-picker-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--picker-height);
+  background: #f4f4f4;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.phone-picker[data-open] > .phone-picker-panel {
+  opacity: 1;
+  visibility: visible;
+}
+
+.phone-picker-tabs {
+  padding-bottom: max(6px, var(--home-bar) - 14px);
+}
+
+.phone-picker[data-slides] {
+  transition: height 0.22s ease-out;
+}
+
+.phone-picker[data-slides]:not([data-open]) > .phone-picker-panel {
+  transition: opacity 0.22s ease-in, visibility 0s 0.22s;
+}
