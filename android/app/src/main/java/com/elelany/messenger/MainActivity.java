@@ -1,14 +1,44 @@
 package com.elelany.messenger;
 
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
 
+    private static final long A_MINUTE = 60_000;
+    private static long lastNewPage = -A_MINUTE;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        bridgeBuilder.addWebViewListener(new NewPageWhenItIsGone());
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+    }
+
+    /**
+     * The page runs in a process of its own, and Android may end that one when memory is short. The whole app would then
+     * close, in front of the user or behind one of Android's own questions. So it opens its page anew instead.
+     */
+    private class NewPageWhenItIsGone extends WebViewListener {
+
+        @Override
+        public boolean onRenderProcessGone(WebView webView, RenderProcessGoneDetail detail) {
+            // Nobody sees the app: let it close, that frees the memory. It starts anew when it is opened again.
+            if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return false;
+
+            // Again so soon: the page itself may be the reason, and then this would never end.
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastNewPage < A_MINUTE) return false;
+
+            lastNewPage = now;
+            recreate();
+            return true;
+        }
     }
 }
