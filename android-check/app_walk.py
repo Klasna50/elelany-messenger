@@ -244,9 +244,12 @@ if "return" in sys.argv:
 if "remedies" in sys.argv:
     # What makes the web view draw again? The made-up app does what the intent says when it comes back.
     adb("reverse", "tcp:4173", "tcp:4173")
-    say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + shell("dumpsys", "package", "com.google.android.webview").split("versionName=")[-1].split()[0])
-    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
-    wait_for("mira")
+    say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + " ".join(re.findall(r"versionName=(\S+)", shell("dumpsys", "package", "com.google.android.webview"))[:1]))
+    say(shell("am", "start", "-W", "-n", f"{APP}/.MainActivity").replace("\n", " "))
+    if not wait_for("mira"):
+        shot("nothing")
+        say("the page has not come up")
+        sys.exit(1)
     time.sleep(4)
     settle()
     ratio = page()["ratio"]

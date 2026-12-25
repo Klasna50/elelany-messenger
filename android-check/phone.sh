@@ -12,6 +12,9 @@ image=$(grep -E "android-$1(\.0)?;google_apis;" /tmp/images | head -1); image=${
 echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
 # The newer systems leave no room for an app on the usual 2 GB.
 sed -i '/disk.dataPartition.size/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"; echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+case $1 in 36.* | 37*) sed -i 's/^hw.ramSize.*/hw.ramSize=6144/' "$ANDROID_AVD_HOME/phone.avd/config.ini"; grep -q hw.ramSize "$ANDROID_AVD_HOME/phone.avd/config.ini" || echo "hw.ramSize=6144" >> "$ANDROID_AVD_HOME/phone.avd/config.ini"; new=1 ;; esac
 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
 sleep 10
 timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+# They also restart their own services once after they say they are ready.
+[ -z "$new" ] || { sleep 60; for _ in $(seq 40); do "$ANDROID_HOME/platform-tools/adb" shell 'pm path com.google.android.webview && dumpsys package com.google.android.webview | grep versionName' && break; sleep 3; done; }
