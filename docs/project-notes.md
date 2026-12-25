@@ -264,5 +264,11 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Closed, the panel is the room for the phone's home bar below the message box. `<main>` has no padding of its own for that.
 - PLACE IN THE CHAT: `src/followNewest.ts` keeps it on phones. Any code that scrolls the message list on purpose goes through `scrollToConversationBottom` or `scrollToMessageById`, which tell it so. Otherwise it takes the scrolling for the reader's own.
 - Older messages used to load only by mouse wheel, so phones never got them. They now load when scrolling gets near them, and by themselves when a chat is too short to scroll. Their photos are fetched first (`src/picturesLoaded.ts`), because Safari does not hold the place when a picture above it gets its height.
+- They only come in while the chat stands still (`atRest` in `src/followNewest.ts`). An iPhone ignores a new `scrollTop` while a finger or its swing moves the list, and then the chat jumped to much older messages.
 - Plain CSS `:hover` rules need `@media (hover: hover) and (pointer: fine)` around them. After a tap a touch screen goes on showing them.
 - The animated emojis have Unicode's own order and groups now (`o` and `c` in `src/animatedEmojiMeta.ts`), on the computer too. Phones load their pictures only as they come into view, not all at the start.
+- GLIDING MESSAGES, phones only (`src/messageMotion.ts`, after Apple's Messages): the chat is scrolled to the end at once (`toEnd`), and then everything glides there from where it was. What was sent travels as a copy above the list, because the list hides whatever lies outside of it. Animate nothing but `transform` and `opacity` there, since a phone draws those by itself. While it glides the content has `overflow: clip`, or the list would get longer for a moment.
+- Whoever has "Reduce motion" switched on in the phone's settings sees no gliding.
+- A sent message keeps its `local_client_id` when the server confirms it. It is the row's React key, and a new one would draw the message anew.
+- The preview of a file stays until the message can take its place, on the computer too.
+- On phones the line "Below are unread messages" shows when a chat with unread messages is opened, but no longer for a message that comes in while someone is reading at the end.
