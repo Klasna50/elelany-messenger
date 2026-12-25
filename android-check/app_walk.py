@@ -119,6 +119,66 @@ def questions(size):
             press("mira", f"q{size}-{n}-chat-again")
 
 
+def settle():
+    """Finds out how far below the screen's top the page begins."""
+    global top
+    for _ in range(8):
+        if top:
+            return
+        ratio = page()["ratio"]
+        shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+        time.sleep(3)
+        if page()["tapped"]:
+            top = (110 - page()["tapped"][1]) * ratio
+
+
+def page_process():
+    """The page runs in a process of its own."""
+    found = re.findall(r"am_proc_start: \[\d+,(\d+),\d+,[^\n]*?\{com\.elelany\.messenger/org\.chromium", shell("logcat", "-b", "events", "-d"))
+    return found[-1] if found else ""
+
+
+def end_page(name):
+    """Ends that process, as Android does when memory is short."""
+    app, was = pid(), page_process()
+    shell("kill", "-9", was)
+    time.sleep(1)
+    shot(f"{name}-at-once")
+    time.sleep(7)
+    alive = fresh()
+    shot(f"{name}-later")
+    say(f"{name}: the page's process {was} ended, now {page_process()}; app was {app}, is {pid() or 'GONE'}; the page {'answers' if alive else 'does not answer'}, in front {front()}")
+
+
+if "renderer" in sys.argv:
+    adb("root")
+    time.sleep(6)
+    adb("reverse", "tcp:4173", "tcp:4173")
+    adb("logcat", "-b", "events", "-c")
+    for where in ("question", "chat", "home"):
+        shell("am", "force-stop", APP)
+        time.sleep(4)
+        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        wait_for("mira")
+        time.sleep(4)
+        settle()
+        press("mira", f"r-{where}-1-chat")
+        if where == "question":
+            press("call", f"r-{where}-2-asked", rest=4)
+        if where == "home":
+            shell("input", "keyevent", "3")
+            time.sleep(3)
+        end_page(f"r-{where}-3")
+        if where == "question":
+            back(f"r-{where}-4-back")
+        home_again()
+        time.sleep(4)
+        shot(f"r-{where}-5-app")
+        press("mira", f"r-{where}-6-chat-again")
+        if where == "chat":
+            end_page(f"r-{where}-7-again-within-a-minute")
+    sys.exit(0)
+
 if "video" in sys.argv:
     adb("reverse", "tcp:4173", "tcp:4173")
     adb("logcat", "-c")
