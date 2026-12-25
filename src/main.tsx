@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import InstallPrompt from "./InstallPrompt";
 import { isPhoneApp, isWebsite } from "./platform";
+import "./secondTap";
 import "./index.css";
 
 // Register the service worker only on the web. The Electron desktop build is

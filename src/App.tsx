@@ -2204,7 +2204,8 @@ function MessageBubble({
       data-message-id={message.id}
       className={`group my-2 flex flex-wrap items-start gap-2 max-md:relative ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
-        if (onTouchScreen() && !(event.target as Element).closest("a, button")) toggleTapped("message");
+        // The second tap of a double tap would hide the buttons again.
+        if (onTouchScreen() && event.detail < 2 && !(event.target as Element).closest("a, button")) toggleTapped("message");
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
@@ -6586,7 +6587,9 @@ export default function App() {
 
   // One button changes between the keyboard and the picker, which takes its place.
   const keepPickerRef = useRef(() => {});
-  const togglePhonePicker = () => {
+  const togglePhonePicker = (event: React.MouseEvent) => {
+    // The second tap of a double tap would change it back.
+    if (event.detail > 1) return;
     if (openPicker) {
       openKeyboard(() => restoreSavedEditorSelection() || focusEditor());
       return;
