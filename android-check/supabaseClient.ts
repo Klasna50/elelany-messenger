@@ -28,7 +28,7 @@ export const photo = (tint = "") => {
 // Every call to the made-up server is counted, so the bar can show how busy the app is.
 // Test switches: demoTest.liveOff drops live updates, demoTest.refuseCombined refuses the one-request chat list.
 // demoTest.insert("messages", {...}) plays the part of another person.
-const test: { liveOff?: boolean; refuseCombined?: boolean } = ((window as any).demoTest = {});
+const test: Row = ((window as any).demoTest = {});
 const request = (what: string) => window.dispatchEvent(new CustomEvent("demo-request", { detail: what }));
 
 const db: Record<string, Row[]> = {
@@ -268,7 +268,8 @@ class Query implements PromiseLike<any> {
     return { data: this.back || this.action === "select" ? out : null, error: null };
   }
   then(ok: any, bad?: any): any { // A new message takes as long as on a real connection, so its answer comes while the chat still moves.
-    return new Promise((r) => setTimeout(() => r(this.run()), this.action === "insert" && this.table === "messages" ? 180 : 30)).then(ok, bad); }
+    const slow = this.action !== "select" && /^calls$|^call_signals$/.test(this.table) ? test.slowCalls || 0 : 0; // half on the way there, half on the way back
+    return new Promise((r) => setTimeout(() => { const done = this.run(); setTimeout(() => r(done), slow / 2); }, slow / 2 + (this.action === "insert" && this.table === "messages" ? 180 : 30))).then(ok, bad); }
 }
 
 const unread = () => db.conversations.map((c) => ({ conversation_id: c.id, unread_count: db.messages.filter((m) => m.conversation_id === c.id && m.sender_id !== ME && !m.seen_at).length })).filter((r) => r.unread_count);
