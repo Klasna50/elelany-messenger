@@ -226,6 +226,23 @@ final class SafariWalk: XCTestCase {
         closeKeyboard()
     }
 
+    /// Two quick taps, as people do out of habit.
+    func testTwice() {
+        let site = ((try? String(contentsOfFile: "/tmp/this-site", encoding: .utf8)) ?? "4173").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = "twice-\(site)"
+        guard begin(tag, on: site) else { return }
+        twice("mira", "\(tag)-02-chat")
+        twice("bubble", "\(tag)-03-buttons")
+        twice("composer", "\(tag)-04-keyboard")
+        closeKeyboard()
+        twice("smiley", "\(tag)-05-emojis")
+        twice("emoji", "\(tag)-06-two-emojis")
+        twice("smiley", "\(tag)-07-keyboard-again")
+        closeKeyboard()
+        twice("back", "\(tag)-08-list")
+        press("mira", "\(tag)-09-chat", then: "composer")
+    }
+
     func press(any labels: [String], in place: XCUIApplication, _ picture: String) -> Bool {
         let found = place.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)).firstMatch
         guard found.waitForExistence(timeout: 5) else {

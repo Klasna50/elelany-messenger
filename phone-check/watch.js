@@ -19,7 +19,7 @@
     composer: () => document.querySelector(".composer-copy[contenteditable]"),
     send: () => button((label, text) => text.includes("➤")),
     smiley: () => button((label) => /^(Emojis and stickers|Keyboard|Emoji picker)$/.test(label)),
-    emoji: () => document.querySelector(".phone-picker[data-open] button img")?.closest("button"),
+    emoji: () => document.querySelector(".phone-picker[data-open] button[data-item]"),
     back: () => button((label) => label === "Back to chats"),
     settings: () => button((label) => label === "Settings"),
     search: () => [...document.querySelectorAll("aside input")].find((e) => e.offsetParent),
@@ -49,9 +49,12 @@
   for (const type of ["touchstart", "touchend", "touchcancel", "pointercancel", "mousemove", "mousedown", "mouseup", "click", "contextmenu"]) {
     addEventListener(type, (e) => {
       if (type === "touchstart") after = performance.now();
-      line(`  ${type} +${Math.round(performance.now() - after)}`);
+      const mouse = /mousedown|click/.test(type), on = mouse && (e.target.closest("button,a") || e.target);
+      line(`  ${type} +${Math.round(performance.now() - after)}${mouse ? ` #${e.detail} on ${(on.getAttribute("aria-label") || on.innerText || on.className).toString().slice(0, 24).replace(/\n/g, " ")}` : ""}`);
     }, { capture: true, passive: true });
   }
+  // A click that the page has not kept back.
+  addEventListener("click", (e) => line(`  click #${e.detail} counts`));
   addEventListener("scroll", () => line(`  scroll ${Math.round(scrollY)}`));
   visualViewport.addEventListener("resize", () => line(`  view ${Math.round(visualViewport.height)} of ${innerHeight}`));
   for (const type of ["focusin", "focusout"]) addEventListener(type, (e) => line(`${type} ${e.target.className?.toString().slice(0, 30) || e.target.tagName}`), true);
@@ -66,7 +69,11 @@
     if (now !== was) line(now);
     was = now;
   };
+  let stood = "";
   const tell = () => {
+    const stands = `STANDS ${find.composer()?.offsetParent ? "chat" : "list"}${document.querySelector("[role=dialog]") ? ", viewer" : ""}${find.composer()?.offsetParent && find.more()?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? ", a message with buttons" : ""}, emojis written ${find.composer()?.querySelectorAll("img").length ?? 0}`;
+    if (stands !== stood) line(stands);
+    stood = stands;
     const v = seen(), places = {};
     for (const name in find) {
       const e = find[name](), q = e?.getBoundingClientRect();
