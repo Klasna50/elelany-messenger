@@ -50,7 +50,12 @@ jobs:
 
   walk:
     needs: build
-    runs-on: macos-26
+    # Two kinds, because either of them can be without a free machine.
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-26, macos-15]
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
