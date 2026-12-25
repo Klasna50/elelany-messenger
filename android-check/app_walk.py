@@ -119,6 +119,56 @@ def questions(size):
             press("mira", f"q{size}-{n}-chat-again")
 
 
+if "again" in sys.argv:
+    # The app once disappeared while the microphone question stood in front of it. Is it the app, or does it go down with
+    # Google's own services, which a new phone restarts by itself after a minute or two?
+    adb("root")
+    time.sleep(6)
+    adb("reverse", "tcp:4173", "tcp:4173")
+    adb("logcat", "-c")
+    adb("logcat", "-b", "events", "-c")
+    lost = 0
+    for n in range(1, 15):
+        services = n % 2 == 0
+        shell("am", "force-stop", APP)
+        shell("settings", "put", "system", "font_scale", "1.3" if n % 4 > 1 else "1.0")
+        time.sleep(4)
+        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        wait_for("mira")
+        time.sleep(1.5)
+        while not top:
+            ratio = page()["ratio"]
+            shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+            time.sleep(3)
+            if page()["tapped"]:
+                top = (110 - page()["tapped"][1]) * ratio
+        before = pid()
+        fresh()
+        for name, rest in (("mira", 2.5), ("attach", 3)):
+            fresh()
+            x, y = page()["places"].get(name, (0, 0))
+            shell("input", "tap", str(round(x * page()["ratio"])), str(round(top + y * page()["ratio"])))
+            time.sleep(rest)
+        shell("input", "keyevent", "4")
+        time.sleep(2.5)
+        fresh()
+        x, y = page()["places"].get("call", (0, 0))
+        shell("input", "tap", str(round(x * page()["ratio"])), str(round(top + y * page()["ratio"])))
+        time.sleep(2.5)
+        asked = "GrantPermissions" in front()
+        if services:
+            shell("kill -9 $(pidof com.google.android.gms com.google.android.gms.persistent)")
+        time.sleep(5)
+        now = pid()
+        lost += now != before
+        say(f"round {n}: asked {asked}, Google's services {'ended' if services else 'left alone'}, app was {before}, is {now or 'GONE'}")
+        if now != before:
+            shot(f"a{n}-gone")
+        shell("input", "keyevent", "4")
+        time.sleep(1)
+    say(f"the app was lost {lost} times")
+    sys.exit(0)
+
 if "questions" in sys.argv:
     adb("reverse", "tcp:4173", "tcp:4173")
     say("Android " + shell("getprop", "ro.build.version.release") + ", memory " + shell("cat", "/proc/meminfo").split("\n")[0])
