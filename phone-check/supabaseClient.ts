@@ -88,6 +88,8 @@ db.reactions.push({ id: id(802), message_id: db.messages[1].id, user_id: MIRA, e
   [ME, who].forEach((user_id) => db.conversation_members.push({ conversation_id: chat, user_id, created_at: ago(9000) }));
   say(chat, who, 60 * 24 * (i + 1), `Message from ${name}.`);
 });
+// A long history: a message every three hours, and a photo now and then.
+for (let i = 239; i > 0; i--) say(id(121), i % 3 ? id(21) : ME, 60 * 3 * i + 60 * 24 * 2, i % 12 ? `Older message ${i}` : img(photo(["#4f7fbf", "#b0628a", "#6d9a5a", "#c28f3e"][(i / 12) % 4])));
 const call = (nr: number, chat: string, caller: string, mode: string, min: number, answer = "", seconds = 0, reason = "") => {
   const at = (extra: number) => new Date(Date.now() - min * 60000 + extra * 1000).toISOString();
   db.calls.push({ id: id(nr), conversation_id: chat, caller_id: caller, mode, status: "ended", created_at: at(0), ended_at: at(9 + seconds) });
@@ -256,3 +258,35 @@ export const supabase: any = {
   },
   removeChannel: async (ch: any) => channels.delete(ch),
 };
+
+// A diary of what moves and when. A tap on the name at the top of a chat shows it, and starts a new one.
+let diary: string[] = [], loads: string[] = [], since = 0, was = "", place = "", same = 0, before = { n: 0, name: "", top: 0 };
+const page = Object.assign(document.createElement("pre"), { hidden: true });
+page.style.cssText = "position:fixed;inset:116px 0 0 0;margin:0;padding:2px;z-index:9999;background:#fff;color:#000;font:7px/8px ui-monospace,Menlo,monospace;pointer-events:none;overflow:hidden";
+document.documentElement.append(page);
+addEventListener("pointerdown", (e) => {
+  if (e.clientY > 65 && e.clientY < 112 && e.clientX > 90 && e.clientX < 220) {
+    page.textContent = [...loads, ...diary.slice(loads.length - 93)].join("\n"); page.hidden = false; diary = [];
+    setTimeout(() => (page.hidden = true), 5000);
+    return;
+  }
+  since = performance.now(); diary.push(`--- tap ${Math.round(e.clientX)},${Math.round(e.clientY)}`);
+}, true);
+const look = () => {
+  requestAnimationFrame(look);
+  const [list, box, panel] = [".message-flow-surface", ".composer-shell", ".phone-picker"].map((x) => document.querySelector<HTMLElement>(x));
+  if (!list?.clientHeight || !box || !panel) return;
+  const v = window.visualViewport!, r = Math.round;
+  const now = `win ${innerHeight} seen ${r(v.height)} from ${r(v.pageTop)} head ${r(list.getBoundingClientRect().top)} box ${r(box.getBoundingClientRect().bottom)} panel ${panel.offsetHeight}${panel.hasAttribute("data-open") ? "+" : ""} list ${list.clientHeight} end ${r(list.scrollHeight - list.scrollTop - list.clientHeight)}${/INPUT|DIV/.test(document.activeElement?.tagName || "") ? " cursor" : ""}`;
+  if (now !== was) {
+    // Of plain scrolling only the beginning and the end.
+    const rest = now.replace(/ end .*/, ""); same = rest === place && !diary[diary.length - 1]?.startsWith("---") ? same + 1 : 0; place = rest; was = now;
+    if (same > 1) diary.pop();
+    diary.push(`${String(r(performance.now() - since)).padStart(5)} ${now}`);
+  }
+  const all = [...list.querySelectorAll<HTMLElement>(".message-copy")].filter((x) => x.textContent!.startsWith("Older message"));
+  if (all.length !== before.n && before.name) { const same = all.find((x) => x.textContent === before.name); loads.push(`${String(r(performance.now() - since)).padStart(5)} MESSAGES ${before.n} to ${all.length}: ${before.name} at ${before.top}, now at ${same ? r(same.getBoundingClientRect().top) : "?"}`); }
+  const first = all.find((x) => x.getBoundingClientRect().bottom > 160);
+  before = { n: all.length, name: first?.textContent || "", top: first ? r(first.getBoundingClientRect().top) : 0 };
+};
+requestAnimationFrame(look);

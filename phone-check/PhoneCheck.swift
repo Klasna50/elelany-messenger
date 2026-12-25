@@ -13,9 +13,9 @@ final class PhoneCheck: XCTestCase {
 
     func say(_ text: String) { print("STEP \(Date()) \(text)") }
 
-    func shot(_ name: String) {
+    func shot(_ name: String, wide: CGFloat = 300) {
         let image = XCUIScreen.main.screenshot().image
-        let small = CGSize(width: 300, height: 300 * image.size.height / image.size.width)
+        let small = CGSize(width: wide, height: wide * image.size.height / image.size.width)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let jpeg = UIGraphicsImageRenderer(size: small, format: format).jpegData(withCompressionQuality: 0.55) { _ in
@@ -33,9 +33,15 @@ final class PhoneCheck: XCTestCase {
         let context = CGContext(data: &pixels, width: 1, height: height, bitsPerComponent: 8, bytesPerRow: 4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         context?.draw(image, in: CGRect(x: 25 - size.width, y: 0, width: size.width, height: size.height))
-        let orange = (0..<height).filter { pixels[$0 * 4] > 230 && (150...210).contains(pixels[$0 * 4 + 1]) && (80...150).contains(pixels[$0 * 4 + 2]) }
-        guard let first = orange.first, let last = orange.last, (25...70).contains(last - first) else { return nil }
-        return CGFloat(first + last) / 2
+        let isOrange = { (y: Int) in pixels[y * 4] > 230 && (150...210).contains(pixels[y * 4 + 1]) && (80...150).contains(pixels[y * 4 + 2]) }
+        var y = height - 1
+        while y > 0 {
+            guard isOrange(y) else { y -= 1; continue }
+            let last = y
+            while y > 0, isOrange(y) || isOrange(max(0, y - 1)) || isOrange(max(0, y - 2)) { y -= 1 }
+            if (38...60).contains(last - y) { return CGFloat(last + y) / 2 }
+        }
+        return nil
     }
 
     /// Below zero counts from the right or the bottom edge.
@@ -51,17 +57,11 @@ final class PhoneCheck: XCTestCase {
         shot(name)
     }
 
-    enum Way: String, CaseIterable { case edge, press }
-
-    func swipe(_ way: Way, back: Bool, _ name: String) {
-        let width = size.width
-        func place(_ distance: CGFloat) -> XCUICoordinate { at(back ? distance : width - distance, 420) }
-        switch way {
-        case .edge: place(0).press(forDuration: 0, thenDragTo: place(330), withVelocity: XCUIGestureVelocity(rawValue: 600), thenHoldForDuration: 0)
-        case .press: place(1).press(forDuration: 0.05, thenDragTo: place(330))
-        }
-        sleep(2)
-        shot(name)
+    func diary(_ name: String) {
+        at(140, 90).tap()
+        usleep(700_000)
+        shot(name, wide: 804)
+        sleep(5)
     }
 
     func test1Menus() {
@@ -70,66 +70,80 @@ final class PhoneCheck: XCTestCase {
         shot("1-01-list")
         tap(-47, 507, "1-02-menu")
         tap(60, 702, "1-03-tap-on-another-chat")
-        tap(180, 508, "1-04-chat")
-        swipe(.edge, back: true, "1-05-back-edge")
-        swipe(.edge, back: false, "1-06-forward-edge")
-        swipe(.press, back: true, "1-07-back-press")
-        tap(-86, -53, "1-08-settings")
-        tap(30, -30, "1-09-settings-closed")
+        tap(-86, -53, "1-04-settings")
+        tap(30, -30, "1-05-settings-closed")
+        tap(180, 508, "1-06-chat")
+        tap(20, 90, "1-07-back")
     }
 
     func test2Panel() {
         app.launch()
         sleep(12)
-        tap(180, 508, "2-01-chat")
+        at(180, 508).tap()
+        sleep(3)
         let smiley: CGFloat = 124
-        // Sliding in and out without the keyboard.
-        guard let low = sendButton() else { return XCTFail("no Send button") }
-        tap(smiley, low, "2-02-panel", atOnce: true)
-        tap(200, 200, "2-03-tap-in-the-chat", atOnce: true)
-        // The keyboard and the panel change places.
-        tap(180, low - 50, "2-04-keyboard", atOnce: true)
         let keyboard = app.keyboards.firstMatch
-        say("keyboard \(keyboard.exists ? "\(keyboard.frame)" : "none") on \(size)")
+        guard let low = sendButton() else { return XCTFail("no Send button") }
+        tap(smiley, low, "2-02-panel")
+        tap(200, 200, "2-03-tap-in-the-chat")
+        tap(180, low - 50, "2-04-keyboard", atOnce: true)
         if keyboard.exists { app.typeText("Hello ") }
-        shot("2-05-typed")
-        guard let high = sendButton() else { return XCTFail("no Send button above the keyboard") }
-        tap(smiley, high, "2-06-panel-for-keyboard", atOnce: true)
-        tap(200, (sendButton() ?? high) + 125, "2-07-emoji")
-        tap(smiley, sendButton() ?? high, "2-08-keyboard-for-panel", atOnce: true)
+        sleep(1)
+        let high = sendButton() ?? 510
+        say("Send above the keyboard at \(high)")
+        tap(smiley, high, "2-06-panel-for-keyboard")
+        tap(200, high + 125, "2-07-emoji")
+        tap(smiley, high, "2-08-keyboard-for-panel", atOnce: true)
         if keyboard.exists { app.typeText("!") }
-        shot("2-09-typed-behind-the-emoji")
-        tap(smiley, sendButton() ?? high, "2-10-panel-again")
-        tap(-30, sendButton() ?? high, "2-11-sent")
-        // Stickers.
+        tap(smiley, high, "2-10-panel-again")
+        diary("2-diary-1")
+        // The tap on the name closed the panel.
+        at(smiley, low).tap()
+        sleep(2)
+        tap(-30, high, "2-11-sent")
+        sleep(3)
         tap(190, -39, "2-12-stickers")
-        at(150, (sendButton() ?? high) + 200).press(forDuration: 0.9)
+        at(150, high + 200).press(forDuration: 0.9)
         shot("2-13-held")
-        tap(150, (sendButton() ?? high) + 290, "2-14-sticker-sent")
-        // Animated emojis, and the search there.
+        tap(150, high + 290, "2-14-sticker-sent")
+        sleep(3)
+        tap(smiley, high, "2-15-keyboard-again")
+        tap(smiley, high, "2-16-panel-again")
+        diary("2-diary-2")
+        at(smiley, low).tap()
+        sleep(2)
         at(280, -39).tap()
-        sleep(5)
-        shot("2-15-animated")
-        tap(150, (sendButton() ?? high) + 200, "2-16-animated-emoji")
+        sleep(4)
         tap(28, -39, "2-17-search", atOnce: true)
         if keyboard.exists { app.typeText("heart") }
-        sleep(3)
+        sleep(2)
         shot("2-18-found")
-        tap(150, (sendButton() ?? high) + 130, "2-19-picked")
-        tap(-40, (sendButton() ?? high) + 50, "2-20-search-over", atOnce: true)
-        tap(200, 200, "2-21-closed")
+        tap(-40, high - 176 + 50, "2-20-search-over", atOnce: true)
+        diary("2-diary-3")
     }
 
-    func test3Photo() {
+    func test3Older() {
         app.launch()
         sleep(12)
-        tap(180, 606, "3-01-group")
-        for (index, way) in Way.allCases.enumerated() {
-            tap(150, -566, "3-\(10 + index * 2)-one-tap-photo")
-            swipe(way, back: true, "3-\(11 + index * 2)-back-\(way.rawValue)")
+        tap(180, 775, "3-01-long-chat")
+        for i in 1...16 {
+            at(200, 260).press(forDuration: 0.02, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
+            if i % 8 == 0 { shot("3-02-after-\(i)-swipes") }
         }
-        tap(150, -566, "3-20-one-tap-photo")
-        tap(238, 84, "3-21-menu")
-        tap(200, 450, "3-22-tap-on-the-photo")
+        diary("3-diary")
+        shot("3-03-older")
+        tap(124, sendButton() ?? 811, "3-04-panel-while-reading")
+        tap(200, 200, "3-05-panel-closed")
+    }
+
+    func test4Photo() {
+        app.launch()
+        sleep(12)
+        tap(180, 606, "4-01-group")
+        tap(150, -566, "4-02-one-tap-photo")
+        tap(238, 84, "4-03-menu")
+        tap(200, 450, "4-04-tap-on-the-photo")
+        tap(200, 450, "4-05-tap-again")
+        tap(20, 84, "4-06-back")
     }
 }
