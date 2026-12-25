@@ -271,5 +271,6 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Never scroll at once and then let the messages glide there from where they were ("FLIP"). That looked right in every browser on a computer, but an iPhone shows a new `scrollTop` a few pictures later than all other changes (WebKit bug 261692), so the whole chat jumped down before it glided up. Only a film of the simulated iPhone showed it.
 - Whoever has "Reduce motion" switched on in the phone's settings sees no gliding.
 - A sent message keeps its `local_client_id` when the server confirms it. It is the row's React key, and a new one would draw the message anew.
+- ORDER: the server gives a message its own time, which is a little later than the time it was sent here. So a message that is still on its way is sorted below the last one that has arrived (`mergeMessages`). Two that were sent quickly used to change places for a moment, on the computer too.
 - The preview of a file stays until the message can take its place, on the computer too.
 - On phones the line "Below are unread messages" shows when a chat with unread messages is opened, but no longer for a message that comes in while someone is reading at the end.
