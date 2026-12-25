@@ -12,49 +12,23 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: phone-check-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
-  # Only this machine has the Xcode that the app needs. A simulated phone runs
-  # far too slowly on it, so the walk itself happens on another one.
-  build:
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Build the app with made-up chats
-        run: |
-          set -o pipefail
-          cp phone-check/supabaseClient.ts src/supabaseClient.ts
-          npx vite build --logLevel error
-          npx cap sync ios
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
-          tar -czf app.tgz -C build-ios/Build/Products/Debug-iphonesimulator App.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: phone-check-app
-          path: app.tgz
-          retention-days: 1
-
   walk:
-    needs: build
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: phone-check-app
+          run-id: 51795787859
+          github-token: ${{ github.token }}
       - name: Build the walk
         timeout-minutes: 8
         run: |
@@ -73,7 +47,7 @@ jobs:
             const { devices } = JSON.parse(require("fs").readFileSync(0));
             const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
             console.error(phones.map((d) => `${d.name} (${d.system})`).join(", "));
-            const wanted = phones.filter((d) => /^iPhone \d+( Pro)?$/.test(d.name)).pop() || phones.pop();
+            const wanted = phones.filter((d) => /^iPhone (16 Pro|17|17 Pro)$/.test(d.name)).pop() || phones.pop();
             console.error("Using", wanted.name, wanted.system);
             console.log(wanted.udid)')
           echo "PHONE=$phone" >> "$GITHUB_ENV"
