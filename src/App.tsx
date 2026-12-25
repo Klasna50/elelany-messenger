@@ -1938,8 +1938,8 @@ function AuthScreen() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
-      <div className="w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl">
+    <div className="flex h-[100dvh] overflow-y-auto bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
+      <div className="m-auto w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl">
         <div className="mb-6">
           <div className="mb-2 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[19px] font-bold text-orange-600">E</div>
           <h1 className="text-[25px] font-semibold text-slate-900">Elelany Messenger</h1>
