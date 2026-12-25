@@ -140,7 +140,7 @@ export function followNewest(list: HTMLElement, content: Element) {
       // The message box may have changed its size in the same moment, which must not end a smooth scroll.
       height = list.clientHeight;
       if (way > 0 && goal !== end()) {
-        const smooth = gently && canMove() && way < height * 1.5;
+        const smooth = gently && canMove() && way < height * 3;
         goal = smooth ? end() : null;
         patience = smooth ? SET_OUT_MS : REST_MS;
         list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });

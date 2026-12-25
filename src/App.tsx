@@ -4848,9 +4848,20 @@ export default function App() {
       byId.set(String(message.id), localClientId ? ({ local_client_id: localClientId, ...message } as MessageRow) : message);
     }
 
-    return Array.from(byId.values()).sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
+    const merged = Array.from(byId.values()) as LocalPendingMessage[];
+    const time = (message: MessageRow) => new Date(message.created_at).getTime();
+    const isOnItsWay = (message: LocalPendingMessage) => message.local_status === "sending";
+    // The server gives a message its own time, which is later. The next one, still on its way, stays below it.
+    const lastSent = Math.max(0, ...merged.filter((message) => message.local_client_id && !isOnItsWay(message)).map(time));
+    const place = (message: LocalPendingMessage) => (isOnItsWay(message) ? Math.max(time(message), lastSent + 1) : time(message));
+
+    return merged.sort((a, b) => place(a) - place(b));
+  };
+
+  /** For what is being sent. It comes last even if this device's clock is behind the server's. */
+  const timeOfNewMessage = (conversationId: string) => {
+    const [newest] = (messageCacheRef.current[conversationId] || []).slice(-1);
+    return new Date(Math.max(Date.now(), newest ? new Date(newest.created_at).getTime() + 1 : 0)).toISOString();
   };
 
   const renderMessagesForConversation = (conversationId: string, sourceMessages: MessageRow[]) => {
@@ -8262,7 +8273,7 @@ export default function App() {
       sender_id: session.user.id,
       body_text: fallbackText,
       body_html: finalHtml,
-      created_at: new Date().toISOString(),
+      created_at: timeOfNewMessage(activeConversationId),
       edited_at: null,
       profiles: {
         display_name:
@@ -8528,7 +8539,7 @@ export default function App() {
       sender_id: session.user.id,
       body_text: stickerText,
       body_html: stickerHtml,
-      created_at: new Date().toISOString(),
+      created_at: timeOfNewMessage(activeConversationId),
       edited_at: null,
       profiles: {
         display_name:
