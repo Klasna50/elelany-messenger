@@ -129,7 +129,7 @@ final class PhoneCheck: XCTestCase {
             swipe(way, back: true, "3-\(11 + index * 2)-back-\(way.rawValue)")
         }
         tap(150, -566, "3-20-one-tap-photo")
-        tap(-30, 90, "3-21-menu")
+        tap(238, 84, "3-21-menu")
         tap(200, 450, "3-22-tap-on-the-photo")
     }
 }
