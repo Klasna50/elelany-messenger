@@ -1,0 +1,63 @@
+name: Try the phone app with made-up chats
+
+# Temporary, not for merging.
+on:
+  push:
+    branches:
+      - claude/project-thread-1pgwqo
+    paths:
+      - ".github/workflows/phone-check.yml"
+      - "phone-check/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-check
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          set -o pipefail
+          cp phone-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          npx cap sync ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+      - name: Walk through it
+        run: |
+          mkdir -p /tmp/shots
+          curl -sSfL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          (cd phone-check && /tmp/xcodegen/bin/xcodegen generate --quiet)
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0));
+            const phones = Object.values(devices).flat().filter((d) => /^iPhone/.test(d.name));
+            console.error(phones.map((d) => d.name).join(", "));
+            console.log(phones[0].udid)')
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" > /dev/null
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl spawn "$phone" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl install "$phone" build-ios/Build/Products/Debug-iphonesimulator/App.app
+          xcodebuild test -project phone-check/PhoneCheck.xcodeproj -scheme PhoneCheck \
+            -destination "id=$phone" -derivedDataPath build-check > check.log 2>&1 || true
+          grep -E "error:|Test Case|TEST " check.log | cut -c1-300
+      - name: Print the pictures
+        if: always()
+        run: |
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
+          for f in /tmp/shots/*.txt; do echo "TREE $(basename "$f")"; cut -c1-200 "$f" | head -150; done
