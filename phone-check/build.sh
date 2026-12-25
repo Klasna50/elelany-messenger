@@ -12,7 +12,7 @@ for site in ${SITES:-new released nozoom}; do
   git -C "$repo" archive "${NEW:-HEAD}" src public index.html package.json tailwind.config.js postcss.config.js vite.config.ts tsconfig.json tsconfig.node.json | tar -x -C "$work"
   cp "$here/supabaseClient.ts" "$work/src/supabaseClient.ts"
   python3 "$here/ways.py" $site "$work/src"
-  if [ $site = nozoom ]; then echo "html { touch-action: manipulation; }" >> "$work/src/index.css"; fi
+  if [ $site = nozoom ]; then echo 'window.addEventListener("click", (event) => { if ((event.target as Element).closest("button")) event.preventDefault(); });' >> "$work/src/secondTap.ts"; fi
   ln -s "$repo/node_modules" "$work/node_modules"
   (cd "$work" && npx vite build --logLevel error)
   cp -r "$work/dist" "$out/$site"

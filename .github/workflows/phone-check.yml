@@ -142,7 +142,7 @@ jobs:
           cut_film() { pkill -INT -f "simctl io" || true; sleep 5; }
           for name in ${{ inputs.tests || 'rest new home' }}; do
             ports=4173
-            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ports="${{ inputs.ports || '4173' }}" ;; keys) test=testKeyboard ports="${{ inputs.ports || '4173 4174 4175 4176' }}" ;; twice) test=testTwice ports="${{ inputs.ports || '4173' }}" ;; esac
+            case $name in new) test=testNew ;; rest) test=testRest ;; home) test=testHomeScreen ports="${{ inputs.ports || '4173' }}" ;; keys) test=testKeyboard ports="${{ inputs.ports || '4173 4174 4175 4176' }}" ;; twice) test=testTwice ports="${{ inputs.ports || '4173' }}" ;; back-*) test=testBack ports="${{ inputs.ports || '4173' }}"; echo ${name#back-} > /tmp/this-pause ;; esac
             for port in $ports; do
               open_site $port
               film $name-$port; walk $test || true; cut_film

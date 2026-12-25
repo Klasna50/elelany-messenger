@@ -267,6 +267,19 @@ final class SafariWalk: XCTestCase {
     }
 
     /// Two quick taps, as people do out of habit.
+    /// Goes back from a chat with two taps, as fast as /tmp/this-pause says. Does Safari zoom in?
+    func testBack() {
+        let read = { (path: String) in ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let site = read("/tmp/this-site"), pause = Double(read("/tmp/this-pause")) ?? 80
+        let tag = "back-\(site)-\(Int(pause))"
+        guard begin(tag, on: site) else { return }
+        press("mira", "\(tag)-02-chat", then: "composer", quiet: true)
+        let before = page()?.height ?? 0
+        twice("back", "\(tag)-03-list", pause: pause / 1000)
+        let after = page()?.height ?? 0
+        say("BACK on \(site) with \(Int(pause)) ms: \(after < before * 0.9 ? "ZOOMED" : "no zoom") (\(Int(before)) to \(Int(after)))")
+    }
+
     func testTwice() {
         let site = ((try? String(contentsOfFile: "/tmp/this-site", encoding: .utf8)) ?? "4173").trimmingCharacters(in: .whitespacesAndNewlines)
         guard begin("twice-\(site)", on: site) else { return }
