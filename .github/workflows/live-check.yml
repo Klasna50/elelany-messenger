@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   look:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Which files does it name?
@@ -27,7 +27,7 @@ jobs:
           done
       - name: How does it look?
         run: |
-          mkdir -p /tmp/look && cd /tmp/look && npm init -y > /dev/null && npm install --silent playwright@1.56.1 && npx playwright install --with-deps webkit chromium > /tmp/install.log 2>&1 || tail -5 /tmp/install.log
+          mkdir -p /tmp/look && cd /tmp/look && npm init -y > /dev/null && npm install --silent playwright@1.66.1 && npx playwright install --with-deps webkit chromium > /tmp/install.log 2>&1 || tail -5 /tmp/install.log
           cat > look.js <<'JS'
           const { webkit, chromium, devices } = require("playwright");
           (async () => {
