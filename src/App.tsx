@@ -25,6 +25,7 @@ import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
+import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
 import pinkHeart from "./assets/stickers/sticker-pink-heart.png";
@@ -2204,8 +2205,7 @@ function MessageBubble({
       data-message-id={message.id}
       className={`group my-2 flex flex-wrap items-start gap-2 max-md:relative ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
-        // The second tap of a double tap would hide the buttons again.
-        if (onTouchScreen() && event.detail < 2 && !(event.target as Element).closest("a, button")) toggleTapped("message");
+        if (onTouchScreen() && !isRepeatedTap() && !(event.target as Element).closest("a, button")) toggleTapped("message");
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
@@ -6587,9 +6587,8 @@ export default function App() {
 
   // One button changes between the keyboard and the picker, which takes its place.
   const keepPickerRef = useRef(() => {});
-  const togglePhonePicker = (event: React.MouseEvent) => {
-    // The second tap of a double tap would change it back.
-    if (event.detail > 1) return;
+  const togglePhonePicker = () => {
+    if (isRepeatedTap()) return;
     if (openPicker) {
       openKeyboard(() => restoreSavedEditorSelection() || focusEditor());
       return;
