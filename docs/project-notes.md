@@ -241,6 +241,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - `ios/` and `android/` wrap the same web build as the website and the desktop apps. App id `com.elelany.messenger`; it can never change once it is in a store. iPhone only, no iPad layout yet.
 - Capacitor 9 needs Node 24 and Xcode 27. `npm run phone:sync` builds the web app and copies it into both projects. The version comes from `package.json`, the build number from the workflow run.
 - `.github/workflows/phone-apps.yml` builds both on a pull request and opens each on a simulated phone, with a screenshot attached to the run. It publishes nothing and does not touch the release workflow.
+- `.github/workflows/testflight.yml` signs the iPhone app and sends it to TestFlight for the account holder only, never to the App Store. It needs the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (a team key with Admin access) and `APPLE_TEAM_ID`. The app itself has to be created once by hand in App Store Connect; Apple offers no other way.
 - Use `src/platform.ts` to tell where the app runs. Android serves the app from `https://localhost`, so "the address starts with http" does not mean "this is the website".
 - Capacitor packages are dev dependencies on purpose, so electron-builder does not pack them into the desktop apps.
 - Icons and launch pictures: `python3 build/make_mobile_icons.py`.

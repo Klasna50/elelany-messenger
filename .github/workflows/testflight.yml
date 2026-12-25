@@ -1,0 +1,148 @@
+name: Send iPhone app to TestFlight
+
+# Builds the iPhone app, signs it with Apple and sends it to TestFlight, where
+# only the people of the Apple account get it. It never sends anything to the
+# App Store. Apple's side of it is in build/app-store-connect.mjs.
+#
+# This repository is public and so are these logs. Every job hides the names and
+# emails of the Apple account first, and the signed app is not kept with the run.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/project-thread-1pgwqo
+    paths:
+      - ".github/workflows/testflight.yml"
+      - "build/app-store-connect.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      destination: ${{ steps.prepare.outputs.destination }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check the Apple key and register the app
+        id: prepare
+        run: node build/app-store-connect.mjs prepare
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+
+  build:
+    needs: check
+    # Capacitor 9 needs Xcode 27, which has its own machine image.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    outputs:
+      number: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Hide names and emails in this log
+        run: node build/app-store-connect.mjs mask
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+
+      - run: npm ci
+
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      # Without them the app opens but can never sign anyone in.
+      - name: Check the bundle has Supabase keys
+        run: |
+          if ! grep -rq "supabase.co" dist/assets/*.js; then
+            echo "::error::Built bundle contains no Supabase URL. Check the VITE_SUPABASE_* secrets."
+            exit 1
+          fi
+
+      - run: npx cap sync ios
+
+      # Not signed yet: signing here would need a development certificate and a
+      # registered iPhone. The next step signs it the way TestFlight wants.
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild archive -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Elelany.xcarchive" \
+            MARKETING_VERSION="$(node -p "require('./package.json').version")" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning: .*App/|ARCHIVE"
+
+      - name: Sign it and send it to Apple
+        run: |
+          set -o pipefail
+          node build/app-store-connect.mjs key-file "$RUNNER_TEMP/key.p8"
+          cat > "$RUNNER_TEMP/options.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$DESTINATION</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Elelany.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
+            -authenticationKeyID "$(echo "$ASC_KEY_ID" | tr -d '[:space:]')" \
+            -authenticationKeyIssuerID "$(echo "$ASC_ISSUER_ID" | tr -d '[:space:]')" 2>&1 \
+            | grep -E "error|Error|EXPORT|Upload|upload|Progress"
+        env:
+          DESTINATION: ${{ needs.check.outputs.destination }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+
+      - name: Delete the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"
+
+  testers:
+    needs: [check, build]
+    if: needs.check.outputs.destination == 'upload'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Invite the account holder and wait for TestFlight
+        run: node build/app-store-connect.mjs testers ${{ needs.build.outputs.number }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
