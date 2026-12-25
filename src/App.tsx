@@ -2991,6 +2991,8 @@ export default function App() {
   const activeAvatarUrl = activeIsGroup ? getConversationAvatarUrl(activeConversation) : getAvatarUrl(activeOtherUser);
 
   const showPane = (pane: "list" | "chat") => {
+    // Whoever was typing here is leaving: put the keyboard away.
+    if (pane !== mobilePaneRef.current && onPhoneLayout()) (document.activeElement as HTMLElement | null)?.blur();
     mobilePaneRef.current = pane;
     setMobilePane(pane);
   };
