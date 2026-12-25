@@ -12918,7 +12918,7 @@ export default function App() {
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 max-md:pb-[max(16px,env(safe-area-inset-bottom))] max-md:pt-[max(16px,env(safe-area-inset-top))]">
             {/* The pictures get what the screen leaves, and show the upper part, where the face is. A phone's camera is upright, and
                 its picture used to push the buttons off the screen. */}
-            <div className="grid max-h-full w-full max-w-[760px] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[28px] bg-white shadow-2xl">
+            <div className="grid max-h-full w-full max-w-[760px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[28px] bg-white shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                 <div className="min-w-0">
                   <div className="truncate text-[18px] font-bold text-slate-900">
@@ -12938,7 +12938,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => endCall(true)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
+                  className="ml-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
                   aria-label="Close call"
                 >
                   ✕
@@ -12948,7 +12948,7 @@ export default function App() {
               <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
               <div className="min-h-0 bg-slate-950 p-4">
-                <div className="grid h-full auto-rows-[minmax(0,1fr)] gap-3 md:grid-cols-2">
+                <div className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-1 gap-3 md:grid-cols-2">
                   <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
                     {callMode === "video" && remoteStreamRef.current ? (
                       <video ref={remoteVideoRef} autoPlay playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
