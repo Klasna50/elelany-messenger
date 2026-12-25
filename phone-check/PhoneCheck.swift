@@ -1,78 +1,71 @@
 import XCTest
 
 /// Temporary: walks through the app on a simulated iPhone, with made-up chats, and takes pictures.
+/// It taps on places instead of looking elements up, because reading a web page's elements is slow.
 final class PhoneCheck: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.elelany.messenger")
-    var web: XCUIElement { app.webViews.firstMatch }
+    var size = CGSize.zero
 
-    override func setUp() { continueAfterFailure = true }
+    override func setUp() {
+        continueAfterFailure = true
+        size = XCUIScreen.main.screenshot().image.size
+        app.launch()
+        sleep(8)
+    }
+
+    func say(_ text: String) { print("STEP \(Date()) \(text)") }
 
     func shot(_ name: String) {
         let image = XCUIScreen.main.screenshot().image
-        let size = CGSize(width: 390, height: 390 * image.size.height / image.size.width)
+        let small = CGSize(width: 300, height: 300 * image.size.height / image.size.width)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.6) { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
+        let jpeg = UIGraphicsImageRenderer(size: small, format: format).jpegData(withCompressionQuality: 0.55) { _ in
+            image.draw(in: CGRect(origin: .zero, size: small))
         }
         try? jpeg.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).jpg"))
+        say("picture \(name)")
     }
 
-    func dump(_ name: String) {
-        try? app.debugDescription.write(toFile: "/tmp/shots/\(name).txt", atomically: true, encoding: .utf8)
+    /// Below zero counts from the right or the bottom edge.
+    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: x < 0 ? size.width + x : x, dy: y < 0 ? size.height + y : y))
     }
 
-    func find(_ start: String) -> XCUIElement {
-        web.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR placeholderValue BEGINSWITH %@", start, start)).firstMatch
-    }
-
-    @discardableResult
-    func tap(_ start: String) -> Bool {
-        let element = find(start)
-        guard element.waitForExistence(timeout: 8) else { XCTFail("not found: \(start)"); return false }
-        element.tap()
+    func tap(_ x: CGFloat, _ y: CGFloat, _ name: String) {
+        at(x, y).tap()
         sleep(2)
-        return true
+        shot(name)
+    }
+
+    func swipe(_ from: CGFloat, _ to: CGFloat, _ name: String) {
+        at(from, 420).press(forDuration: 0.05, thenDragTo: at(to, 420))
+        sleep(2)
+        shot(name)
     }
 
     func test1Chat() {
-        app.launch()
-        XCTAssert(web.waitForExistence(timeout: 30))
-        sleep(5)
-        shot("1-list"); dump("1-list")
-        tap("Mira")
-        shot("2-chat"); dump("2-chat")
-        let box = web.textViews.firstMatch
-        if box.exists { box.tap() } else { XCTFail("no message box") }
-        sleep(2)
-        shot("3-keyboard")
-        app.typeText("Hello from the simulated iPhone")
+        shot("01-list")
+        tap(180, 508, "02-one-tap-chat")
+        tap(180, -114, "03-keyboard")
+        app.typeText("Hello")
         sleep(1)
-        shot("4-typed")
-        tap("Send")
-        shot("5-sent")
-        sleep(4)
-        shot("6-answer")
+        shot("04-typed")
+        swipe(1, 330, "05-swiped-back")
+        swipe(-1, 60, "06-swiped-forward")
+        swipe(1, 330, "07-back-again")
+        tap(201, -53, "08-calls")
+        tap(-86, -53, "09-settings")
     }
 
-    func test2SmallField() {
-        app.launch()
-        XCTAssert(web.waitForExistence(timeout: 30))
-        sleep(4)
-        tap("Add contact")
-        tap("Their email address")
-        shot("7-small-field"); dump("7-small-field")
-    }
-
-    func test3SignIn() {
-        app.launch()
-        XCTAssert(web.waitForExistence(timeout: 30))
-        sleep(4)
-        tap("Sign out")
-        shot("8-signed-out"); dump("8-signed-out")
-        let password = web.secureTextFields.firstMatch
-        if password.waitForExistence(timeout: 5) { password.tap() }
-        sleep(2)
-        shot("9-password")
+    func test2Photo() {
+        tap(180, 606, "10-group")
+        tap(150, -566, "11-one-tap-photo")
+        swipe(1, 330, "12-photo-closed")
+        swipe(-1, 60, "13-photo-again")
+        swipe(1, 330, "14-photo-closed-again")
+        swipe(1, 330, "15-list")
+        tap(150, 190, "16-search")
     }
 }

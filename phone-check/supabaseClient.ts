@@ -78,6 +78,27 @@ say(C_GROUP, JONAS, 284, img(photo()), "Attachment");
 say(C_GROUP, ME, 283, img(photo("#8a6fc0")), "Attachment");
 say(C_GROUP, ME, 280, "Perfect, thank you both!");
 db.reactions.push({ id: id(801), message_id: db.messages[2].id, user_id: ME, emoji: "❤️", created_at: ago(78) });
+db.reactions.push({ id: id(802), message_id: db.messages[1].id, user_id: MIRA, emoji: "👍", created_at: ago(70) });
+
+// More chats than fit on the screen, and some calls.
+["Lena", "Tom", "Ada", "Nils", "Sara", "Omar", "Ivy", "Paul"].forEach((name, i) => {
+  const who = id(20 + i), chat = id(120 + i);
+  db.profiles.push({ id: who, display_name: name, avatar_url: face(name[0], ["#fbbf24", "#60a5fa", "#a3e635", "#f472b6"][i % 4], "#64748b") });
+  db.conversations.push({ id: chat, title: name, type: "direct", is_public: false, direct_key: [ME, who].sort().join(":"), created_by: ME, owner_id: ME, created_at: ago(9000) });
+  [ME, who].forEach((user_id) => db.conversation_members.push({ conversation_id: chat, user_id, created_at: ago(9000) }));
+  say(chat, who, 60 * 24 * (i + 1), `Message from ${name}.`);
+});
+const call = (nr: number, chat: string, caller: string, mode: string, min: number, answer = "", seconds = 0, reason = "") => {
+  const at = (extra: number) => new Date(Date.now() - min * 60000 + extra * 1000).toISOString();
+  db.calls.push({ id: id(nr), conversation_id: chat, caller_id: caller, mode, status: "ended", created_at: at(0), ended_at: at(9 + seconds) });
+  if (answer) db.call_signals.push({ id: id(nr + 100), call_id: id(nr), conversation_id: chat, sender_id: caller, recipient_id: null, type: answer, payload: reason ? { reason } : {}, created_at: at(9) });
+};
+call(700, C_MIRA, MIRA, "video", 50);
+call(701, C_MIRA, ME, "voice", 200, "call-accepted", 754);
+call(702, id(120), id(20), "voice", 60 * 24, "call-accepted", 41);
+call(703, id(121), ME, "video", 60 * 24 * 3);
+call(704, id(122), id(22), "voice", 60 * 24 * 4, "call-declined");
+call(705, C_MIRA, MIRA, "voice", 60 * 24 * 12, "call-declined", 0, "busy");
 
 
 const session = () => ({ access_token: "demo", refresh_token: "demo", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
