@@ -1,7 +1,7 @@
 """Temporary: walks through the Android app on a simulated phone, with made-up chats.
 The page itself tells where things are (watch.js, by way of /tmp/where.json)."""
 import io, json, re, subprocess, sys, time
-from PIL import Image
+from PIL import Image, ImageStat
 
 ADB = sys.argv[1]
 APP = "com.elelany.messenger"
@@ -175,6 +175,72 @@ if "fonts" in sys.argv:
             say(f"start {n}: {provider} {counts} from {first:.1f} to {last:.1f} s")
     sys.exit(0)
 
+if "return" in sys.argv:
+    # The app once stayed white when it was opened again after 20 seconds.
+    adb("reverse", "tcp:4173", "tcp:4173")
+    adb("logcat", "-b", "events", "-c")
+    adb("logcat", "-G", "16M")
+    say("Android " + shell("getprop", "ro.build.version.release") + ", " + shell("cat", "/proc/meminfo").split("\n")[0])
+    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    wait_for("mira")
+    time.sleep(4)
+    settle()
+    ratio = page()["ratio"]
+
+    def drawn():
+        """How much there is to see between the phone's own bars. An empty page has next to nothing."""
+        picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("L")
+        wide, high = picture.size
+        return round(ImageStat.Stat(picture.crop((0, high // 8, wide, high * 7 // 8))).stddev[0], 1)
+
+    def asleep(pids):
+        """When Android put these processes to sleep and woke them up."""
+        lines = shell("logcat", "-b", "events", "-d", "-v", "time").splitlines()
+        return [re.sub(r"^\S+ (\S+) ./(\w+)\s*\([ \d]+\): ", r"\1 \2 ", x)[:90] for x in lines if re.search(r"am_(un)?freeze", x) and any(p and f"[{p}," in x for p in pids)][-6:]
+
+    number = 0
+    for place, ways in (("list", ("home", "back")), ("activity", ("home", "back")), ("chat", ("home",))):
+        if place == "activity":
+            shell("input", "tap", str(round(204 * ratio)), str(round(top + 383 * ratio)))
+            time.sleep(2)
+        if place == "chat":
+            shell("input", "tap", str(round(80 * ratio)), str(round(top + 383 * ratio)))
+            time.sleep(2)
+            press("mira", "w-chat")
+        shot(f"w-{place}")
+        for way in ways:
+            for away in (3, 13, 22, 40):
+                number += 1
+                before = (pid(), page_process())
+                shell("input", "keyevent", "3" if way == "home" else "4")
+                time.sleep(away)
+                shell("am", "start", "-n", f"{APP}/.MainActivity")
+                seen = []
+                for wait in (1.5, 3, 6):
+                    time.sleep(wait)
+                    seen.append(drawn())
+                    if seen[-1] > 5:
+                        break
+                alive, after = fresh(), (pid(), page_process())
+                say(f"round {number}: {place}, left by {way} for {away} s, seen {seen}, the page {'answers' if alive else 'IS SILENT'}, processes {before}{' stayed' if before == after else f' became {after}'}, sleep {asleep(before)}")
+                if seen[-1] <= 5:
+                    shot(f"w-{number}-white")
+                    shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+                    time.sleep(3)
+                    say(f"round {number}: after a touch {drawn()}, tapped {page()['tapped']}")
+                    shell("input", "keyevent", "3")
+                    time.sleep(3)
+                    shell("am", "start", "-n", f"{APP}/.MainActivity")
+                    time.sleep(5)
+                    say(f"round {number}: opened once more {drawn()}")
+                    if drawn() <= 5:
+                        shell("am", "force-stop", APP)
+                        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+                        wait_for("mira")
+                        time.sleep(4)
+                        say(f"round {number}: started anew {drawn()}")
+    sys.exit(0)
+
 if "renderer" in sys.argv:
     adb("root")
     time.sleep(6)
@@ -337,11 +403,8 @@ if not wait_for("mira"):
     sys.exit(1)
 film = subprocess.Popen([ADB, "shell", "screenrecord", "--time-limit", "100", "--size", "540x1200", "--bit-rate", "1500000", "/sdcard/film.mp4"])
 time.sleep(5)
+settle()
 ratio = page()["ratio"]
-shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
-time.sleep(1.5)
-if page()["tapped"]:
-    top = (110 - page()["tapped"][1]) * ratio
 say(f"the page begins at {top / ratio}, ratio {ratio}, tapped {page()['tapped']}")
 shot("01-list", 412)
 if "photos" not in sys.argv:
