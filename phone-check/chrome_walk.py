@@ -79,7 +79,7 @@ def walk(tag, site):
         shot(f"{tag}-00-nothing")
         say("the page has not come up")
         return
-    time.sleep(4)
+    time.sleep(8)
     shot(f"{tag}-01-list", 412)
     ratio = page()["ratio"]
     tap(250 * ratio, 150 * ratio)
