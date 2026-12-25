@@ -1,6 +1,11 @@
+import { canMove } from "./messageMotion";
+
 /** Nearer to the end than this counts as reading the newest message. */
 const AT_THE_END = 60;
 const OWN_MS = 400;
+/** The list has come to rest when it has not moved for so long. A smooth scroll may take a while to set out. */
+const REST_MS = 150;
+const SET_OUT_MS = 600;
 
 /**
  * Keeps the place in a phone's chat. What is above the message box stays above it when the keyboard, the
@@ -8,8 +13,8 @@ const OWN_MS = 400;
  * it when pictures turn up late: only the reader, or a jump to another message, leads away from there.
  */
 export function followNewest(list: HTMLElement, content: Element) {
-  const fromEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight;
-  const rows = () => [...content.children] as HTMLElement[];
+  const end = () => list.scrollHeight - list.clientHeight;
+  const fromEnd = () => end() - list.scrollTop;
   const since = Date.now();
 
   let follows = !list.scrollTop || fromEnd() < AT_THE_END;
@@ -20,15 +25,11 @@ export function followNewest(list: HTMLElement, content: Element) {
   let lastTouch = 0;
   let lastMove = 0;
   let fingers = 0;
+  // Where a smooth scroll is going.
+  let goal: number | null = null;
+  let patience = REST_MS;
   let rest = 0;
   let stopped = false;
-  // Where everything stood, to tell what has moved.
-  let top = list.scrollTop;
-  const places = new WeakMap<HTMLElement, number>();
-  const remember = () => {
-    top = list.scrollTop;
-    rows().forEach((row) => places.set(row, row.offsetTop));
-  };
 
   const own = (ms = OWN_MS) => {
     ownUntil = Date.now() + ms;
@@ -45,27 +46,31 @@ export function followNewest(list: HTMLElement, content: Element) {
   const onceAtRest = () => {
     window.clearTimeout(rest);
     rest = window.setTimeout(() => {
+      goal = null;
+      patience = REST_MS;
       if (!height) return;
       if (fromEnd() < AT_THE_END) follows = true;
       if (follows) goBack();
       away = fromEnd();
-    }, 150);
+    }, patience);
   };
 
-  /** Resolves once neither a finger nor its swing moves the list. Until then an iPhone ignores any other place. */
-  const atRest = () =>
+  const once = (ready: () => boolean) =>
     new Promise<void>((done) => {
       const look = () => {
-        if (stopped || (!fingers && Date.now() - lastMove > 120)) done();
+        if (stopped || ready()) done();
         else window.setTimeout(look, 40);
       };
       look();
     });
+  /** Resolves once neither a finger nor its swing moves the list. Until then an iPhone ignores any other place. */
+  const atRest = () => once(() => !fingers && Date.now() - lastMove > 120);
 
   const onScroll = () => {
     lastMove = Date.now();
-    top = list.scrollTop;
-    if (Date.now() < ownUntil) {
+    patience = REST_MS;
+    // The observer below hears of a new size later than this.
+    if (Date.now() < ownUntil || list.clientHeight !== height) {
       own();
       onceAtRest();
       return;
@@ -80,6 +85,7 @@ export function followNewest(list: HTMLElement, content: Element) {
   const onTouchMove = () => {
     lastTouch = Date.now();
     ownUntil = 0;
+    goal = null;
   };
   const onWheel = () => {
     ownUntil = 0;
@@ -94,7 +100,6 @@ export function followNewest(list: HTMLElement, content: Element) {
     if (height === before) away = fromEnd();
     // At once, so that nobody sees it move.
     else goBack();
-    remember();
     onceAtRest();
   });
   sizes.observe(list);
@@ -123,20 +128,26 @@ export function followNewest(list: HTMLElement, content: Element) {
     /** The app is about to show another message. */
     leave: () => {
       follows = false;
+      goal = null;
       own(1000);
       onceAtRest();
     },
-    /** Shows the newest message at once, and tells how far up that has moved everything else. */
-    toEnd: () => {
-      const before = top;
+    /** Goes to the newest message, and resolves once it is there. */
+    toEnd: (gently = true) => {
+      const way = fromEnd();
       follows = true;
       own(1000);
-      list.scrollTop = list.scrollHeight;
+      // The message box may have changed its size in the same moment, which must not end a smooth scroll.
       height = list.clientHeight;
-      const moved = new Map(rows().map((row) => [row, (places.get(row) ?? row.offsetTop) - before - (row.offsetTop - list.scrollTop)]));
-      remember();
+      if (way > 0 && goal !== end()) {
+        const smooth = gently && canMove() && way < height * 1.5;
+        goal = smooth ? end() : null;
+        patience = smooth ? SET_OUT_MS : REST_MS;
+        list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      }
       onceAtRest();
-      return moved;
+      const latest = Date.now() + 1000;
+      return once(() => fromEnd() <= 1 || Date.now() > latest);
     },
     atRest,
     /** `added` pixels of older messages have come in above, and the list was moved on by as much. */

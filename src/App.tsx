@@ -20,7 +20,7 @@ import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest } from "./followNewest";
 import { afterKeyboardCame } from "./keyboardSpace";
-import { rearrange, takeOff } from "./messageMotion";
+import { appear, fly, takeOff } from "./messageMotion";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -3535,7 +3535,11 @@ export default function App() {
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      if (newestRef.current ? newestRef.current.follows() : distanceFromBottom < 600) scrollToConversationBottom("auto");
+      if (newestRef.current ? newestRef.current.follows() : distanceFromBottom < 600) {
+        // On a phone the picture of a new message makes room for itself gently. One further up has pushed everything away.
+        const isNew = newestRef.current?.canGlide() && messagesEndRef.current?.previousElementSibling?.contains(target);
+        scrollToConversationBottom(isNew ? "smooth" : "auto");
+      }
     };
 
     // "load" doesn't bubble, so listen in the capture phase.
@@ -4801,6 +4805,11 @@ export default function App() {
   const scrollToConversationBottom = (behavior: ScrollBehavior = "smooth") => {
     newestRef.current?.follow();
     window.requestAnimationFrame(() => {
+      if (newestRef.current) {
+        void newestRef.current.toEnd(behavior === "smooth");
+        return;
+      }
+
       const scroller = messagesScrollRef.current;
       if (!scroller) {
         messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
@@ -8272,7 +8281,7 @@ export default function App() {
     if (phoneLayout && editorRef.current) takeOffRef.current = { id: tempId, from: takeOff(editorRef.current) };
     addPendingTextMessage(activeConversationId, optimisticMessage);
     setConversationMessages(activeConversationId, [optimisticMessage]);
-    scrollToConversationBottom("auto");
+    scrollToConversationBottom(phoneLayout ? "smooth" : "auto");
 
     clearEditor();
     setTypingStatus(false);
@@ -9404,7 +9413,7 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
 
-  // On a phone the chat glides when something comes or goes, and what is sent sets out from the message box.
+  // On a phone the chat glides up for whatever comes, and what is sent sets out from the message box.
   useLayoutEffect(() => {
     const before = shownRef.current;
     const message = shownMessages[shownMessages.length - 1] as LocalPendingMessage | undefined;
@@ -9424,10 +9433,11 @@ export default function App() {
     if (sent) takeOffRef.current = null;
     if (!phoneLayout || !list?.clientHeight || !newest?.follows()) return;
     if (sent) {
-      rearrange(list, newest.toEnd(), sent, start.from);
+      fly(start.from, list, sent, newest.toEnd());
     } else if (shown.chat === before.chat && newest.canGlide() && (shown.count !== before.count || shown.separator !== before.separator)) {
-      const isNew = shown.count > before.count && shown.newest !== before.newest;
-      rearrange(list, newest.toEnd(), isNew ? (messagesEndRef.current?.previousElementSibling as HTMLElement | null) : null);
+      const last = messagesEndRef.current?.previousElementSibling;
+      if (last && shown.count > before.count && shown.newest !== before.newest) appear(list, last);
+      void newest.toEnd();
     }
   }, [shownMessages, pendingUploadsForActiveConversation, displayedUnreadSeparatorMessageId]);
 

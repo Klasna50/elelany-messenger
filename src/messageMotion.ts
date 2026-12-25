@@ -1,48 +1,27 @@
 /**
- * How messages arrive in a phone's chat, after Apple's Messages: the chat glides up to make room, and what
- * was written leaves the message box and becomes its bubble on the way. Only transforms and opacity change,
- * because a phone draws those by itself, however busy the app is.
+ * How messages arrive in a phone's chat, after Apple's Messages: what was written leaves the message box and
+ * becomes its bubble on the way, while the chat scrolls up to make room for it (`followNewest`).
+ *
+ * Only transforms and opacity change here, because a phone draws those by itself, however busy the app is.
+ * But never use them to make up for a new scroll position: an iPhone shows that one a few pictures later than
+ * everything else, so the whole chat would jump down first.
  */
 
-const MS = 480;
-/** The curve of an iPhone's own keyboard: off at once, and a long, soft end. */
-const GENTLE = "cubic-bezier(0.38, 0.7, 0.125, 1)";
+const MS = 450;
+/** Sets out like the iPhone's own scrolling beside it, and arrives more softly. */
+const GENTLE = "cubic-bezier(0.3, 0.25, 0.15, 1)";
 
 const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-/** Without `clip`, whatever glides in from below would make the list longer for a moment. */
-const canMove = () => !lessMotion.matches && CSS.supports("overflow", "clip");
+export const canMove = () => !lessMotion.matches;
 
-const gliding = new WeakMap<Element, Animation>();
 const flying = new Set<() => void>();
-let clipping = 0;
 
-/** The next message may come while everything still glides for the last one. */
-const stillToGo = (element: HTMLElement) =>
-  gliding.get(element)?.playState === "running" ? new DOMMatrix(getComputedStyle(element).transform).m42 : 0;
-
-/** Lets an element arrive at its place from `way` pixels below. */
-function glide(element: HTMLElement, way: number) {
-  gliding.get(element)?.cancel();
-  gliding.set(element, element.animate([{ transform: `translateY(${way}px)`, easing: GENTLE }, { transform: "none" }], MS));
-}
-
-/** What has moved in view glides to its new place, and the newest message comes in from below. */
-function makeRoom(list: HTMLElement, moved: Map<HTMLElement, number>, newest?: HTMLElement | null) {
-  const inView = [...moved].flatMap(([row, by]): [HTMLElement, number][] => {
-    // Coming from far up, only the last bit of the way is shown.
-    const way = (newest && by > list.clientHeight ? newest.offsetHeight + 40 : by) + stillToGo(row);
-    // Nothing has to make room in a chat that does not fill the screen yet.
-    if (row === newest) return [[row, way || 48]];
-    return Math.abs(way) >= 1 && row.offsetTop + row.offsetHeight + Math.max(way, 0) > list.scrollTop - 40 ? [[row, way]] : [];
-  });
-  const content = inView[0]?.[0].parentElement;
-  if (!content) return;
-
-  content.style.overflowY = "clip";
-  window.clearTimeout(clipping);
-  clipping = window.setTimeout(() => (content.style.overflowY = ""), MS + 50);
-  inView.forEach(([row, way]) => glide(row, way));
-  return newest?.animate([{ opacity: 0 }, { opacity: 1 }], MS / 2);
+/** What comes in does not pop up. It rises too as long as the chat does not fill the screen, and so does not scroll. */
+export function appear(list: HTMLElement, message: Element) {
+  if (!canMove()) return;
+  const room = list.getBoundingClientRect().bottom - message.getBoundingClientRect().bottom;
+  message.animate([{ opacity: 0 }, { opacity: 1 }], MS / 2);
+  message.animate([{ transform: `translateY(${Math.min(48, Math.max(0, room))}px)`, easing: GENTLE }, { transform: "none" }], MS);
 }
 
 /** Where the text stands in the message box. To be asked before the box is emptied. */
@@ -59,12 +38,21 @@ export function takeOff(editor: HTMLElement) {
   return { editor, height: box.height, text, emoji };
 }
 
-/** The way of one message from the message box to its place. The list hides what lies outside of it, so a copy goes. */
-function flight(start: ReturnType<typeof takeOff>, list: HTMLElement, message: HTMLElement) {
+/**
+ * Lets a new message travel from the message box to its place. The list hides whatever lies outside of it, so a
+ * copy goes, and makes way for the real one once the list is `there` too.
+ */
+export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, message: HTMLElement, there: Promise<void>) {
   const copy = message.querySelector<HTMLElement>(".message-copy");
   const bubble = copy?.parentElement;
-  if (!copy || !bubble) return undefined;
+  const content = message.parentElement;
+  if (!canMove() || !copy || !bubble || !content) return;
+  // One that is still on its way has all but arrived.
+  flying.forEach((land) => land());
 
+  // The list still has to scroll up by this much.
+  const below = Math.max(0, list.scrollHeight - list.clientHeight - list.scrollTop);
+  const top = list.getBoundingClientRect().top;
   const goal = bubble.getBoundingClientRect();
   const words = copy.getBoundingClientRect();
   const hasBubble = bubble.classList.contains("mine-message-bubble");
@@ -75,13 +63,17 @@ function flight(start: ReturnType<typeof takeOff>, list: HTMLElement, message: H
   const from = emoji?.height ? start.emoji : start.text;
   const to = emoji?.height ? emoji : words;
   const x = from.x - goal.left - size * (to.left - goal.left);
-  const y = from.y - goal.top - size * (to.bottom - goal.top);
+  const y = from.y - (goal.top - below) - size * (to.bottom - goal.top);
 
+  // Everything below the name of the chat, which a long message must not cover.
+  const sky = document.createElement("div");
   const ghost = document.createElement("div");
   const riser = document.createElement("div");
+  sky.append(ghost);
   ghost.append(riser);
-  ghost.ariaHidden = "true";
-  ghost.style.cssText = `position:fixed;z-index:40;pointer-events:none;background:none!important;left:${goal.left}px;top:${goal.top}px;width:${goal.width}px;height:${goal.height}px`;
+  sky.ariaHidden = "true";
+  sky.style.cssText = `position:fixed;inset:${top}px 0 0;overflow:hidden;z-index:40;pointer-events:none;background:none!important`;
+  ghost.style.cssText = `position:absolute;left:${goal.left}px;top:${goal.top - below - top}px;width:${goal.width}px;height:${goal.height}px`;
   riser.style.cssText = "height:100%;transform-origin:0 0";
   const layer = (withText: boolean, style = "") => {
     const part = bubble.cloneNode(withText) as HTMLElement;
@@ -91,44 +83,32 @@ function flight(start: ReturnType<typeof takeOff>, list: HTMLElement, message: H
   };
   const paint = hasBubble ? layer(false) : null;
   layer(true, "background:none!important;border-color:transparent!important;box-shadow:none!important");
+  (message.closest(".elelany-lato") || document.body).append(sky);
 
-  return (fadeIn?: Animation) => {
-    (message.closest(".elelany-lato") || document.body).append(ghost);
-    // Sideways a little sooner than up, which bends the way.
-    ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.25, 0.9, 0.3, 1)" }, { transform: "none" }], MS);
-    riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], MS);
-    paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], MS / 2);
-    const hidden = bubble.animate([{ opacity: 0 }, { opacity: 0 }], MS);
-    // "Type a message" comes back once the text has left.
-    start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: MS, pseudoElement: "::before" });
+  // Sideways a little sooner than up, which bends the way.
+  ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.25, 0.7, 0.2, 1)" }, { transform: "none" }], MS);
+  const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], MS);
+  paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], MS / 2);
+  // "Type a message" comes back once the text has left.
+  start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: MS, pseudoElement: "::before" });
+  message.animate([{ opacity: 0 }, { opacity: 1 }], MS);
+  // The real one would come back by itself if anything went wrong.
+  const hidden = bubble.animate([{ opacity: 0 }, { opacity: 0 }], MS * 5);
 
-    const height = list.clientHeight;
-    const room = new ResizeObserver(() => list.clientHeight !== height && land());
-    const land = () => {
-      flying.delete(land);
-      room.disconnect();
-      list.removeEventListener("touchmove", land);
-      hidden.cancel();
-      fadeIn?.finish();
-      ghost.remove();
-    };
-    flying.add(land);
-    // At once when its place changes otherwise.
-    room.observe(list);
-    list.addEventListener("touchmove", land, { passive: true });
-    hidden.onfinish = land;
+  const sizes = () => `${list.clientHeight} ${list.scrollHeight}`;
+  const before = sizes();
+  const land = () => {
+    if (!flying.delete(land)) return;
+    room.disconnect();
+    list.removeEventListener("touchmove", land);
+    hidden.cancel();
+    sky.remove();
   };
-}
-
-/**
- * Call it when something in the chat has just changed places, before anything is drawn. `newest` is a message that
- * was not there before, and `start` is where it was written.
- */
-export function rearrange(list: HTMLElement, moved: Map<HTMLElement, number>, newest?: HTMLElement | null, start?: ReturnType<typeof takeOff>) {
-  if (!canMove()) return;
-  // One that is still on its way has all but arrived.
-  flying.forEach((land) => land());
-  const setOut = newest && start && flight(start, list, newest);
-  const fadeIn = makeRoom(list, moved, newest);
-  setOut?.(fadeIn);
+  // At once when its place is no longer where it was.
+  const room = new ResizeObserver(() => sizes() !== before && land());
+  flying.add(land);
+  room.observe(list);
+  room.observe(content);
+  list.addEventListener("touchmove", land, { passive: true });
+  rise.onfinish = () => void there.then(land);
 }
