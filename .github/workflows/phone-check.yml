@@ -18,30 +18,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ios:
+  # Only this machine has the Xcode that the app needs. A simulated phone runs
+  # far too slowly on it, so the walk itself happens on another one.
+  build:
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      # Starting the phone takes minutes, so it does that while the app is built.
-      - name: Start the simulated iPhone
-        timeout-minutes: 5
-        run: |
-          phone=$(xcrun simctl list devices available -j | node -e '
-            const { devices } = JSON.parse(require("fs").readFileSync(0));
-            const phones = Object.values(devices).flat().filter((d) => /^iPhone/.test(d.name));
-            console.error(phones.map((d) => d.name).join(", "));
-            console.log((phones.find((d) => /^iPhone \d+$/.test(d.name)) || phones[0]).udid)')
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          xcrun simctl boot "$phone"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - name: Build the app with made-up chats
-        timeout-minutes: 12
         run: |
           set -o pipefail
           cp phone-check/supabaseClient.ts src/supabaseClient.ts
@@ -50,22 +39,50 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+          tar -czf app.tgz -C build-ios/Build/Products/Debug-iphonesimulator App.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-check-app
+          path: app.tgz
+          retention-days: 1
+
+  walk:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-check-app
       - name: Build the walk
         timeout-minutes: 8
         run: |
           set -o pipefail
+          tar -xzf app.tgz
           curl -sSfL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
           unzip -q /tmp/xcodegen.zip -d /tmp
           (cd phone-check && /tmp/xcodegen/bin/xcodegen generate --quiet)
+          xcodebuild -version
           xcodebuild build-for-testing -project phone-check/PhoneCheck.xcodeproj -scheme PhoneCheck \
-            -destination "id=$PHONE" -derivedDataPath build-check | grep -E "error:|BUILD"
-      - name: Wait for the phone
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-check | grep -E "error:|BUILD"
+      - name: Start the simulated iPhone
         timeout-minutes: 12
         run: |
-          xcrun simctl bootstatus "$PHONE" | tail -3
-          xcrun simctl spawn "$PHONE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-          xcrun simctl spawn "$PHONE" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
-          xcrun simctl install "$PHONE" build-ios/Build/Products/Debug-iphonesimulator/App.app
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0));
+            const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
+            console.error(phones.map((d) => `${d.name} (${d.system})`).join(", "));
+            const wanted = phones.filter((d) => /^iPhone \d+( Pro)?$/.test(d.name)).pop() || phones.pop();
+            console.error("Using", wanted.name, wanted.system);
+            console.log(wanted.udid)')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" | tail -2
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl spawn "$phone" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl install "$phone" App.app
           mkdir -p /tmp/shots
       - name: Walk through it
         timeout-minutes: 14
