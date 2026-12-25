@@ -1,5 +1,5 @@
 import { App as PhoneApp } from "@capacitor/app";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
@@ -20,6 +20,7 @@ import { CallsPanel } from "./CallsPanel";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest } from "./followNewest";
 import { afterKeyboardCame } from "./keyboardSpace";
+import { rearrange, takeOff } from "./messageMotion";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -946,8 +947,10 @@ type PendingUpload = {
   fileType: string;
   fileSize: number;
   previewUrl?: string;
-  status: "uploading" | "sending" | "error";
+  status: "uploading" | "error";
   error?: string;
+  /** Where the file is, once it has been uploaded. */
+  fileUrl?: string;
 };
 
 const STICKER_STORAGE_KEY = "elelany_custom_sticker_packs_v1";
@@ -1500,22 +1503,22 @@ function buildPendingAttachmentHtml({
   fileType: string;
   fileSize: number;
   previewUrl?: string;
-  status: "uploading" | "sending" | "error";
+  status: "uploading" | "error";
   error?: string;
 }): string {
   const safeName = escapeHtml(displayFileName(fileName));
   const safeSize = escapeHtml(formatFileSize(fileSize));
   const safeType = escapeHtml(fileType || "file");
   const typeLabel = [safeType.split("/")[0].toUpperCase(), safeSize].filter(Boolean).join(" • ");
-  const statusText = error || (status === "uploading" ? "Uploading..." : status === "error" ? "Upload failed" : "");
+  const statusText = error || (status === "error" ? "Upload failed" : "Uploading...");
   const statusColor = status === "error" ? "#dc2626" : "#0f766e";
   const statusIcon = status === "error" ? "⚠" : "⏳";
 
   if (fileType.startsWith("image/") && previewUrl) {
-    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</div></div>`;
+    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</div></div>`;
   }
 
-  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusText ? `${statusIcon} ${escapeHtml(statusText)}` : ""}</span></span></div>`;
+  return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</span></span></div>`;
 }
 
 function sanitizeStickerPacks(value: unknown): StickerPack[] {
@@ -2299,7 +2302,7 @@ function MessageBubble({
 
         {/* On sent messages the row is reversed and spread, so the hover action
             bar sits at the left edge of the bubble while the ticks stay right. */}
-        <div className={`mt-0.5 flex items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
+        <div className={`mt-0.5 flex ${localPending ? "min-h-9" : ""} items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
           {mine ? (
             <>
               <span
@@ -2812,6 +2815,8 @@ export default function App() {
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const newestRef = useRef<ReturnType<typeof followNewest> | null>(null);
+  const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
+  const takeOffRef = useRef<{ id: string; from: ReturnType<typeof takeOff> } | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string } | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -4829,7 +4834,9 @@ export default function App() {
     }
 
     for (const message of newMessages) {
-      byId.set(String(message.id), message);
+      // What was sent from here keeps its name from before the server knew it, or it would be drawn anew.
+      const localClientId = (byId.get(String(message.id)) as LocalPendingMessage | undefined)?.local_client_id;
+      byId.set(String(message.id), localClientId ? ({ local_client_id: localClientId, ...message } as MessageRow) : message);
     }
 
     return Array.from(byId.values()).sort(
@@ -5234,16 +5241,22 @@ export default function App() {
     const olderMessages = ((data || []) as unknown as MessageRow[]).sort(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
-    // An iPhone would push down what is being read whenever a picture above it arrives.
-    if (phoneLayout) await picturesLoaded(olderMessages.map((message) => message.body_html || ""));
+    if (phoneLayout) {
+      // An iPhone would push down what is being read whenever a picture above it arrives.
+      await picturesLoaded(olderMessages.map((message) => message.body_html || ""));
+      await newestRef.current?.atRest();
+    }
 
     const list = activeConversationIdRef.current === conversationId ? messagesScrollRef.current : null;
+    const height = list?.scrollHeight || 0;
     const fromEnd = list ? list.scrollHeight - list.scrollTop : 0;
+    // Out of sight there is no place to keep. They load again when somebody scrolls up to them.
+    const outOfSight = phoneLayout && !list?.clientHeight;
 
     loadingOlderRef.current.delete(conversationId);
     flushSync(() => {
       setMessagesLoadingOlder((current) => ({ ...current, [conversationId]: false }));
-      if (error) return;
+      if (error || outOfSight) return;
 
       if (olderMessages.length < OLDER_MESSAGE_PAGE_SIZE) {
         setMessagesFullyLoaded((current) => ({ ...current, [conversationId]: true }));
@@ -5254,7 +5267,9 @@ export default function App() {
     });
 
     // What is being read stays where it is: older messages only add to what lies above it.
-    if (list) list.scrollTop = list.scrollHeight - fromEnd;
+    if (!list || outOfSight) return;
+    list.scrollTop = list.scrollHeight - fromEnd;
+    void newestRef.current?.olderCame(list.scrollHeight - height);
   };
 
   const handleMessagesScroll = () => {
@@ -5262,7 +5277,7 @@ export default function App() {
 
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
     // Without a mouse wheel, older messages load when scrolling gets near them.
-    if (phoneLayout && messagesScrollRef.current.scrollTop < 600) void loadOlderMessages(activeConversation.id);
+    if (phoneLayout && messagesScrollRef.current.scrollTop < messagesScrollRef.current.clientHeight * 5) void loadOlderMessages(activeConversation.id);
   };
 
   // And by themselves as long as a chat is too short to scroll far.
@@ -7339,6 +7354,8 @@ export default function App() {
       status: "uploading",
     }));
 
+    // On a phone the preview glides in, so it has to know its size.
+    if (phoneLayout) await picturesLoaded(batch.map((pending) => (pending.previewUrl ? `<img src="${pending.previewUrl}">` : "")));
     setPendingUploads((current) => [...current, ...batch]);
 
     let sentCount = 0;
@@ -7377,22 +7394,25 @@ export default function App() {
         continue;
       }
 
-      updatePendingUpload(pending.id, { status: "sending" });
-
       const { data: publicUrlData } = supabase.storage.from(CHAT_UPLOAD_BUCKET).getPublicUrl(filePath);
       const fileUrl = publicUrlData.publicUrl;
+      updatePendingUpload(pending.id, { fileUrl });
 
-      const { error: insertError } = await supabase.from("messages").insert({
-        conversation_id: conversationId,
-        sender_id: session.user.id,
-        body_text: buildAttachmentText(file.name),
-        body_html: buildAttachmentHtml({
-          fileUrl,
-          fileName: file.name,
-          fileType: file.type || "application/octet-stream",
-          fileSize: file.size,
-        }),
-      });
+      const { data: createdMessage, error: insertError } = await supabase
+        .from("messages")
+        .insert({
+          conversation_id: conversationId,
+          sender_id: session.user.id,
+          body_text: buildAttachmentText(file.name),
+          body_html: buildAttachmentHtml({
+            fileUrl,
+            fileName: file.name,
+            fileType: file.type || "application/octet-stream",
+            fileSize: file.size,
+          }),
+        })
+        .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
+        .single();
 
       if (insertError) {
         console.error(insertError);
@@ -7405,7 +7425,13 @@ export default function App() {
       }
 
       sentCount += 1;
+      // The preview stays until the message can take its place.
+      const message = createdMessage as unknown as MessageRow;
+      await picturesLoaded([message.body_html || ""]);
+      const preview = messagesScrollRef.current?.querySelector<HTMLElement>(`[data-upload="${pending.id}"]`);
+      if (phoneLayout && preview) takeOffRef.current = { id: message.id, from: takeOff(preview) };
       removePendingUpload(pending.id);
+      setConversationMessages(conversationId, [message]);
     }
 
     if (sentCount > 0) {
@@ -7416,7 +7442,7 @@ export default function App() {
 
     if (problems.length) {
       setAttachmentStatus(problems.join(" "));
-    } else if (sentCount > 0) {
+    } else if (sentCount > 0 && !phoneLayout) {
       setAttachmentStatus(`${sentCount} attachment${sentCount > 1 ? "s" : ""} sent.`);
       window.setTimeout(() => setAttachmentStatus(""), 2200);
     }
@@ -8243,6 +8269,7 @@ export default function App() {
       local_client_id: tempId,
     } as LocalPendingMessage;
 
+    if (phoneLayout && editorRef.current) takeOffRef.current = { id: tempId, from: takeOff(editorRef.current) };
     addPendingTextMessage(activeConversationId, optimisticMessage);
     setConversationMessages(activeConversationId, [optimisticMessage]);
     scrollToConversationBottom("auto");
@@ -9331,6 +9358,12 @@ export default function App() {
     [pendingUploads, activeConversation?.id]
   );
 
+  // A file that is already in the chat waits there until its preview makes way.
+  const shownMessages = useMemo(() => {
+    const previewed = pendingUploadsForActiveConversation.flatMap((upload) => (upload.fileUrl ? escapeHtml(upload.fileUrl) : []));
+    return previewed.length ? messages.filter((message) => !previewed.some((url) => message.body_html?.includes(url))) : messages;
+  }, [messages, pendingUploadsForActiveConversation]);
+
 
   const earliestUnreadMessageId = useMemo(() => {
     if (activeConversation?.id && suppressUnreadSeparatorConversationId === activeConversation.id) {
@@ -9352,6 +9385,9 @@ export default function App() {
 
   useEffect(() => {
     if (earliestUnreadMessageId) {
+      // Whoever is looking at the newest message sees the next one come in. On a phone the line would only push the chat up and down.
+      const cameWhileReading = earliestUnreadMessageId !== unreadSeparatorMessageId && Boolean(messagesScrollRef.current?.clientHeight);
+      if (phoneLayout && cameWhileReading && newestRef.current?.canGlide()) return;
       setDisplayedUnreadSeparatorMessageId(earliestUnreadMessageId);
       setUnreadSeparatorLeaving(false);
       return;
@@ -9367,6 +9403,33 @@ export default function App() {
 
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
+
+  // On a phone the chat glides when something comes or goes, and what is sent sets out from the message box.
+  useLayoutEffect(() => {
+    const before = shownRef.current;
+    const message = shownMessages[shownMessages.length - 1] as LocalPendingMessage | undefined;
+    const upload = pendingUploadsForActiveConversation[pendingUploadsForActiveConversation.length - 1];
+    const shown = {
+      chat: upload?.conversationId || message?.conversation_id || "",
+      count: shownMessages.length + pendingUploadsForActiveConversation.length,
+      newest: upload?.id || message?.local_client_id || message?.id || "",
+      separator: displayedUnreadSeparatorMessageId || "",
+    };
+    shownRef.current = shown;
+
+    const list = messagesScrollRef.current;
+    const newest = newestRef.current;
+    const start = takeOffRef.current;
+    const sent = start && messageRefs.current[start.id];
+    if (sent) takeOffRef.current = null;
+    if (!phoneLayout || !list?.clientHeight || !newest?.follows()) return;
+    if (sent) {
+      rearrange(list, newest.toEnd(), sent, start.from);
+    } else if (shown.chat === before.chat && newest.canGlide() && (shown.count !== before.count || shown.separator !== before.separator)) {
+      const isNew = shown.count > before.count && shown.newest !== before.newest;
+      rearrange(list, newest.toEnd(), isNew ? (messagesEndRef.current?.previousElementSibling as HTMLElement | null) : null);
+    }
+  }, [shownMessages, pendingUploadsForActiveConversation, displayedUnreadSeparatorMessageId]);
 
 
   const animatedEmojiCategories = useMemo(() => {
@@ -11929,7 +11992,7 @@ export default function App() {
                     </div>
                   ) : null}
 
-                  {messages.map((message) => (
+                  {shownMessages.map((message) => (
                     <Fragment key={(message as MessageRow & { local_client_id?: string }).local_client_id || message.id}>
                       {displayedUnreadSeparatorMessageId === message.id ? (
                         <div className={`elelany-unread-separator my-4 flex items-center gap-3 ${unreadSeparatorLeaving ? "elelany-unread-separator-exit" : "elelany-unread-separator-enter"}`} aria-label="Unread messages start here">
@@ -11970,7 +12033,7 @@ export default function App() {
                   
 
 {pendingUploadsForActiveConversation.map((pending) => (
-                    <div key={pending.id} className="flex justify-end">
+                    <div key={pending.id} data-upload={pending.id} className="flex justify-end">
                       <div className="flex flex-col items-end">
                         <div className="attachment-message-content max-w-[360px] bg-transparent p-0 shadow-none">
                           <div
@@ -11988,7 +12051,7 @@ export default function App() {
                           />
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 pr-3 text-[12px] leading-none text-slate-400">
-                          <span>{pending.status === "error" ? "Upload failed" : pending.status === "uploading" ? "Uploading..." : ""}</span>
+                          <span>{pending.status === "error" ? "Upload failed" : "Uploading..."}</span>
                         </div>
                       </div>
                     </div>
