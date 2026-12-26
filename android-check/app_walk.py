@@ -473,6 +473,10 @@ if "large" in sys.argv:
     # As many people have it: Android's own setting for larger text.
     shell("settings", "put", "system", "font_scale", "1.3")
     time.sleep(3)
+if "buttons" in sys.argv:
+    # As many phones have it, Samsung's above all: three buttons at the bottom instead of the line for swiping.
+    say(shell("cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar.threebutton"))
+    time.sleep(6)
 adb("logcat", "-c")
 say(shell("am", "start", "-W", "-n", f"{APP}/.MainActivity").replace("\n", " "))
 if not wait_for("mira"):
