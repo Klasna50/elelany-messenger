@@ -4,10 +4,10 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
@@ -48,8 +48,6 @@ public class NotificationService extends FirebaseMessagingService {
     /** Android lets an app make a sound only once a second. */
     private static final long A_SECOND = 1_100;
     private static long lastShown;
-
-    private static final String LAST_RING = "lastRing";
 
     static void createChannels(Context context) {
         AudioAttributes ringing = new AudioAttributes.Builder()
@@ -164,7 +162,7 @@ public class NotificationService extends FirebaseMessagingService {
         Person caller = person(news, Faces.of(this, news.getString("picture"), 1200));
         String call = news.getString("call");
         Notification ring = about(news, CALLS)
-            .setCategory(ringsAgain() ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_CALL)
+            .setCategory(ringCategory())
             .setStyle(
                 CallStyle.forIncomingCall(caller, DeclineCall.button(this, call), opens(news, true)).setIsVideo(news.containsKey("video"))
             )
@@ -181,17 +179,13 @@ public class NotificationService extends FirebaseMessagingService {
     }
 
     /**
-     * Since Android 16 a phone turns the sound of an app down when it comes again within a minute, and off when it goes on.
-     * It makes no exception for somebody who calls again, only for alarms. But "Do Not Disturb" lets alarms through as well,
-     * so while that is on, a call stays a call.
+     * Newer phones turn the sound of an app down when it comes again too soon, and make no exception for calls, only for
+     * alarms. But "Do Not Disturb" lets alarms through as well, so while that is on, a call stays a call.
      */
-    private boolean ringsAgain() {
-        SharedPreferences saved = PhoneNotifications.saved(this);
-        long now = System.currentTimeMillis();
-        long last = saved.getLong(LAST_RING, 0);
-        saved.edit().putLong(LAST_RING, now).apply();
+    private String ringCategory() {
         int filter = getSystemService(NotificationManager.class).getCurrentInterruptionFilter();
-        return now - last < 2 * RING_MS && filter == NotificationManager.INTERRUPTION_FILTER_ALL;
+        boolean turnsDown = Build.VERSION.SDK_INT >= 35 && filter == NotificationManager.INTERRUPTION_FILTER_ALL;
+        return turnsDown ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_CALL;
     }
 
     /** Also closes the call on the lock screen. */

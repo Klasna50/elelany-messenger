@@ -137,6 +137,14 @@ def nodes():
     return re.findall(r"<node [^>]*>", text)
 
 
+def tap_banner(words):
+    """A button of the ringing banner. Android 10 does not tell where it is, but it is always at the same place."""
+    if sdk >= 30:
+        return tap_on(words)
+    shell("input", "tap", "282" if words == "Decline" else "796", "356")
+    return True
+
+
 def tap_on(words, seconds=8, long=False):
     """Taps on a button or a line of the phone itself."""
     end = time.time() + seconds
@@ -187,6 +195,31 @@ def why_silent():
     for line in shell("logcat", "-d", "-t", "4000").splitlines():
         if re.search(r"NotificationAttention|Muting|onPanelRevealed|clearEffects", line):
             say(f"   log: {line[:260]}")
+
+
+def lets_ring():
+    """A simulated Android 10 starts with all sounds of notifications off, until it has been locked once."""
+    off = lambda: "mDisableNotificationEffects=true" in shell("dumpsys", "notification", "--noredact")
+    if not off():
+        return
+    for line in shell("dumpsys", "statusbar").splitlines():
+        if re.search(r"disable|pkg=", line, re.I):
+            say(f"   status bar: {line.strip()[:200]}")
+    say(f"   set up: {shell('settings', 'get', 'global', 'device_provisioned')} {shell('settings', 'get', 'secure', 'user_setup_complete')}")
+    shell("locksettings", "set-pin", "1234")
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    shell("input", "keyevent", "224")
+    time.sleep(1)
+    shell("locksettings", "clear", "--old", "1234")
+    shell("wm", "dismiss-keyguard")
+    time.sleep(2)
+    say(f"   all sounds of notifications off: {off()}")
+
+
+def awake():
+    """Whether the screen is on."""
+    return "mWakefulness=Awake" in shell("dumpsys", "power")
 
 
 def requests():
@@ -288,11 +321,16 @@ def question():
     while not address() and time.time() - began < 180:
         time.sleep(2)
     check("Google gives the phone an address", bool(address()), f"after {time.time() - began:.0f} seconds")
+    if not address():
+        for line in shell("logcat", "-d").splitlines():
+            if re.search(r"FirebaseMessaging|Firebase-Installations|no address for notif|CheckinService|GCM +:|GmsRpc|isolated.*gms", line):
+                say(f"   log: {line[:220]}")
     # Until it has looked through its own sounds, a brand-new phone has no ringtone.
     began = time.time()
     while shell("settings", "get", "system", "ringtone") in ("", "null") and time.time() - began < 120:
         time.sleep(2)
     say(f"   its ringtone after {time.time() - began:.0f} s: {shell('settings', 'get', 'system', 'ringtone')}")
+    lets_ring()
     # Google's connection to a brand-new phone takes up to a minute more. Until then nothing arrives.
     global phone
     phone = address()
@@ -385,7 +423,7 @@ def decline():
     time.sleep(20)
     check("still rings after 20 s", rings())
     shot("5-02-ring-later")
-    check("has the button Decline", tap_on("Decline"))
+    check("has the button Decline", tap_banner("Decline"))
     time.sleep(3)
     check("the server was told", len(requests()) == before + 1 and CALL in requests()[-1] and address()[:20] in requests()[-1], str(len(requests())))
     check("silent and gone", not rings() and not shown(), str(shown()))
@@ -420,7 +458,7 @@ def accept():
     check("rings in the app: no notification", not shown(), str(shown()))
     home()
     check("rings behind", call("incoming-call"))
-    check("has the button to accept", tap_on("Answer|Accept"))
+    check("has the button to accept", tap_banner("Answer|Accept"))
     sees("the call is accepted", "In call")
     shot("7-02-accepted")
     check("silent and gone", not rings() and not shown(), str(shown()))
@@ -430,7 +468,7 @@ def accept():
     time.sleep(2)
     close()
     check("rings while closed", call("incoming-call"))
-    check("has the button to accept", tap_on("Answer|Accept"))
+    check("has the button to accept", tap_banner("Answer|Accept"))
     sees("the call is accepted in the closed app", "In call", 60)
     shot("7-03-accepted-from-closed")
 
@@ -456,6 +494,7 @@ def locked():
     time.sleep(3)
     shot("8-02-locked-ring", 822, 80)
     check("the call fills the screen", "CallActivity" in front(), front())
+    check("and switches it on", awake())
     starts_to_ring("rings")
     if not rings():
         why_silent()
@@ -524,7 +563,7 @@ def many():
         send("message", LENA, "Lena", text=f"Locked {n + 1}", wait=False)
     call("incoming-call")
     starts_to_ring("rings on the locked phone right after a message")
-    check("fills the locked screen", "CallActivity" in front(), front())
+    check("fills the locked screen", "CallActivity" in front() and awake(), front())
     if not rings():
         why_silent()
     call("missed-call")

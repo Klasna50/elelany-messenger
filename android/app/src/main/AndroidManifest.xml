@@ -33,8 +33,10 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
+            android:showWhenLocked="true"
             android:taskAffinity=""
-            android:theme="@style/AppTheme.Call" />
+            android:theme="@style/AppTheme.Call"
+            android:turnScreenOn="true" />
 
         <service
             android:name=".NotificationService"
