@@ -174,6 +174,57 @@ if "fonts" in sys.argv:
             say(f"start {n}: {provider} {counts} from {first:.1f} to {last:.1f} s")
     sys.exit(0)
 
+if "signin" in sys.argv:
+    # What testers do first: signing in and signing up, with the keyboard on the screen.
+    adb("reverse", "tcp:4173", "tcp:4173")
+    shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    for wide in ("1080x2400", "720x1280"):
+        # The second is a small phone, 360 by 640.
+        shell("wm", "size", wide)
+        shell("wm", "density", "420" if wide == "1080x2400" else "320")
+        time.sleep(3)
+        shell("am", "force-stop", APP)
+        time.sleep(3)
+        shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        wait_for("mira")
+        time.sleep(4)
+        top = 0.0
+        settle()
+
+        def places():
+            now = page()
+            say(f"   seen {now['height']:.0f}: " + ", ".join(f"{name} at {now['places'][name][1]:.0f}" for name in ("who", "email", "password", "signin") if name in now["places"]))
+
+        size = wide.split("x")[0]
+        press("signout", f"s{size}-1-signed-out")
+        press("email", f"s{size}-2-email", rest=3)
+        places()
+        write("mira@example.com")
+        press("password", f"s{size}-3-password", rest=3)
+        write("a-long-password")
+        places()
+        shot(f"s{size}-4-written")
+        shell("input", "keyevent", "66")
+        time.sleep(4)
+        shot(f"s{size}-5-signed-in-with-the-keyboard")
+        press("signout", f"s{size}-6-signed-out-again")
+        press("signup", f"s{size}-7-sign-up")
+        press("who", f"s{size}-8-name", rest=3)
+        write("Mira")
+        press("email", f"s{size}-9-email", rest=3)
+        places()
+        press("password", f"s{size}-10-password", rest=3)
+        write("a-long-password")
+        places()
+        shell("input", "swipe", str(round(200 * page()["ratio"])), str(round(top + 260 * page()["ratio"])), str(round(200 * page()["ratio"])), str(round(top + 60 * page()["ratio"])), "300")
+        time.sleep(2)
+        places()
+        shot(f"s{size}-11-scrolled")
+        back(f"s{size}-12-keyboard-closed")
+    shell("wm", "size", "reset")
+    shell("wm", "density", "reset")
+    sys.exit(0)
+
 if "return" in sys.argv:
     # The app once stayed white when it was opened again after 20 seconds.
     adb("reverse", "tcp:4173", "tcp:4173")

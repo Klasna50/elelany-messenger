@@ -42,6 +42,12 @@
     viewerback: () => button((label) => label === "Back"),
     trip: () => button((label, text) => /^Weekend trip/.test(text)),
     calls: () => button((label, text) => /^Calls/.test(text)),
+    signout: () => button((label, text) => text === "Sign out"),
+    signin: () => document.querySelector("input[type=password]") && [...document.querySelectorAll("button")].filter((b) => /^(Sign in|Create account)$/.test(b.innerText.trim())).pop(),
+    signup: () => button((label, text) => text === "Sign up"),
+    who: () => document.querySelector('input[placeholder="Display name"]'),
+    email: () => document.querySelector("input[type=email]"),
+    password: () => document.querySelector("input[type=password]"),
   };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
