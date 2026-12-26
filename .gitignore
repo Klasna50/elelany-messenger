@@ -4,7 +4,7 @@ dist-ssr
 release
 *.local
 .netlify
-netlify/functions/link-preview/generated-config.mjs
+netlify/functions/*/generated-*.mjs
 
 # Generated TS/Vite artifacts (must not shadow the .ts sources)
 *.tsbuildinfo
