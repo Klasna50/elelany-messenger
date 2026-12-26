@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 
 /// Temporary: notifications on a simulated iPhone, with made-up chats and made-up news.
@@ -147,6 +148,51 @@ final class PhoneCheck: XCTestCase {
     }
 
     // MARK: -
+
+    /// Does a notification that replaces itself ring again? This test sends them itself, because the
+    /// simulator's own way of sending knows no names for them.
+    func test0Ring() {
+        let center = UNUserNotificationCenter.current()
+        let asked = expectation(description: "asked")
+        center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in self.say("allowed: \(allowed)"); asked.fulfill() }
+        let question = springboard.alerts.firstMatch
+        if question.waitForExistence(timeout: 30) { question.buttons["Allow"].tap() }
+        wait(for: [asked], timeout: 30)
+        let sounds = NSHomeDirectory() + "/Library/Sounds"
+        try? FileManager.default.createDirectory(atPath: sounds, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(atPath: ProcessInfo.processInfo.environment["RING"] ?? "/tmp/ring.wav", toPath: sounds + "/ring.wav")
+        say("has the ring: \(FileManager.default.fileExists(atPath: sounds + "/ring.wav"))")
+        home()
+        let send = { (words: String, rings: Bool) in
+            let content = UNMutableNotificationContent()
+            content.title = "Mira"
+            content.body = words
+            if rings { content.sound = UNNotificationSound(named: UNNotificationSoundName("ring.wav")) }
+            center.add(UNNotificationRequest(identifier: "call-1", content: content, trigger: nil)) { trouble in self.say("SENT \(words) \(trouble?.localizedDescription ?? "")") }
+        }
+        let watch = { (seconds: TimeInterval) in
+            let until = Date().addingTimeInterval(seconds)
+            var was: Bool?
+            while Date() < until {
+                let there = self.banner.exists
+                if there != was { self.say("banner \(there ? "there" : "gone")"); was = there }
+                usleep(200_000)
+            }
+        }
+        for round in 1...3 { send("Incoming call \(round)", true); watch(9.3) }
+        // Over in the middle of a ring: first replaced by a silent one, then taken away.
+        send("Incoming call 4", true); watch(2); send("Missed call", false); watch(12)
+        send("Incoming call 5", true); watch(2)
+        center.removeDeliveredNotifications(withIdentifiers: ["call-1"]); say("SENT taken away"); watch(10)
+        let lock = NSSelectorFromString("pressLockButton")
+        XCUIDevice.shared.perform(lock)
+        sleep(3)
+        say("LOCKED")
+        send("Incoming call 6", true); sleep(9); send("Incoming call 7", true); sleep(3)
+        shot("0-01-locked", wide: 603)
+        send("Missed call 8", false); sleep(10)
+        shot("0-02-locked-missed", wide: 603)
+    }
 
     func test1Question() {
         app.launch()

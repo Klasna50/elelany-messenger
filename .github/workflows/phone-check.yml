@@ -129,6 +129,7 @@ jobs:
             messages) tests="test1Question test2InFront test3Behind";;
             centre) tests="test1Question test4Centre test5Closed test9Locked";;
             calls) tests="test1Question test6Decline test7Accept test8AcceptClosed";;
+            ring) tests="test0Ring"; cp ios/App/App/ring.wav /tmp/ring.wav;;
           esac
           node phone-check/helper.mjs "$PHONE" &
           walk() {
@@ -142,6 +143,13 @@ jobs:
           container=$(xcrun simctl get_app_container "$PHONE" com.elelany.messenger data)
           plutil -p "$container/Library/Preferences/com.elelany.messenger.plist" || true
           touch /tmp/asks/stop
+          if [ "${{ matrix.part }}" = ring ]; then
+            echo "--- what the phone says about sounds"
+            xcrun simctl spawn "$PHONE" log show --last 5m --style compact --info --debug --predicate '(subsystem == "com.apple.ToneLibrary") OR (process == "SpringBoard" AND (eventMessage CONTAINS[c] "sound" OR eventMessage CONTAINS "TLAlert" OR eventMessage CONTAINS[c] "ringtone"))' 2>/dev/null > /tmp/sounds.log || true
+            wc -l /tmp/sounds.log
+            cut -c1-330 /tmp/sounds.log | grep -v "Filtering the log" | head -400
+            exit 0
+          fi
           echo "--- was it woken?"
           xcrun simctl spawn "$PHONE" log show --last 14m --style compact --predicate 'eventMessage CONTAINS "WOKEN"' 2>/dev/null | cut -c1-220 | tail -20 || true
           xcrun simctl spawn "$PHONE" log show --last 14m --style compact --info --predicate 'eventMessage CONTAINS[c] "elelany" AND (eventMessage CONTAINS[c] "content-available" OR eventMessage CONTAINS[c] "remote notification" OR eventMessage CONTAINS[c] "remote-notification" OR eventMessage CONTAINS[c] "backgroundRemote" OR eventMessage CONTAINS[c] "background fetch")' 2>/dev/null | cut -c1-330 | tail -40 || true
