@@ -278,6 +278,10 @@ def question():
             if "Permission" not in front():
                 break
         check("asks for permission", "Permission" not in front(), front())
+        if "Permission" in front():  # then without the button, or the rest of the walk would be for nothing
+            shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+            shell("am", "force-stop", APP)
+            start()
     settle()
     # Takes a second on a real phone; a simulated one first brings Google's services up to date.
     began = time.time()
