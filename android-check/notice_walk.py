@@ -158,18 +158,24 @@ def tap_on(words, seconds=8, long=False):
     return False
 
 
-def shown():
-    """The app's notifications: channel, number, name, texts. Without Android's own bundles."""
+def records():
+    """Everything the app shows, and Android's own bundles around it, as the phone lists it."""
     text = shell("dumpsys", "notification", "--noredact").split("Notification List:")[-1].split("mArchive")[0]
+    return [part for part in re.split(r"\n\s+NotificationRecord\(", text)[1:] if f"pkg={APP} " in part.split("\n")[0]]
+
+
+def shown():
+    """The app's notifications: channel, number, name, texts, time. Without Android's own bundles."""
     found = []
-    for part in re.split(r"\n\s+NotificationRecord\(", text)[1:]:
-        if f"pkg={APP} " not in part.split("\n")[0] or re.search("ranker_group|Aggregate_", part.split("tag=")[1].split(" importance")[0]):
-            continue
+    for part in records():
         head = part.split("\n")[0]
+        if re.search("ranker_group|Aggregate_", head.split("tag=")[1].split(" importance")[0]):
+            continue
         words = re.search(r"android\.text=\w+ \((.*)\)", part)
+        at = re.search(r"mUpdateTimeMs=(\d+)", part)
         found.append(dict(id=int(re.search(r" id=(\d+)", head).group(1)), name=re.search(r" tag=(\S+)", head).group(1),
-                          channel=re.search(r"channel=(\S+)", part).group(1), text=words.group(1) if words else ""))
-    return found
+                          channel=re.search(r"channel=(\S+)", part).group(1), text=words.group(1) if words else "", at=at.group(1) if at else ""))
+    return sorted(found, key=lambda notice: (notice["id"], notice["name"]))
 
 
 def rings():
@@ -183,6 +189,17 @@ def starts_to_ring(what):
         time.sleep(0.5)
     check(what, rings(), f"after {time.time() - began:.0f} s")
     say(f"   after {time.time() - began:.1f} s")
+
+
+def why_missing():
+    for part in records():
+        say(f"   record: {part.splitlines()[0][:330]}")
+        for line in part.splitlines()[1:]:
+            if re.search(r"mHidden|roupKey|isSummary|mSection|suppress|mIntercept|mStats|CreationTime|UpdateTime", line):
+                say(f"      {line.strip()[:200]}")
+    for line in adb("logcat", "-b", "events", "-d").decode(errors="replace").splitlines():
+        if re.search(r"notification_(enqueue|cancel|auto|unauto|add|remove)", line) and APP in line:
+            say(f"   event: {line[:14]} {line.split('notification_')[1][:230]}")
 
 
 def why_silent():
@@ -212,9 +229,12 @@ def lets_ring():
     shell("input", "keyevent", "224")
     time.sleep(1)
     shell("locksettings", "clear", "--old", "1234")
+    shell("locksettings", "set-disabled", "true")
     shell("wm", "dismiss-keyguard")
+    shell("input", "keyevent", "82")
     time.sleep(2)
-    say(f"   all sounds of notifications off: {off()}")
+    home()
+    say(f"   all sounds of notifications off: {off()}, in front: {front()}")
 
 
 def awake():
@@ -249,8 +269,10 @@ def send(kind, chat=None, name="Mira", wait=True, picture=True, **more):
     answer = subprocess.run(["node", "android-check/send.mjs"], input=json.dumps(dict(
         token=phone, news=news, picture="http://localhost:4599/face.png" if picture else None, groupPicture="http://localhost:4599/cabin.png" if "group" in more else None)), capture_output=True, text=True)
     say(f"sent {kind} from {name}: {answer.stdout.strip()} {answer.stderr.strip()[:300]}")
+    own = {"message": 1, "reaction": 2, "incoming-call": 3, "missed-call": 4}.get(kind)
     while wait and time.time() - start < 40:
-        if json.dumps(shown()) != before:
+        now = shown()
+        if json.dumps(now) != before and (not own or own in [n["id"] for n in now]):
             say(f"   there after {time.time() - start:.1f} s")
             return True
         time.sleep(0.4)
@@ -370,9 +392,16 @@ def behind():
     send("message", TRIP, "Jonas", text="I booked the cabin for Saturday.", group="Weekend trip")
     send("reaction", TOM, "Tom", text="Older message 177", emoji="❤️", message="00000000-0000-4000-8000-000000001089")
     call("missed-call")
+    began = time.time()
+    while len(shown()) != 4 and time.time() - began < 6:  # while Android bundles them, it does not name them all
+        time.sleep(1)
     check("four in all", len(shown()) == 4, str(shown()))
+    why_missing()
     shade()
     shot("3-02-shade", 822, 80)
+    time.sleep(6)
+    shot("3-02-shade-later", 822, 80)
+    why_missing()
     send("read", TRIP)
     check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
     # Several together are one bundle for Android, and a tap on that only opens the app. So one at a time.
@@ -544,7 +573,8 @@ def many():
         call("missed-call")
     rung = [line.split(",")[1:] for line in alerts(began) if "|3|call-" in line]
     check("each time as loud as the first time", len(rung) == 5 and all(line[1] == "1" and line[3:4] in ([], ["0"]) for line in rung), str(rung))
-    for how in ("priority", "alarms"):
+    knows = "set_dnd" in shell("cmd", "notification", "help")  # Android 10 cannot be told that way
+    for how in ("priority", "alarms") if knows else ():
         shell("cmd", "notification", "set_dnd", how)
         time.sleep(2)
         call("incoming-call")

@@ -23,7 +23,10 @@ if [ "$1" = take ]; then
 else
   # The library first, the web view needs it.
   for name in Library WebView; do
-    "$adb" install -r "$(find /tmp/webview -name "*$name*.apk" | head -1)"
+    for try in 1 2 3 4 5; do
+      "$adb" install -r "$(find /tmp/webview -name "*$name*.apk" | head -1)" && break
+      sleep 10
+    done
   done
   "$adb" shell dumpsys webviewupdate | head -12
 fi
