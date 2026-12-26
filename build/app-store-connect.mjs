@@ -92,7 +92,7 @@ async function findApp() {
 
 /** The app may only ask for notifications once Apple knows that it wants to. */
 async function allowNotifications(id) {
-  const allowed = (await api("GET", `/v1/bundleIds/${id.id}/bundleIdCapabilities?limit=200`)).data;
+  const allowed = (await api("GET", `/v1/bundleIds/${id.id}/bundleIdCapabilities`)).data; // takes no limit
   if (allowed.some(({ attributes }) => attributes.capabilityType === "PUSH_NOTIFICATIONS")) {
     console.log("It may use notifications.");
     return;
