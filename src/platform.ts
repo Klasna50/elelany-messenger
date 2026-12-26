@@ -6,7 +6,8 @@ export const WEB_APP_URL = "https://elelany-messenger.netlify.app";
 /** True inside the iPhone and Android apps, false on the website and desktop. */
 export const isPhoneApp = Capacitor.isNativePlatform();
 
-export const phoneStoreName = Capacitor.getPlatform() === "ios" ? "the App Store" : "Google Play";
+/** Where new versions come from, for the phone apps' settings. Both are test versions for now. Change this once they are in the stores. */
+export const phoneUpdatesText = Capacitor.getPlatform() === "ios" ? "Updates come from TestFlight." : "Test version. New ones are sent to you.";
 
 /** Running from the website itself. The desktop and phone apps load the same
  *  files from inside the app, at addresses nobody else can open. */

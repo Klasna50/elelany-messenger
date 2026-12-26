@@ -1,8 +1,9 @@
+import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
-import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
+import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
@@ -875,6 +876,8 @@ const CALL_CHECK_MS = 10_000;
 const CALL_CHECK_FAST_MS = 2_000;
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
+// Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
+const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
 const CALL_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
@@ -2834,6 +2837,10 @@ export default function App() {
   const callToneContextRef = useRef<AudioContext | null>(null);
   const callToneTimerRef = useRef<number | null>(null);
   const processedCallSignalIdsRef = useRef<Set<string>>(new Set());
+  // Where the other side can be reached, when that arrived before its offer or answer. The browser takes it only afterwards.
+  const earlyIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  // Goes up when a call ends, so that a call still being set up can tell that "End call" was tapped meanwhile.
+  const endedCallsRef = useRef(0);
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
   const messageScrollPositionsRef = useRef<Record<string, number>>({});
   const skipNextActiveConversationLoadRef = useRef(false);
@@ -2884,7 +2891,8 @@ export default function App() {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
     }
-  }, [localStreamVersion, callStatus]);
+    // Switching the camera off and on brings a new <video>, which needs the picture again.
+  }, [localStreamVersion, callStatus, callCameraOff]);
 
   useEffect(() => {
     if (remoteVideoRef.current) {
@@ -2912,6 +2920,16 @@ export default function App() {
 
     stopCallTone();
   }, [callStatus]);
+
+  const isCallOpen = callStatus !== "idle";
+
+  // A phone switches its screen off after half a minute without a touch. Soon after that it takes the microphone away as well.
+  useEffect(() => {
+    if (!isCallOpen) return;
+    const kept = KeepAwake.keepAwake();
+    kept.catch((error) => console.warn("The screen may go dark", error));
+    return () => void kept.then(() => KeepAwake.allowSleep()).catch(() => undefined);
+  }, [isCallOpen]);
 
   const currentUserId = session?.user.id || "";
   const signedInUserIdRef = useRef<string>("");
@@ -8802,9 +8820,11 @@ export default function App() {
   };
 
   const resetCallUi = () => {
+    endedCallsRef.current += 1;
     stopCallTone();
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
+    earlyIceCandidatesRef.current = [];
     callPeerIdRef.current = null;
     stopCallMedia();
     setCallActiveContext(null, null, "voice");
@@ -8840,7 +8860,7 @@ export default function App() {
 
     if (error) {
       console.error("sendCallSignal failed", error);
-      setCallError(error.message || "Could not send call signal.");
+      if (activeCallId === callIdRef.current) setCallError(error.message || "Could not send call signal.");
     }
   };
 
@@ -8851,10 +8871,16 @@ export default function App() {
       throw new Error("This browser does not support microphone/camera calls.");
     }
 
+    const endedCalls = endedCallsRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
       video: mode === "video" ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
     });
+
+    if (endedCalls !== endedCallsRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error("The call has ended.");
+    }
 
     localStreamRef.current = stream;
     setLocalStreamVersion((value) => value + 1);
@@ -8913,6 +8939,23 @@ export default function App() {
     return pc;
   };
 
+  const addIceCandidate = async (pc: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (error) {
+      console.warn("ICE candidate failed", error);
+    }
+  };
+
+  const setRemoteDescription = async (pc: RTCPeerConnection, description: unknown) => {
+    await pc.setRemoteDescription(new RTCSessionDescription(description as RTCSessionDescriptionInit));
+    for (const candidate of earlyIceCandidatesRef.current.splice(0)) await addIceCandidate(pc, candidate);
+  };
+
+  const markCallEnded = async (callId: string) => {
+    await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", callId);
+  };
+
   // Calls the open chat, or the given one from the Calls page.
   const startCall = async (mode: CallMode, chat?: ChatListItem) => {
     const conversation = chat?.conversation || activeConversation;
@@ -8944,6 +8987,7 @@ export default function App() {
     setCallRemoteName(title);
     setCallError("");
 
+    const endedCalls = endedCallsRef.current;
     const { data, error } = await supabase
       .from("calls")
       .insert({
@@ -8954,6 +8998,11 @@ export default function App() {
       } as Record<string, unknown>)
       .select()
       .single();
+
+    if (endedCalls !== endedCallsRef.current) {
+      if (data) await markCallEnded((data as CallRow).id);
+      return;
+    }
 
     if (error) {
       console.error(error);
@@ -8969,9 +9018,10 @@ export default function App() {
     try {
       await ensureLocalCallStream(mode);
     } catch (mediaError) {
+      if (endedCalls !== endedCallsRef.current) return;
       console.error(mediaError);
       setCallError(mediaError instanceof Error ? mediaError.message : "Could not access microphone/camera.");
-      await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", call.id);
+      await markCallEnded(call.id);
       resetCallUi();
       return;
     }
@@ -8999,11 +9049,13 @@ export default function App() {
     callStatusRef.current = "connecting";
     setCallError("");
 
+    const endedCalls = endedCallsRef.current;
     try {
       await createCallPeerConnection(callIdRef.current, callModeRef.current);
       await supabase.from("calls").update({ status: "active" } as Record<string, unknown>).eq("id", callIdRef.current);
       await sendCallSignal("call-accepted");
     } catch (error) {
+      if (endedCalls !== endedCallsRef.current) return;
       console.error(error);
       setCallError(error instanceof Error ? error.message : "Could not accept the call.");
       await sendCallSignal("call-declined", { reason: "media-error" });
@@ -9011,15 +9063,18 @@ export default function App() {
     }
   };
 
+  // Closes at once, microphone and camera included, and tells the other side afterwards. On a bad connection that can take a while.
   const endCall = async (notify = true) => {
-    const activeCallId = callIdRef.current;
-
-    if (notify && activeCallId) {
-      await sendCallSignal(callStatusRef.current === "ringing" ? "call-declined" : "call-ended");
-      await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", activeCallId);
-    }
+    const callId = callIdRef.current;
+    const conversationId = callConversationRef.current?.id;
+    const peerId = callPeerIdRef.current;
+    const signal = callStatusRef.current === "ringing" ? "call-declined" : "call-ended";
 
     resetCallUi();
+    if (!notify || !callId) return;
+
+    await sendCallSignal(signal, {}, peerId, { callId, conversationId });
+    await markCallEnded(callId);
   };
 
   const handleCallSignal = async (signal: CallSignalRow) => {
@@ -9063,8 +9118,11 @@ export default function App() {
     if (signal.call_id !== callIdRef.current) return;
 
     if (signal.type === "call-declined") {
+      const endedCalls = endedCallsRef.current;
       setCallError("Call declined.");
-      window.setTimeout(() => resetCallUi(), 900);
+      window.setTimeout(() => {
+        if (endedCalls === endedCallsRef.current) resetCallUi();
+      }, 900);
       return;
     }
 
@@ -9096,10 +9154,11 @@ export default function App() {
     if (signal.type === "offer") {
       try {
         const pc = await createCallPeerConnection(signal.call_id, callModeRef.current);
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.description as RTCSessionDescriptionInit));
+        await setRemoteDescription(pc, payload.description);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendCallSignal("answer", { description: pc.localDescription });
+        if (signal.call_id !== callIdRef.current) return;
         setCallStatus("in-call");
         callStatusRef.current = "in-call";
       } catch (error) {
@@ -9114,7 +9173,8 @@ export default function App() {
     if (signal.type === "answer") {
       try {
         if (peerConnectionRef.current) {
-          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.description as RTCSessionDescriptionInit));
+          await setRemoteDescription(peerConnectionRef.current, payload.description);
+          if (signal.call_id !== callIdRef.current) return;
           setCallStatus("in-call");
           callStatusRef.current = "in-call";
         }
@@ -9126,14 +9186,11 @@ export default function App() {
       return;
     }
 
-    if (signal.type === "ice-candidate") {
-      try {
-        if (peerConnectionRef.current && payload.candidate) {
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate as RTCIceCandidateInit));
-        }
-      } catch (error) {
-        console.warn("ICE candidate failed", error);
-      }
+    if (signal.type === "ice-candidate" && payload.candidate) {
+      const candidate = payload.candidate as RTCIceCandidateInit;
+      const pc = peerConnectionRef.current;
+      if (pc?.remoteDescription) await addIceCandidate(pc, candidate);
+      else earlyIceCandidatesRef.current.push(candidate);
     }
   };
 
@@ -11599,7 +11656,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? `Updates come from ${phoneStoreName}.` : updateStatusText || "Updates install automatically."}</div>
+                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? phoneUpdatesText : updateStatusText || "Updates install automatically."}</div>
                     </div>
                     {isPhoneApp ? null : (
                       <button
@@ -12912,8 +12969,10 @@ export default function App() {
         </main>
 
         {callStatus !== "idle" ? (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4">
-            <div className="w-full max-w-[760px] overflow-hidden rounded-[28px] bg-white shadow-2xl">
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 max-md:pb-[max(16px,env(safe-area-inset-bottom))] max-md:pt-[max(16px,env(safe-area-inset-top))]">
+            {/* The pictures get what the screen leaves, and show the upper part, where the face is. A phone's camera is upright, and
+                its picture used to push the buttons off the screen. */}
+            <div className="grid max-h-full w-full max-w-[760px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[28px] bg-white shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                 <div className="min-w-0">
                   <div className="truncate text-[18px] font-bold text-slate-900">
@@ -12933,22 +12992,23 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => endCall(true)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
+                  className="ml-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
                   aria-label="Close call"
                 >
                   ✕
                 </button>
               </div>
 
+              {/* The sound comes from here alone. With the picture's sound on top, the other person was twice as loud in video calls. */}
               <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
-              <div className="bg-slate-950 p-4">
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div className="relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
+              <div className="min-h-0 bg-slate-950 p-4">
+                <div className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
                     {callMode === "video" && remoteStreamRef.current ? (
-                      <video ref={remoteVideoRef} autoPlay playsInline className="h-full min-h-[220px] w-full object-cover" />
+                      <video ref={remoteVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
-                      <div className="flex flex-col items-center gap-3 text-white">
+                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={null} label={callRemoteName || "User"} size="lg" online showPresence />
                         <div className="text-[17px] font-semibold">{callRemoteName || "Waiting for user"}</div>
                         <div className="text-[13px] text-white/60">
@@ -12962,11 +13022,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-3xl bg-slate-800">
+                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-800">
                     {callMode === "video" && localStreamRef.current && !callCameraOff ? (
-                      <video ref={localVideoRef} autoPlay muted playsInline className="h-full min-h-[220px] w-full object-cover" />
+                      <video ref={localVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
-                      <div className="flex flex-col items-center gap-3 text-white">
+                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
                         <div className="text-[17px] font-semibold">You</div>
                         <div className="text-[13px] text-white/60">{callMuted ? "Microphone muted" : callMode === "voice" ? "Voice only" : "Camera off"}</div>
