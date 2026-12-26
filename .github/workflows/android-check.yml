@@ -1,0 +1,108 @@
+name: Try notifications on Android
+
+# Temporary, not for merging: made-up chats on simulated phones, with notifications sent through Google.
+on:
+  workflow_dispatch:
+    inputs:
+      walk:
+        default: '["36", "34"]'
+      parts:
+        default: '["in_front behind closed sign_out", "decline over", "accept locked", "many"]'
+      browser:
+        description: "The version of the phone whose web view is used, empty for the phone's own"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-check-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: node build/push-keys.mjs android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      - name: Build the app with made-up chats
+        env:
+          VITE_SUPABASE_URL: http://localhost:4599
+          VITE_SUPABASE_ANON_KEY: made-up-key
+        run: |
+          cp android-check/supabaseClient.ts src/supabaseClient.ts
+          sed -i 's/"appName"/"loggingBehavior": "production",\n  "appName"/' capacitor.config.json
+          npx vite build --logLevel error
+          cp android-check/watch.js dist/watch.js
+          sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          npx cap sync android
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+          (cd android && ./gradlew assembleRelease --no-daemon -q)
+          bash android-check/sign.sh android/app/build/outputs/apk/release/app-release-unsigned.apk app.apk
+          ls -la app.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-check-app
+          path: app.apk
+          retention-days: 1
+
+  walk:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.walk || '["36", "34"]') }}
+        part: ${{ fromJSON(inputs.parts || '["in_front behind closed sign_out", "decline over", "accept locked", "many"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-check-app
+      - name: Take the web view of a newer phone
+        if: inputs.browser != ''
+        run: bash android-check/webview.sh take ${{ inputs.browser }}
+      - name: Start the simulated phone
+        run: bash android-check/phone.sh ${{ matrix.system }}
+      - name: Give it the newer web view
+        if: inputs.browser != ''
+        run: bash android-check/webview.sh give
+      - name: Walk
+        timeout-minutes: 25
+        env:
+          FIREBASE_KEY_JSON: ${{ secrets.FIREBASE_KEY_JSON }}
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          nohup node android-check/serve.mjs > /tmp/serve.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for n in 1 2 3 4 5; do "$adb" root && break; sleep 4; done; sleep 3; "$adb" wait-for-device
+          for n in 1 2 3 4 5; do "$adb" install app.apk && break; sleep 4; done
+          python3 -u android-check/notice_walk.py "$adb" ${{ matrix.part }}
+      - name: What the phone wrote down
+        if: always()
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" logcat -b crash -d | cut -c1-260 | tail -60 || true
+          grep -vE "  (touch|pointer|mouse|context)|WAKE LOCK" /tmp/diary.log | cut -c1-220 | tail -260 || true
+          "$adb" logcat -d | grep -E "AndroidRuntime|Capacitor|Elelany|FirebaseMessaging|FirebaseApp|chromium|NotificationService" | grep -v "twemoji\|com.android.chrome\|Notifying listeners\|callback:" | cut -c1-300 | tail -80 || true
+      - name: Print the pictures
+        if: always()
+        run: |
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
