@@ -1,0 +1,313 @@
+import XCTest
+
+/// Temporary: notifications on a simulated iPhone, with made-up chats and made-up news.
+final class PhoneCheck: XCTestCase {
+    var app = XCUIApplication(bundleIdentifier: "com.elelany.messenger")
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    var size = CGSize.zero
+
+    let mira = "00000000-0000-4000-8000-000000000101", trip = "00000000-0000-4000-8000-000000000102"
+    let lena = "00000000-0000-4000-8000-000000000120", tom = "00000000-0000-4000-8000-000000000121"
+    let theCall = "00000000-0000-4000-8000-000000007001"
+
+    override func setUp() {
+        continueAfterFailure = true
+        size = XCUIScreen.main.screenshot().image.size
+    }
+
+    func say(_ text: String) { print("STEP \(Date()) \(text)") }
+    func check(_ what: String, _ holds: Bool) { say("\(holds ? "ok  " : "FAIL") \(what)") }
+
+    func shot(_ name: String, wide: CGFloat = 300) {
+        let image = XCUIScreen.main.screenshot().image
+        let small = CGSize(width: wide, height: wide * image.size.height / image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: small, format: format).jpegData(withCompressionQuality: wide > 400 ? 0.8 : 0.55) { _ in
+            image.draw(in: CGRect(origin: .zero, size: small))
+        }
+        try? jpeg.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).jpg"))
+        say("picture \(name)")
+    }
+
+    /// The middle of the orange Send button, which tells how high the message box is.
+    func sendButton() -> CGFloat? {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let height = Int(size.height)
+        var pixels = [UInt8](repeating: 0, count: height * 4)
+        let context = CGContext(data: &pixels, width: 1, height: height, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(image, in: CGRect(x: 25 - size.width, y: 0, width: size.width, height: size.height))
+        let isOrange = { (y: Int) in pixels[y * 4] > 230 && (150...210).contains(pixels[y * 4 + 1]) && (80...150).contains(pixels[y * 4 + 2]) }
+        var y = height - 1
+        while y > 0 {
+            guard isOrange(y) else { y -= 1; continue }
+            let last = y
+            while y > 0, isOrange(y) || isOrange(max(0, y - 1)) || isOrange(max(0, y - 2)) { y -= 1 }
+            if (38...60).contains(last - y) { return CGFloat(last + y) / 2 }
+        }
+        return nil
+    }
+
+    /// Below zero counts from the right or the bottom edge.
+    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: x < 0 ? size.width + x : x, dy: y < 0 ? size.height + y : y))
+    }
+
+    func write(_ text: String) {
+        at(180, (sendButton() ?? 811) - 50).tap()
+        sleep(2)
+        app.typeText(text)
+        sleep(1)
+        at(-30, sendButton() ?? 510).tap()
+    }
+
+    // MARK: - News
+
+    static var asked = 0
+
+    /// Hands the news to the helper on the Mac, which sends it to this phone.
+    func push(_ news: [String: Any], unread: Int = 1) {
+        Self.asked += 1
+        let file = "/tmp/asks/\(Int(Date().timeIntervalSince1970))-\(Self.asked).json"
+        let data = try? JSONSerialization.data(withJSONObject: ["news": news, "unread": unread])
+        try? data?.write(to: URL(fileURLWithPath: file), options: .atomic)
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: "\(file).done") { usleep(100_000) }
+        say("sent \(news["kind"] ?? "") \((try? String(contentsOfFile: "\(file).done", encoding: .utf8)) ?? "NOTHING")")
+    }
+
+    func message(_ chat: String, _ name: String, _ text: String, group: String? = nil, id: Int = 5001) -> [String: Any] {
+        var news: [String: Any] = ["kind": "message", "chat": chat, "message": "00000000-0000-4000-8000-00000000\(id)", "from": ["id": "x", "name": name], "text": text, "html": text]
+        news["group"] = group
+        return news
+    }
+
+    func call(_ kind: String) -> [String: Any] {
+        ["kind": kind, "chat": mira, "call": theCall, "video": false, "from": ["id": "x", "name": "Mira"]]
+    }
+
+    var requests: [String] {
+        ((try? String(contentsOfFile: "/tmp/asks/requests.log", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
+
+    // MARK: - What the phone shows
+
+    var banner: XCUIElement { springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch }
+
+    func bannerShows(_ seconds: TimeInterval = 6) -> Bool { banner.waitForExistence(timeout: seconds) }
+
+    func waitUntilGone() {
+        for _ in 0..<40 where banner.exists { usleep(300_000) }
+        sleep(1)
+    }
+
+    func openCentre() {
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.001))
+            .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.85)))
+        sleep(2)
+    }
+
+    /// How many notifications the notification centre lists.
+    var listed: Int {
+        springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").count
+    }
+
+    func home() { XCUIDevice.shared.press(.home); sleep(2) }
+
+    func pressOnBanner(_ button: String, picture: String) {
+        guard bannerShows() else { return check("\(picture): the call shows", false) }
+        shot("\(picture)-ring", wide: 603)
+        banner.press(forDuration: 1.3)
+        let wanted = springboard.buttons[button].firstMatch
+        check("\(picture): has the button \(button)", wanted.waitForExistence(timeout: 5))
+        shot("\(picture)-buttons", wide: 603)
+        if wanted.exists { wanted.tap() }
+    }
+
+    // MARK: -
+
+    func test1Question() {
+        app.launch()
+        let question = springboard.alerts.firstMatch
+        check("asks whether notifications are allowed", question.waitForExistence(timeout: 60))
+        shot("1-01-question", wide: 603)
+        question.buttons["Allow"].tap()
+        sleep(3)
+        shot("1-02-allowed")
+        // A second start must not ask again.
+        app.terminate()
+        app.launch()
+        check("asks only once", !question.waitForExistence(timeout: 14))
+        // The settings of the app.
+        at(-86, -53).tap()
+        sleep(2)
+        shot("1-03-settings")
+        for _ in 0..<7 { at(26, 740).press(forDuration: 0.05, thenDragTo: at(26, 180)) }
+        sleep(2)
+        shot("1-04-settings-end", wide: 603)
+    }
+
+    func test2InFront() {
+        app.launch()
+        sleep(12)
+        push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝"))
+        check("list in front: no banner", !bannerShows(3))
+        shot("2-01-list")
+        at(180, 593).tap() // Mira
+        sleep(3)
+        push(message(mira, "Mira", "Have a look at this 🙂", id: 5002))
+        check("same chat in front: no banner", !bannerShows(3))
+        shot("2-02-same-chat")
+        push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5003))
+        check("other chat in front: banner", bannerShows())
+        shot("2-03-other-chat", wide: 603)
+        if banner.exists { banner.tap() }
+        sleep(3)
+        shot("2-04-tapped")
+    }
+
+    func test3Behind() {
+        app.launch()
+        sleep(12)
+        home()
+        push(message(mira, "Mira", "Have a look at this 🙂", id: 5010))
+        check("banner on the home screen", bannerShows())
+        shot("3-01-message", wide: 603)
+        if banner.exists { banner.tap() }
+        sleep(4)
+        shot("3-02-chat")
+        home()
+        push(["kind": "reaction", "chat": tom, "message": "00000000-0000-4000-8000-000000001089", "emoji": "❤️", "from": ["id": "x", "name": "Tom"], "text": "Older message 177", "html": "Older message 177"])
+        check("banner for a reaction", bannerShows())
+        shot("3-03-reaction", wide: 603)
+        if banner.exists { banner.tap() }
+        sleep(5)
+        shot("3-04-at-the-message")
+        home()
+        push(call("missed-call"))
+        check("banner for a missed call", bannerShows())
+        shot("3-05-missed", wide: 603)
+        if banner.exists { banner.tap() }
+        sleep(4)
+        shot("3-06-calls-page")
+    }
+
+    func test4Centre() {
+        app.launch()
+        sleep(12)
+        home()
+        push(message(trip, "Jonas", "I booked the cabin for Saturday.", group: "Weekend trip", id: 5020), unread: 1)
+        push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5021), unread: 2)
+        push(message(lena, "Lena", "I found a nice place.", id: 5022), unread: 3)
+        waitUntilGone()
+        shot("4-01-number-on-the-icon")
+        openCentre()
+        say("listed: \(listed)")
+        shot("4-02-centre", wide: 603)
+        push(["kind": "read", "chat": trip], unread: 2)
+        sleep(5)
+        say("listed after reading elsewhere: \(listed)")
+        shot("4-03-read-elsewhere")
+        home()
+        shot("4-04-number-after")
+        // Reading here.
+        app.activate()
+        sleep(3)
+        at(180, 508).tap() // Lena
+        sleep(4)
+        shot("4-05-lena")
+        home()
+        openCentre()
+        say("listed after reading here: \(listed)")
+        shot("4-06-centre-after")
+        home()
+    }
+
+    func test5Closed() {
+        app.launch()
+        sleep(12)
+        app.terminate()
+        sleep(1)
+        push(message(mira, "Mira", "Have a look at this 🙂", id: 5030))
+        check("banner while the app is closed", bannerShows())
+        if banner.exists { banner.tap() }
+        sleep(3)
+        shot("5-01-starting")
+        sleep(10)
+        shot("5-02-chat")
+    }
+
+    func test6Decline() {
+        app.launch()
+        sleep(12)
+        home()
+        let before = requests.count
+        push(call("incoming-call"))
+        pressOnBanner("Decline", picture: "6-01-behind")
+        sleep(4)
+        check("declined: \(requests.last ?? "")", requests.count == before + 1)
+        shot("6-02-after")
+        app.terminate()
+        sleep(1)
+        push(call("incoming-call"))
+        pressOnBanner("Decline", picture: "6-03-closed")
+        sleep(6)
+        check("declined while closed: \(requests.last ?? "")", requests.count == before + 2)
+        check("the app stays away", app.state != .runningForeground)
+    }
+
+    func test7Accept() {
+        app.launch()
+        sleep(12)
+        at(180, 593).tap() // Mira
+        sleep(3)
+        write("Call me now")
+        sleep(3)
+        shot("7-01-rings-in-the-app")
+        push(call("incoming-call"))
+        check("rings in the app: no banner", !bannerShows(3))
+        home()
+        push(call("incoming-call"))
+        pressOnBanner("Accept", picture: "7-02")
+        sleep(5)
+        shot("7-03-accepted")
+        sleep(4)
+        shot("7-04-in-call")
+    }
+
+    func test8AcceptClosed() {
+        app.launch()
+        sleep(12)
+        at(180, 593).tap() // Mira
+        sleep(3)
+        write("Ring at the next start")
+        sleep(3)
+        app.terminate()
+        sleep(1)
+        push(call("incoming-call"))
+        pressOnBanner("Accept", picture: "8-01")
+        sleep(5)
+        shot("8-02-starting")
+        sleep(9)
+        shot("8-03-in-call")
+    }
+
+    func test9Locked() {
+        app.launch()
+        sleep(10)
+        home()
+        let lock = NSSelectorFromString("pressLockButton")
+        XCUIDevice.shared.perform(lock)
+        sleep(2)
+        push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5040))
+        sleep(2)
+        shot("9-01-locked-message", wide: 603)
+        push(call("incoming-call"))
+        sleep(2)
+        shot("9-02-locked-ring", wide: 603)
+        push(call("missed-call"))
+        sleep(2)
+        shot("9-03-locked-missed", wide: 603)
+    }
+}
