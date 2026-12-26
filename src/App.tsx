@@ -19,6 +19,8 @@ import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
+import { ContactProfile } from "./ContactProfile";
+import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
@@ -733,12 +735,12 @@ function AvatarCircle({
 }: {
   imageUrl?: string | null;
   label: string | null | undefined;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   online?: boolean;
   showPresence?: boolean;
 }) {
-  const sizeClass = size === "sm" ? "h-8 w-8 text-[13px]" : size === "lg" ? "h-12 w-12 text-[15px]" : "h-11 w-11 text-[15px]";
-  const dotClass = size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3";
+  const sizeClass = size === "sm" ? "h-8 w-8 text-[13px]" : size === "xl" ? "h-28 w-28 text-[36px]" : size === "lg" ? "h-12 w-12 text-[15px]" : "h-11 w-11 text-[15px]";
+  const dotClass = size === "sm" ? "h-2.5 w-2.5" : size === "xl" ? "h-5 w-5 !bottom-1.5 !right-1.5" : "h-3 w-3";
 
   return (
     <div className={`relative flex shrink-0 items-center justify-center overflow-visible rounded-full bg-slate-50 font-semibold text-slate-600 ${sizeClass}`}>
@@ -2782,6 +2784,9 @@ export default function App() {
   const mobilePaneRef = useRef(mobilePane);
   const [phoneTab, setPhoneTab] = useState<PhoneTab>("messages");
   const [contactSearch, setContactSearch] = useState("");
+  const [profileContactId, setProfileContactId] = useState("");
+  // The own contact info while it is being edited. Null while it cannot be.
+  const [ownDetails, setOwnDetails] = useState<ContactDetails | null>(null);
   const [composerHeight, setComposerHeight] = useState(160);
   const [otherUserTyping, setOtherUserTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState("");
@@ -3021,6 +3026,7 @@ export default function App() {
       if (event.key !== "Escape") return;
       if (
         settingsOpen ||
+        profileContactId ||
         callStatus !== "idle" ||
         newChatOpen ||
         groupComposerOpen ||
@@ -3040,6 +3046,7 @@ export default function App() {
     return () => document.removeEventListener("keydown", onEscape);
   }, [
     settingsOpen,
+    profileContactId,
     callStatus,
     newChatOpen,
     groupComposerOpen,
@@ -3483,6 +3490,7 @@ export default function App() {
   goBackRef.current = (canGoBack) => {
     if (openPicker) setOpenPicker(null);
     else if (canGoBack) window.history.back();
+    else if (profileContactId) setProfileContactId("");
     else if (settingsOpen) setSettingsOpen(false);
     else if (phoneTab !== "messages") setPhoneTab("messages");
     else void PhoneApp.minimizeApp();
@@ -3662,6 +3670,8 @@ export default function App() {
   // React state and were shown to whoever signed in next on the same machine.
   const resetChatWorkspace = () => {
     setContacts([]);
+    setProfileContactId("");
+    setOwnDetails(null);
     setIncomingContactRequests([]);
     setOutgoingContactRequests([]);
     setContactRequestBusyId("");
@@ -4218,6 +4228,15 @@ export default function App() {
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [settingsOpen, composerWindowOpen]);
+
+  useEffect(() => {
+    if (!profileContactId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileContactId("");
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [profileContactId]);
 
   usePressOutside(profileNameEditing, (target) => profileEditPopupRef.current?.contains(target), () => cancelEditingProfileName());
 
@@ -6838,6 +6857,8 @@ export default function App() {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
     setProfileNameEditing(true);
+    setOwnDetails(null);
+    void loadContactDetails(currentUserId).then(setOwnDetails);
   };
 
   const cancelEditingProfileName = () => {
@@ -6873,10 +6894,17 @@ export default function App() {
       return;
     }
 
+    const detailsError = ownDetails ? await saveContactDetails(session.user.id, ownDetails) : "";
+    if (detailsError) {
+      setProfileNameStatus(detailsError);
+      setProfileNameSaving(false);
+      return;
+    }
+
     setCurrentProfile((data || null) as ProfileWithAvatar | null);
     setProfileNameDraft(((data as ProfileWithAvatar | null)?.display_name || nextName));
     setProfileNameEditing(false);
-    setProfileNameStatus("Name updated.");
+    setProfileNameStatus("Profile updated.");
 
     await fetchContacts();
     await fetchConversations();
@@ -9818,10 +9846,30 @@ export default function App() {
       calling={callStatus !== "idle"}
       isOnline={(contact) => isUserOnline(contact.id)}
       renderAvatar={(contact, showPresence) => <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact?.display_name} online={isUserOnline(contact?.id)} showPresence={showPresence} />}
-      onOpen={(contact) => void openContact(contact)}
+      onOpen={(contact) => setProfileContactId(contact.id)}
       onCall={(contact, mode) => void callContact(contact, mode)}
     />
   );
+
+  const profileContact = contactsAtoZ.find((contact) => contact.id === profileContactId);
+  const leaveProfile = (then: () => unknown) => {
+    setProfileContactId("");
+    void then();
+  };
+  const contactProfile = profileContact ? (
+    <ContactProfile
+      contact={profileContact}
+      online={isUserOnline(profileContact.id)}
+      groups={conversations.filter((item) => item.isGroup && !hiddenConversationIds.includes(item.conversation.id) && item.members.some((member) => member.id === profileContact.id))}
+      calling={callStatus !== "idle"}
+      avatar={<AvatarCircle imageUrl={getAvatarUrl(profileContact)} label={profileContact.display_name} size="xl" online={isUserOnline(profileContact.id)} showPresence />}
+      renderGroupAvatar={(group) => <AvatarCircle imageUrl={group.avatarUrl} label={group.displayName} />}
+      onMessage={() => leaveProfile(() => openContact(profileContact))}
+      onCall={(mode) => leaveProfile(() => callContact(profileContact, mode))}
+      onOpenGroup={(group) => leaveProfile(() => openConversation(group, { keepLeftPanelMode: true }))}
+      onClose={() => setProfileContactId("")}
+    />
+  ) : null;
 
   if (!authChecked) return <SplashScreen />;
   if (!session) return <AuthScreen />;
@@ -10919,12 +10967,12 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(100dvh-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
                           <div className="text-[16px] font-bold text-slate-900">Edit profile</div>
-                          <div className="text-[13px] text-slate-500">Name and avatar</div>
+                          <div className="text-[13px] text-slate-500">Name, avatar and contact info</div>
                         </div>
                         <button
                           type="button"
@@ -10958,6 +11006,33 @@ export default function App() {
                         }}
                         autoFocus
                       />
+
+                      {ownDetails ? (
+                        <div className="mb-3 border-t border-slate-100 pt-3">
+                          <div className="text-[13px] font-semibold text-slate-500">Contact info (optional)</div>
+                          <p className="mb-2 text-[12px] text-slate-500">People you share a chat or group with can see what you enter here.</p>
+                          {([
+                            ["about", "About you", "text", 200],
+                            ["phone", "Phone number", "tel", 40],
+                            ["email", "Email address", "email", 254],
+                          ] as const).map(([field, label, type, maxLength]) => (
+                            <input
+                              key={field}
+                              type={type}
+                              maxLength={maxLength}
+                              placeholder={label}
+                              aria-label={label}
+                              className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+                              value={ownDetails[field]}
+                              onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") saveProfileName();
+                                if (event.key === "Escape") cancelEditingProfileName();
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
 
                       <div className="flex justify-end gap-2">
                         <button
@@ -11530,6 +11605,7 @@ export default function App() {
               </span>
             </button>
 
+            {contactProfile}
             {settingsOpen ? (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
                 <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
