@@ -21,11 +21,11 @@ const contentSecurityPolicy: Plugin = {
   ],
 };
 
-// The link preview function runs on Netlify, which does not know the build's
-// VITE_* values, so they are handed over in a small generated file.
+// The functions run on Netlify, which does not know the build's VITE_* values,
+// so they are handed over in small generated files.
 let functionConfig = "";
-const linkPreviewConfig: Plugin = {
-  name: "elelany-link-preview-config",
+const functionsConfig: Plugin = {
+  name: "elelany-functions-config",
   apply: "build",
   configResolved: ({ mode, root }) => {
     const env = loadEnv(mode, root);
@@ -33,13 +33,15 @@ const linkPreviewConfig: Plugin = {
       `export const SUPABASE_URL = ${JSON.stringify(env.VITE_SUPABASE_URL || "")};\n` +
       `export const SUPABASE_ANON_KEY = ${JSON.stringify(env.VITE_SUPABASE_ANON_KEY || "")};\n`;
   },
-  closeBundle: () => writeFileSync("netlify/functions/link-preview/generated-config.mjs", functionConfig),
+  closeBundle: () => {
+    for (const name of ["link-preview", "push"]) writeFileSync(`netlify/functions/${name}/generated-config.mjs`, functionConfig);
+  },
 };
 
 export default defineConfig({
   plugins: [
     contentSecurityPolicy,
-    linkPreviewConfig,
+    functionsConfig,
     react(),
     VitePWA({
       // Ship new versions instantly, matching the website's update behaviour:

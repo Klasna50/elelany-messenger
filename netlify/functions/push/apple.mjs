@@ -2,7 +2,7 @@
 import { sign } from "node:crypto";
 import http2 from "node:http2";
 
-export const APPLE = "https://api.push.apple.com";
+const APPLE = "https://api.push.apple.com";
 const APP_ID = "com.elelany.messenger";
 const TIMEOUT_MS = 10_000;
 
@@ -54,8 +54,8 @@ function send(session, authorization, { token, headers, payload }) {
   });
 }
 
-async function sendAll(pushes, keys, server) {
-  const session = http2.connect(server);
+async function sendAll(pushes, keys) {
+  const session = http2.connect(keys.server || APPLE); // another one only in tests
   session.on("error", () => undefined); // every request reports it as well
   session.setTimeout(TIMEOUT_MS, () => session.destroy());
   try {
@@ -70,13 +70,13 @@ async function sendAll(pushes, keys, server) {
  * Sends every push ({ token, headers, payload }) and answers for each one with
  * "sent", "gone" (that phone does not have the app any more) or Apple's complaint.
  */
-export async function sendToApple(pushes, keys, server = APPLE) {
+export async function sendToApple(pushes, keys) {
   const results = new Array(pushes.length).fill("");
   let left = pushes.map((_, index) => index);
 
   for (let attempt = 1; left.length && attempt <= 2; attempt += 1) {
     if (attempt > 1) await wait(1000);
-    const answers = await sendAll(left.map((index) => pushes[index]), keys, server);
+    const answers = await sendAll(left.map((index) => pushes[index]), keys);
     left = left.filter((index, position) => {
       const { status, reason } = answers[position];
       if (status === 200) results[index] = "sent";
