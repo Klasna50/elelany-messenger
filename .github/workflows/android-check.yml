@@ -98,8 +98,8 @@ jobs:
           python3 -m pip install --quiet --break-system-packages pillow
           nohup node android-check/serve.mjs > /tmp/serve.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$adb" root; sleep 3; "$adb" wait-for-device
-          "$adb" install app.apk
+          for n in 1 2 3 4 5; do "$adb" root && break; sleep 4; done; sleep 3; "$adb" wait-for-device
+          for n in 1 2 3 4 5; do "$adb" install app.apk && break; sleep 4; done
           python3 -u android-check/notice_walk.py "$adb" ${{ matrix.part }}
       - name: What the phone wrote down
         if: always()
