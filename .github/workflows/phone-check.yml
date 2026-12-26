@@ -23,7 +23,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: phone-check-${{ github.sha }}
+  group: phone-check-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:

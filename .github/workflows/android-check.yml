@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-check-${{ github.sha }}
+  group: android-check-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
