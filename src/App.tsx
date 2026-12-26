@@ -1725,7 +1725,7 @@ function SplashScreen() {
 
 // A `position: fixed` element is positioned relative to the nearest ancestor
 // that establishes a containing block (any transform / filter / backdrop-filter
-// / will-change / contain), NOT the viewport. The app shell uses backdrop-blur,
+// / will-change / contain), NOT the viewport. The app shell uses contain: layout,
 // so we must measure that ancestor's offset and work in its coordinate system —
 // otherwise the popover jumps by that offset the moment it goes fixed.
 function getContainingBlockOffset(el: HTMLElement): { x: number; y: number } {
@@ -10899,7 +10899,7 @@ export default function App() {
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
           the composer up too far. */}
-      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] backdrop-blur sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
+      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
           className={`group/list relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
@@ -11263,7 +11263,7 @@ export default function App() {
           ) : null}
 
           <div className={`flex min-h-0 flex-1 flex-col p-4 max-md:pb-0 ${besideCalls}`}>
-            <div className="z-30 mb-3 grid shrink-0 grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 px-1 py-1 backdrop-blur">
+            <div className="z-30 mb-3 grid shrink-0 grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 px-1 py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -11387,7 +11387,7 @@ export default function App() {
                           }}
                         >
                           <button
-                            className={`relative flex w-full items-center gap-3 rounded-2xl border border-transparent px-3 py-3 pr-11 text-left shadow-sm transition ${
+                            className={`relative flex w-full cursor-default items-center gap-3 rounded-2xl border border-transparent px-3 py-3 pr-11 text-left shadow-sm transition ${
                               active
                                 ? "active-chat-row"
                                 : "bg-white hover:bg-slate-50"
@@ -11454,7 +11454,7 @@ export default function App() {
                             type="button"
                             /* On the active chat the row is theme-coloured, so a gray
                                "⋯" barely shows — use white there instead. */
-                            className={`absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[18px] font-bold transition ${
+                            className={`absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-default items-center justify-center rounded-full text-[18px] font-bold transition ${
                               active
                                 ? "text-white hover:bg-white/25 hover:text-white"
                                 : "text-slate-400 hover:bg-white hover:text-slate-700"
@@ -12372,7 +12372,7 @@ export default function App() {
               <div
                 className={`absolute bottom-1 left-0 transition-opacity duration-200 ${typingIndicatorLabel ? "opacity-100" : "opacity-0"}`}
               >
-                <span className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-white/95 px-3 py-1.5 text-[13px] font-medium text-slate-500 shadow-sm backdrop-blur">
+                <span className="inline-flex items-center gap-2 rounded-full border border-slate-100 bg-white px-3 py-1.5 text-[13px] font-medium text-slate-500 shadow-sm">
                   <span className="elelany-typing-dots inline-flex items-center gap-1" aria-hidden="true">
                     <i /><i /><i />
                   </span>
