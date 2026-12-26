@@ -191,17 +191,6 @@ def starts_to_ring(what):
     say(f"   after {time.time() - began:.1f} s")
 
 
-def why_missing():
-    for part in records():
-        say(f"   record: {part.splitlines()[0][:330]}")
-        for line in part.splitlines()[1:]:
-            if re.search(r"mHidden|roupKey|isSummary|mSection|suppress|mIntercept|mStats|CreationTime|UpdateTime", line):
-                say(f"      {line.strip()[:200]}")
-    for line in adb("logcat", "-b", "events", "-d").decode(errors="replace").splitlines():
-        if re.search(r"notification_(enqueue|cancel|auto|unauto|add|remove)", line) and APP in line:
-            say(f"   event: {line[:14]} {line.split('notification_')[1][:230]}")
-
-
 def why_silent():
     for line in shell("dumpsys", "audio").splitlines():
         if re.search(r"RINGTONE|state:started|- mode|ringer mode|Focus stack|STREAM_RING|exclusive", line, re.I):
@@ -396,12 +385,9 @@ def behind():
     while len(shown()) != 4 and time.time() - began < 6:  # while Android bundles them, it does not name them all
         time.sleep(1)
     check("four in all", len(shown()) == 4, str(shown()))
-    why_missing()
     shade()
+    time.sleep(3)  # until then they still move
     shot("3-02-shade", 822, 80)
-    time.sleep(6)
-    shot("3-02-shade-later", 822, 80)
-    why_missing()
     send("read", TRIP)
     check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
     # Several together are one bundle for Android, and a tap on that only opens the app. So one at a time.
