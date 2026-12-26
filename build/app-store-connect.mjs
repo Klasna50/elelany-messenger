@@ -1,6 +1,6 @@
 // Talks to App Store Connect for .github/workflows/testflight.yml.
 //
-//   node build/app-store-connect.mjs prepare             check the key and register the app id
+//   node build/app-store-connect.mjs prepare             check the key and register the app id for notifications
 //   node build/app-store-connect.mjs mask                hide names and emails in the log
 //   node build/app-store-connect.mjs key-file <path>     write the key where xcodebuild can read it
 //   node build/app-store-connect.mjs testers <build>     wait for the build and invite the account holder
@@ -90,17 +90,34 @@ async function findApp() {
   return apps.find((app) => app.attributes.bundleId === BUNDLE_ID);
 }
 
+/** The app may only ask for notifications once Apple knows that it wants to. */
+async function allowNotifications(id) {
+  const allowed = (await api("GET", `/v1/bundleIds/${id.id}/bundleIdCapabilities?limit=200`)).data;
+  if (allowed.some(({ attributes }) => attributes.capabilityType === "PUSH_NOTIFICATIONS")) {
+    console.log("It may use notifications.");
+    return;
+  }
+  await api("POST", "/v1/bundleIdCapabilities", {
+    type: "bundleIdCapabilities",
+    attributes: { capabilityType: "PUSH_NOTIFICATIONS" },
+    relationships: { bundleId: { data: { type: "bundleIds", id: id.id } } },
+  });
+  console.log("It may use notifications from now on.");
+}
+
 async function prepare() {
   await mask();
   console.log("The Apple key works.");
 
   const ids = (await api("GET", `/v1/bundleIds?filter[identifier]=${BUNDLE_ID}&limit=200`)).data;
-  if (ids.some((id) => id.attributes.identifier === BUNDLE_ID)) {
+  let id = ids.find(({ attributes }) => attributes.identifier === BUNDLE_ID);
+  if (id) {
     console.log(`${BUNDLE_ID} is already registered with Apple.`);
   } else {
-    await api("POST", "/v1/bundleIds", { type: "bundleIds", attributes: { identifier: BUNDLE_ID, name: APP_NAME, platform: "IOS" } });
+    id = (await api("POST", "/v1/bundleIds", { type: "bundleIds", attributes: { identifier: BUNDLE_ID, name: APP_NAME, platform: "IOS" } })).data;
     console.log(`Registered ${BUNDLE_ID} with Apple.`);
   }
+  await allowNotifications(id);
 
   const app = await findApp();
   console.log(app ? "The app exists in App Store Connect." : "::warning::The app does not exist in App Store Connect yet. Apple only lets a person create it, on the website. Until then the app is signed but not uploaded.");

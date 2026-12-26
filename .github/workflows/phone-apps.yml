@@ -51,6 +51,12 @@ jobs:
       - run: npm run build
       - run: npx cap sync android
 
+      # Without them the app works, but gets no notifications.
+      - name: Hand over what Android needs for notifications
+        run: node build/push-keys.mjs android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
       - name: Build a test app
         run: ./gradlew assembleDebug --no-daemon
         working-directory: android
