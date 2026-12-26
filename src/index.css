@@ -27,6 +27,17 @@ body,
   --picker-tabs-gap: calc(env(safe-area-inset-bottom, 0px) + 6px);
 }
 
+/* The list goes on below the floating bar. It fades out there, or Android's buttons stand on its text. */
+:root[data-android] aside::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 20;
+  height: env(safe-area-inset-bottom, 0px);
+  background: linear-gradient(to top, #f4f4f4 50%, transparent);
+  pointer-events: none;
+}
+
 body {
   margin: 0;
   font-family: "Lato", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

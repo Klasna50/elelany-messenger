@@ -1,3 +1,4 @@
+import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -2919,6 +2920,16 @@ export default function App() {
 
     stopCallTone();
   }, [callStatus]);
+
+  const isCallOpen = callStatus !== "idle";
+
+  // A phone switches its screen off after half a minute without a touch. The page stops then, and the call goes silent.
+  useEffect(() => {
+    if (!isCallOpen) return;
+    const kept = KeepAwake.keepAwake();
+    kept.catch((error) => console.warn("The screen may go dark", error));
+    return () => void kept.then(() => KeepAwake.allowSleep()).catch(() => undefined);
+  }, [isCallOpen]);
 
   const currentUserId = session?.user.id || "";
   const signedInUserIdRef = useRef<string>("");
