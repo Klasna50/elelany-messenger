@@ -1,5 +1,5 @@
 #!/bin/bash
-# Temporary: starts a simulated Android phone. $1 is the version of its system.
+# Temporary: starts a simulated Android phone. $1 is the version of its system. With "files" after it only its files are wanted, not its screen.
 set -e
 export ANDROID_AVD_HOME=$PWD/.avd
 mkdir -p "$ANDROID_AVD_HOME" /tmp/shots
@@ -20,6 +20,11 @@ start() {
   sleep 10
   timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 }
+if [ "$2" = files ]; then
+  nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+  timeout 200 "$adb" wait-for-device shell 'while ! ls /product/app > /dev/null 2>&1; do sleep 2; done'
+  exit 0
+fi
 if [ -z "$new" ]; then start -gpu swiftshader_indirect; exit 0; fi
 # Android 16.1 and later: with the usual way to draw, the part that draws the screen crashes again and again.
 "$ANDROID_HOME/emulator/emulator" -version | head -1
