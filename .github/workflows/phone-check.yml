@@ -63,12 +63,16 @@ jobs:
 
   walk:
     needs: build
-    runs-on: macos-26
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [messages, centre, calls]
+        include: # the newest iPhone system and the one before
+          - { part: centre, machine: macos-26 }
+          - { part: calls, machine: macos-26 }
+          - { part: calls, machine: macos-15 }
+          - { part: messages, machine: macos-15 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
