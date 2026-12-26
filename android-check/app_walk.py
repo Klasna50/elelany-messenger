@@ -41,9 +41,12 @@ def shot(name, wide=300):
 
 
 def fresh():
-    for _ in range(40):
+    for n in range(80):
         if time.time() * 1000 - page()["time"] < 1200:
             return True
+        # On a busy machine the line to the phone breaks off now and then, and with it the page's way to this machine.
+        if n == 20:
+            adb("reverse", "tcp:4173", "tcp:4173")
         time.sleep(0.25)
     return False
 
