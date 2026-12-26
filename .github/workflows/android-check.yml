@@ -11,12 +11,6 @@ on:
       browser:
         description: "The version of the phone whose web view is used, empty for the phone's own"
         default: ""
-  push:
-    branches:
-      - claude/project-thread-1pgwqo
-    paths:
-      - ".github/workflows/android-check.yml"
-      - "android-check/**"
 
 permissions:
   contents: read
