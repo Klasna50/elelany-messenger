@@ -42,8 +42,8 @@ jobs:
           npx cap sync ios
           # The helper on the Mac plays the server.
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/App/App/Info.plist
-          # Where Apple gives a simulated phone no address, it gets a made-up one.
-          sed -i '' 's/answerStart(\["allowed": true\])/registered(as: Data("made-up".utf8))/' ios/App/App/PhoneNotifications.swift
+          # Apple gives this simulated phone no address, so it gets a made-up one.
+          sed -i '' 's/UIApplication.shared.registerForRemoteNotifications()/self.registered(as: Data("made-up".utf8))/' ios/App/App/PhoneNotifications.swift
           grep -n 'made-up' ios/App/App/PhoneNotifications.swift
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
@@ -63,7 +63,11 @@ jobs:
   walk:
     needs: build
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [messages, centre, calls]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,8 +109,13 @@ jobs:
           xcrun simctl privacy "$phone" grant microphone com.elelany.messenger
           mkdir -p /tmp/shots /tmp/asks
       - name: Walk through it
-        timeout-minutes: 25
+        timeout-minutes: 18
         run: |
+          case "${{ matrix.part }}" in
+            messages) tests="test1Question test2InFront test3Behind";;
+            centre) tests="test1Question test4Centre test5Closed test9Locked";;
+            calls) tests="test1Question test6Decline test7Accept test8AcceptClosed";;
+          esac
           node phone-check/helper.mjs "$PHONE" &
           walk() {
             xcodebuild test-without-building -project phone-check/PhoneCheck.xcodeproj -scheme PhoneCheck \
@@ -114,14 +123,10 @@ jobs:
               -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 "$@" 2>&1 \
               | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-600
           }
-          walk -only-testing:PhoneCheck/PhoneCheck/test1Question || true
+          walk $(printf -- '-only-testing:PhoneCheck/PhoneCheck/%s ' $tests) || true
           echo "--- what the app wrote down"
-          xcrun simctl spawn "$PHONE" defaults read com.elelany.messenger 2>&1 | head -20 || true
           container=$(xcrun simctl get_app_container "$PHONE" com.elelany.messenger data)
           plutil -p "$container/Library/Preferences/com.elelany.messenger.plist" || true
-          echo "--- what the app says while it starts"
-          (xcrun simctl launch --console-pty --terminate-running-process "$PHONE" com.elelany.messenger 2>&1 & echo $! > /tmp/console; sleep 20; kill "$(cat /tmp/console)") | cut -c1-400 | head -80 || true
-          walk -skip-testing:PhoneCheck/PhoneCheck/test1Question || true
           touch /tmp/asks/stop
       - name: Print the pictures
         if: always()

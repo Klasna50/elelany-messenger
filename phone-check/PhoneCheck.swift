@@ -95,7 +95,8 @@ final class PhoneCheck: XCTestCase {
 
     var banner: XCUIElement { springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch }
 
-    func bannerShows(_ seconds: TimeInterval = 6) -> Bool { banner.waitForExistence(timeout: seconds) }
+    /// This phone is slow: a banner takes up to ten seconds.
+    func bannerShows(_ seconds: TimeInterval = 25) -> Bool { banner.waitForExistence(timeout: seconds) }
 
     func waitUntilGone() {
         for _ in 0..<40 where banner.exists { usleep(300_000) }
@@ -114,6 +115,19 @@ final class PhoneCheck: XCTestCase {
     }
 
     func home() { XCUIDevice.shared.press(.home); sleep(2) }
+
+    /// The first tap after a pause can get lost here.
+    func openChat(_ y: CGFloat) {
+        for _ in 0..<4 where sendButton() == nil { at(180, y).tap(); sleep(3) }
+        check("the chat is open", sendButton() != nil)
+    }
+
+    func tapBanner(_ what: String, picture: String) {
+        let came = bannerShows()
+        if came { shot(picture, wide: 603); if banner.exists { banner.tap() } }
+        check(what, came)
+        sleep(5)
+    }
 
     func pressOnBanner(_ button: String, picture: String) {
         guard bannerShows() else { return check("\(picture): the call shows", false) }
@@ -152,18 +166,14 @@ final class PhoneCheck: XCTestCase {
         app.launch()
         sleep(12)
         push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝"))
-        check("list in front: no banner", !bannerShows(3))
+        check("list in front: no banner", !bannerShows(12))
         shot("2-01-list")
-        at(180, 593).tap() // Mira
-        sleep(3)
+        openChat(593) // Mira
         push(message(mira, "Mira", "Have a look at this 🙂", id: 5002))
-        check("same chat in front: no banner", !bannerShows(3))
+        check("same chat in front: no banner", !bannerShows(12))
         shot("2-02-same-chat")
         push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5003))
-        check("other chat in front: banner", bannerShows())
-        shot("2-03-other-chat", wide: 603)
-        if banner.exists { banner.tap() }
-        sleep(3)
+        tapBanner("other chat in front: banner", picture: "2-03-other-chat")
         shot("2-04-tapped")
     }
 
@@ -172,24 +182,15 @@ final class PhoneCheck: XCTestCase {
         sleep(12)
         home()
         push(message(mira, "Mira", "Have a look at this 🙂", id: 5010))
-        check("banner on the home screen", bannerShows())
-        shot("3-01-message", wide: 603)
-        if banner.exists { banner.tap() }
-        sleep(4)
+        tapBanner("banner on the home screen", picture: "3-01-message")
         shot("3-02-chat")
         home()
         push(["kind": "reaction", "chat": tom, "message": "00000000-0000-4000-8000-000000001089", "emoji": "❤️", "from": ["id": "x", "name": "Tom"], "text": "Older message 177", "html": "Older message 177"])
-        check("banner for a reaction", bannerShows())
-        shot("3-03-reaction", wide: 603)
-        if banner.exists { banner.tap() }
-        sleep(5)
+        tapBanner("banner for a reaction", picture: "3-03-reaction")
         shot("3-04-at-the-message")
         home()
         push(call("missed-call"))
-        check("banner for a missed call", bannerShows())
-        shot("3-05-missed", wide: 603)
-        if banner.exists { banner.tap() }
-        sleep(4)
+        tapBanner("banner for a missed call", picture: "3-05-missed")
         shot("3-06-calls-page")
     }
 
@@ -200,13 +201,15 @@ final class PhoneCheck: XCTestCase {
         push(message(trip, "Jonas", "I booked the cabin for Saturday.", group: "Weekend trip", id: 5020), unread: 1)
         push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5021), unread: 2)
         push(message(lena, "Lena", "I found a nice place.", id: 5022), unread: 3)
+        check("banners", bannerShows())
+        sleep(8)
         waitUntilGone()
         shot("4-01-number-on-the-icon")
         openCentre()
         say("listed: \(listed)")
         shot("4-02-centre", wide: 603)
         push(["kind": "read", "chat": trip], unread: 2)
-        sleep(5)
+        sleep(12)
         say("listed after reading elsewhere: \(listed)")
         shot("4-03-read-elsewhere")
         home()
@@ -214,8 +217,8 @@ final class PhoneCheck: XCTestCase {
         // Reading here.
         app.activate()
         sleep(3)
-        at(180, 508).tap() // Lena
-        sleep(4)
+        openChat(508) // Lena
+        sleep(2)
         shot("4-05-lena")
         home()
         openCentre()
@@ -230,9 +233,7 @@ final class PhoneCheck: XCTestCase {
         app.terminate()
         sleep(1)
         push(message(mira, "Mira", "Have a look at this 🙂", id: 5030))
-        check("banner while the app is closed", bannerShows())
-        if banner.exists { banner.tap() }
-        sleep(3)
+        tapBanner("banner while the app is closed", picture: "5-00-closed")
         shot("5-01-starting")
         sleep(10)
         shot("5-02-chat")
@@ -249,7 +250,7 @@ final class PhoneCheck: XCTestCase {
         check("declined: \(requests.last ?? "")", requests.count == before + 1)
         shot("6-02-after")
         app.terminate()
-        sleep(1)
+        waitUntilGone()
         push(call("incoming-call"))
         pressOnBanner("Decline", picture: "6-03-closed")
         sleep(6)
@@ -260,13 +261,12 @@ final class PhoneCheck: XCTestCase {
     func test7Accept() {
         app.launch()
         sleep(12)
-        at(180, 593).tap() // Mira
-        sleep(3)
+        openChat(593) // Mira
         write("Call me now")
         sleep(3)
         shot("7-01-rings-in-the-app")
         push(call("incoming-call"))
-        check("rings in the app: no banner", !bannerShows(3))
+        check("rings in the app: no banner", !bannerShows(12))
         home()
         push(call("incoming-call"))
         pressOnBanner("Accept", picture: "7-02")
@@ -279,8 +279,7 @@ final class PhoneCheck: XCTestCase {
     func test8AcceptClosed() {
         app.launch()
         sleep(12)
-        at(180, 593).tap() // Mira
-        sleep(3)
+        openChat(593) // Mira
         write("Ring at the next start")
         sleep(3)
         app.terminate()
@@ -301,13 +300,13 @@ final class PhoneCheck: XCTestCase {
         XCUIDevice.shared.perform(lock)
         sleep(2)
         push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝", id: 5040))
-        sleep(2)
+        sleep(10)
         shot("9-01-locked-message", wide: 603)
         push(call("incoming-call"))
-        sleep(2)
+        sleep(10)
         shot("9-02-locked-ring", wide: 603)
         push(call("missed-call"))
-        sleep(2)
+        sleep(10)
         shot("9-03-locked-missed", wide: 603)
     }
 }
