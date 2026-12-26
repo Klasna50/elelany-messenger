@@ -3,6 +3,14 @@ name: Try the phone app with made-up chats
 # Temporary, not for merging.
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: "Number of an earlier run, to take the app from there instead of building it"
+        default: ""
+      parts:
+        default: '["calls"]'
+      machines:
+        default: '["macos-26", "macos-15"]'
   push:
     branches:
       - claude/project-thread-1pgwqo
@@ -22,6 +30,7 @@ jobs:
   # Only this machine has the Xcode that the app needs. A simulated phone runs
   # far too slowly on it, so the walk itself happens on another one.
   build:
+    if: inputs.app == ''
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -63,16 +72,14 @@ jobs:
 
   walk:
     needs: build
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        include: # the newest iPhone system and the one before
-          - { part: centre, machine: macos-26 }
-          - { part: calls, machine: macos-26 }
-          - { part: calls, machine: macos-15 }
-          - { part: messages, machine: macos-15 }
+      matrix: # the newest iPhone system and the one before
+        part: ${{ fromJSON(inputs.parts || '["messages", "centre", "calls"]') }}
+        machine: ${{ fromJSON(inputs.machines || '["macos-26"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,6 +88,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: phone-check-app
+          run-id: ${{ inputs.app || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Build the walk
         timeout-minutes: 8
         run: |
