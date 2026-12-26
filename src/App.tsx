@@ -2923,7 +2923,7 @@ export default function App() {
 
   const isCallOpen = callStatus !== "idle";
 
-  // A phone switches its screen off after half a minute without a touch. The page stops then, and the call goes silent.
+  // A phone switches its screen off after half a minute without a touch. Soon after that it takes the microphone away as well.
   useEffect(() => {
     if (!isCallOpen) return;
     const kept = KeepAwake.keepAwake();
