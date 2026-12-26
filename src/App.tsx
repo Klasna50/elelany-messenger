@@ -25,6 +25,7 @@ import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
+import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -877,6 +878,10 @@ const MESSAGE_CHECK_MS = 20_000;
 const MESSAGE_CHECK_FAST_MS = 3_000;
 const CALL_CHECK_MS = 10_000;
 const CALL_CHECK_FAST_MS = 2_000;
+// How long a call rings. Compare 'incoming-call' in supabase/push-notifications.sql.
+const CALL_RING_MS = 60_000;
+// Once one of these was sent, a call does not ring any more.
+const CALL_SETTLED: Array<CallSignalRow["type"]> = ["call-accepted", "call-declined", "call-ended"];
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
 // Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
@@ -2644,6 +2649,9 @@ export default function App() {
   const [contactRequestBusyId, setContactRequestBusyId] = useState("");
   const [contactRequestError, setContactRequestError] = useState("");
   const [conversations, setConversations] = useState<ChatListItem[]>([]);
+  // When the chat list was last asked for, as far as an answer came. Only for the phone apps' notifications.
+  const [chatsLoadedAt, setChatsLoadedAt] = useState(0);
+  const [tappedNews, setTappedNews] = useState<(PhoneNews & { at: number }) | null>(null);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [activeOtherUser, setActiveOtherUser] = useState<Profile | null>(null);
   const [activeMembers, setActiveMembers] = useState<Profile[]>([]);
@@ -2667,6 +2675,8 @@ export default function App() {
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
   const [hiddenConversationIds, setHiddenConversationIds] = useState<string[]>([]);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const blockedUserIdsRef = useRef(blockedUserIds);
+  blockedUserIdsRef.current = blockedUserIds;
   const [chatActionMenuId, setChatActionMenuId] = useState<string | null>(null);
   const [leftPanelMode, setLeftPanelMode] = useState<"chats" | "contacts" | "activity">("chats");
   const [activityFeed, setActivityFeed] = useState<ActivityFeedItem[]>([]);
@@ -2829,7 +2839,8 @@ export default function App() {
   const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
   const takeOffRef = useRef<{ id: string; from: ReturnType<typeof takeOff> } | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string } | null>(null);
+  // The message that a chat is being opened at, until the chat has got there.
+  const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string; found?: boolean } | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -2848,6 +2859,8 @@ export default function App() {
   const earlyIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   // Goes up when a call ends, so that a call still being set up can tell that "End call" was tapped meanwhile.
   const endedCallsRef = useRef(0);
+  // The call that was accepted on its notification, before the app knew of it.
+  const acceptedCallIdRef = useRef("");
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
   const messageScrollPositionsRef = useRef<Record<string, number>>({});
   const skipNextActiveConversationLoadRef = useRef(false);
@@ -2860,6 +2873,7 @@ export default function App() {
   const activeConversationIdRef = useRef<string | null>(null);
   const initialScrollTargetRef = useRef<"bottom" | string | null>(null);
   const conversationOpenPinRef = useRef<number | null>(null);
+  const pinnedAtMessageRef = useRef(false);
   const conversationOpenPinAbortRef = useRef<(() => void) | null>(null);
   const conversationsFetchInFlightRef = useRef(false);
   const conversationsFetchQueuedRef = useRef(false);
@@ -2921,11 +2935,30 @@ export default function App() {
     }
 
     if (callStatus === "ringing") {
-      startCallTone("incoming");
-      return;
+      const ring = () => {
+        // In the background the notification rings.
+        if (notifications === "on" && document.visibilityState === "hidden") stopCallTone();
+        else startCallTone("incoming");
+      };
+      ring();
+      if (!isPhoneApp) return;
+      document.addEventListener("visibilitychange", ring);
+      return () => document.removeEventListener("visibilitychange", ring);
     }
 
     stopCallTone();
+  }, [callStatus]);
+
+  // Nobody answers. A caller's device that has fallen silent must not ring forever either.
+  useEffect(() => {
+    if (callStatus === "calling") {
+      const timer = window.setTimeout(giveUpCall, CALL_RING_MS);
+      return () => window.clearTimeout(timer);
+    }
+    if (callStatus === "ringing") {
+      const timer = window.setTimeout(resetCallUi, CALL_RING_MS + 10_000);
+      return () => window.clearTimeout(timer);
+    }
   }, [callStatus]);
 
   const isCallOpen = callStatus !== "idle";
@@ -2936,6 +2969,11 @@ export default function App() {
     const kept = KeepAwake.keepAwake();
     kept.catch((error) => console.warn("The screen may go dark", error));
     return () => void kept.then(() => KeepAwake.allowSleep()).catch(() => undefined);
+  }, [isCallOpen]);
+
+  // Whoever was writing on a phone: the keyboard would leave little room for the call.
+  useEffect(() => {
+    if (isCallOpen && onPhoneLayout()) (document.activeElement as HTMLElement | null)?.blur();
   }, [isCallOpen]);
 
   const currentUserId = session?.user.id || "";
@@ -3210,6 +3248,8 @@ export default function App() {
         setSettingsOpen(true);
         setPasswordStatus("Choose a new password below to finish resetting it.");
       }
+
+      if (event === "SIGNED_OUT") stopPhoneNotifications();
 
       if (!nextSession) {
         resetChatWorkspace();
@@ -3562,6 +3602,7 @@ export default function App() {
     const handleMediaLoad = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
+      if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
@@ -3679,6 +3720,7 @@ export default function App() {
     setInviteEmail("");
     setInviteStatus("");
     setConversations([]);
+    setChatsLoadedAt(0);
     setActiveConversation(null);
     setActiveOtherUser(null);
     setActiveMembers([]);
@@ -3994,6 +4036,7 @@ export default function App() {
     }
 
     conversationsFetchInFlightRef.current = true;
+    const startedAt = Date.now();
     const requestId = conversationsFetchRequestIdRef.current + 1;
     conversationsFetchRequestIdRef.current = requestId;
 
@@ -4063,6 +4106,7 @@ export default function App() {
       });
 
       setConversations((current) => (chatListSignature(current) === chatListSignature(listItems) ? current : listItems));
+      if (isPhoneApp && !unreadError) setChatsLoadedAt(startedAt);
 
       const currentActiveId = activeConversationIdRef.current;
 
@@ -4114,11 +4158,12 @@ export default function App() {
     const boot = async () => {
       await ensureProfile();
       await fetchContacts();
-      await fetchConversations();
       await fetchContactRequests();
     };
 
-    boot();
+    void boot();
+    // Not after the others: whoever tapped a notification is waiting for a chat.
+    void fetchConversations();
 
     const channel = supabase
       .channel("private-list-refresh")
@@ -4237,6 +4282,10 @@ export default function App() {
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [profileContactId]);
+  // Or the profile would take the tap on "Accept" for one outside of it.
+  useEffect(() => {
+    if (callStatus !== "idle") setProfileContactId("");
+  }, [callStatus]);
 
   usePressOutside(profileNameEditing, (target) => profileEditPopupRef.current?.contains(target), () => cancelEditingProfileName());
 
@@ -4366,15 +4415,16 @@ export default function App() {
 
   // Total unread across every chat, mirrored onto the desktop icon so a new
   // message is visible without the window being open. Muted chats are skipped,
-  // matching the grey (rather than green) badge they get in the chat list.
+  // matching the grey (rather than green) badge they get in the chat list, and
+  // so are hidden ones, where nobody could find the unread message.
   const totalUnreadCount = useMemo(
     () =>
       conversations.reduce((total, item) => {
-        if (mutedConversationIds.includes(item.conversation.id)) return total;
+        if (mutedConversationIds.includes(item.conversation.id) || hiddenConversationIds.includes(item.conversation.id)) return total;
         const count = item.unreadCount > 0 ? item.unreadCount : manualUnreadConversationIds.includes(item.conversation.id) ? 1 : 0;
         return total + count;
       }, incomingContactRequests.length),
-    [conversations, mutedConversationIds, manualUnreadConversationIds, incomingContactRequests.length]
+    [conversations, mutedConversationIds, hiddenConversationIds, manualUnreadConversationIds, incomingContactRequests.length]
   );
 
   const { calls, callsFailed, isNewMissedCall } = useCalls(onPhoneLayout() ? currentUserId : "", {
@@ -4402,6 +4452,77 @@ export default function App() {
     for (const item of conversations) for (const member of item.members) if (member.id !== currentUserId && !blockedUserIds.includes(member.id)) byId.set(member.id, member);
     return [...byId.values()].sort((a, b) => (a.display_name || "User").localeCompare(b.display_name || "User"));
   }, [conversations, currentUserId, blockedUserIds]);
+
+  const somethingInFront = settingsOpen || Boolean(profileContactId) || callStatus !== "idle";
+  const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
+  const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
+  const notifications = usePhoneNotifications({
+    userId: currentUserId,
+    quietChats: [...mutedConversationIds, ...hiddenConversationIds],
+    blockedPeople: blockedUserIds,
+    screen: {
+      chat: (chatOnScreen && activeConversation?.id) || "",
+      chatList: listOnScreen && phoneTab === "messages",
+      calls: listOnScreen && phoneTab === "calls",
+    },
+    unread: {
+      count: totalUnreadCount,
+      chats: conversations.filter((item) => item.unreadCount > 0).map((item) => item.conversation.id),
+      asOf: chatsLoadedAt,
+    },
+    onTapped: (news) => {
+      setTappedNews({ ...news, at: Date.now() });
+      if (!news.call) scheduleConversationsRefresh(0);
+    },
+    onArrived: (news) => {
+      // Usually live updates have brought it already.
+      if (news.call) void fetchRecentCallSignals();
+      else if (news.kind === "reaction") void fetchActivityFeed();
+      else {
+        scheduleConversationsRefresh();
+        if (news.chat === activeConversationIdRef.current) syncActiveChatNowRef.current?.();
+      }
+    },
+  });
+
+  // Live updates stop while a phone has the app in the background or a computer sleeps.
+  const catchUpRef = useRef(() => undefined as void);
+  catchUpRef.current = () => {
+    if (document.visibilityState === "hidden") return;
+    scheduleConversationsRefresh(0);
+    void fetchContactRequests();
+    void fetchActivityFeed();
+  };
+  useEffect(() => {
+    const catchUp = () => catchUpRef.current();
+    document.addEventListener("visibilitychange", catchUp);
+    return () => document.removeEventListener("visibilitychange", catchUp);
+  }, []);
+
+  // A tap on a notification. At the start of the app it has to wait for the account and the chats.
+  useEffect(() => {
+    if (!tappedNews || !currentUserId) return;
+
+    const open = () => {
+      setTappedNews(null);
+      setProfileContactId("");
+      setSettingsOpen(false);
+      if (window.history.state?.[VIEWER_STEP]) window.history.back();
+      if (tappedNews.call) return void openTappedCall(tappedNews);
+
+      setPhoneTab("messages");
+      const chat = conversations.find((item) => item.conversation.id === tappedNews.chat);
+      if (!chat) return showListPane();
+      if (tappedNews.kind === "reaction") void openChatAtMessage(chat, tappedNews.message);
+      else void openConversation(chat);
+    };
+
+    // A fresh list knows how much is unread, and with it where to begin reading.
+    if (tappedNews.call || chatsLoadedAt > tappedNews.at - 500) return open();
+    if (!chatsLoadedAt) return;
+    const timer = window.setTimeout(open, 2500);
+    return () => window.clearTimeout(timer);
+  }, [tappedNews, currentUserId, chatsLoadedAt]);
 
   useEffect(() => {
     const desktop = window as unknown as {
@@ -4587,27 +4708,32 @@ export default function App() {
       return;
     }
 
+    setLeftPanelMode("activity");
+    setSelectedActivityId(item.id);
+    await openChatAtMessage(chat, String(item.message_id), item);
+  };
+
+  // Shows one message of a chat, wherever it is, instead of the newest ones.
+  const openChatAtMessage = async (chat: ChatListItem, messageId: string, item?: ActivityFeedItem) => {
     showChatPane();
 
-    const conversationId = item.conversation_id;
-    const messageId = String(item.message_id);
+    const conversationId = chat.conversation.id;
     const cachedMessages = messageCache[conversationId] || [];
-    const instantActivityMessage = item.target_message || null;
+    const instantActivityMessage = item?.target_message || null;
     const targetAlreadyVisible =
       activeConversationIdRef.current === conversationId &&
       messages.some((message) => String(message.id) === messageId);
     const targetInCache = cachedMessages.some((message) => String(message.id) === messageId);
 
-    setLeftPanelMode("activity");
-    setSelectedActivityId(item.id);
     setSuppressUnreadSeparatorConversationId(conversationId);
     setDisplayedUnreadSeparatorMessageId(null);
     setUnreadSeparatorLeaving(false);
     setHighlightedMessageId(messageId);
+    stopConversationOpenPin();
     pendingActivityFocusRef.current = {
       conversationId,
       messageId,
-      activityId: item.id,
+      activityId: item?.id || "",
     };
 
     // Fast path: when the message is already rendered, focus it immediately.
@@ -4673,7 +4799,7 @@ export default function App() {
 
     if (!targetStillLoaded) {
       pendingActivityFocusRef.current = null;
-      setMessageActionStatus("This activity message could not be loaded. It may have been deleted.");
+      setMessageActionStatus("This message could not be loaded. It may have been deleted.");
       window.setTimeout(() => setMessageActionStatus(""), 3200);
       return;
     }
@@ -4851,7 +4977,14 @@ export default function App() {
     return true;
   };
 
+  /** What comes in meanwhile must not take the chat to its end. */
+  const isOpeningAtMessage = () => {
+    const pending = pendingActivityFocusRef.current;
+    return pending !== null && pending.conversationId === activeConversationIdRef.current;
+  };
+
   const scrollToConversationBottom = (behavior: ScrollBehavior = "smooth") => {
+    if (pinnedAtMessageRef.current) stopConversationOpenPin();
     newestRef.current?.follow();
     window.requestAnimationFrame(() => {
       if (newestRef.current) {
@@ -5015,6 +5148,7 @@ export default function App() {
   };
 
   const stopConversationOpenPin = () => {
+    pinnedAtMessageRef.current = false;
     if (conversationOpenPinRef.current !== null) {
       window.clearInterval(conversationOpenPinRef.current);
       conversationOpenPinRef.current = null;
@@ -5027,12 +5161,20 @@ export default function App() {
 
   const scrollConversationOnOpen = (conversationId: string, _loadedMessages: MessageRow[], _targetMessageId?: string | null) => {
     initialScrollTargetRef.current = "bottom";
-    stopConversationOpenPin();
+    holdConversation(conversationId, (scroller) => {
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+  };
 
-    // A freshly opened chat keeps growing after the first paint — webfonts swap in,
-    // avatars and images decode. Scrolling once (as we used to) lands on a height that
-    // is already stale, which is why the very first chat after sign-in stayed at the top.
-    // Instead, hold the view at the bottom until the height stops changing.
+  // A freshly opened chat keeps growing after the first paint — webfonts swap in,
+  // avatars and images decode. Scrolling once (as we used to) lands on a height that
+  // is already stale, which is why the very first chat after sign-in stayed at the top.
+  // Instead, hold the view until the height stops changing. At a message, hold it for a
+  // fixed time: later on, nothing else would bring it back when a picture pushes it away.
+  const holdConversation = (conversationId: string, goThere: (scroller: HTMLElement) => void, atMessageFor?: number) => {
+    stopConversationOpenPin();
+    pinnedAtMessageRef.current = Boolean(atMessageFor);
+
     const startedAt = Date.now();
     let lastHeight = -1;
     let stableTicks = 0;
@@ -5046,24 +5188,22 @@ export default function App() {
       const scroller = messagesScrollRef.current;
       if (!scroller) return;
 
-      scroller.scrollTop = scroller.scrollHeight;
+      goThere(scroller);
 
       if (scroller.scrollHeight === lastHeight) stableTicks += 1;
       else stableTicks = 0;
       lastHeight = scroller.scrollHeight;
 
-      if (stableTicks >= 4 || Date.now() - startedAt > 2500) stopConversationOpenPin();
+      const held = Date.now() - startedAt;
+      if (atMessageFor ? held > atMessageFor : stableTicks >= 4 || held > 2500) stopConversationOpenPin();
     };
 
     // The moment the reader scrolls themselves, stop fighting them.
     const releaseOnUserScroll = () => stopConversationOpenPin();
-    window.addEventListener("wheel", releaseOnUserScroll, { passive: true });
-    window.addEventListener("touchstart", releaseOnUserScroll, { passive: true });
-    window.addEventListener("keydown", releaseOnUserScroll);
+    const readerEvents = ["wheel", "touchstart", "keydown", ...(atMessageFor ? ["pointerdown"] : [])];
+    readerEvents.forEach((name) => window.addEventListener(name, releaseOnUserScroll, { passive: true }));
     conversationOpenPinAbortRef.current = () => {
-      window.removeEventListener("wheel", releaseOnUserScroll);
-      window.removeEventListener("touchstart", releaseOnUserScroll);
-      window.removeEventListener("keydown", releaseOnUserScroll);
+      readerEvents.forEach((name) => window.removeEventListener(name, releaseOnUserScroll));
     };
 
     window.requestAnimationFrame(pin);
@@ -5141,16 +5281,20 @@ export default function App() {
     let attempts = 0;
     let focused = false;
 
-    const tryFocus = () => {
+    const arrived = () => {
       if (activeConversationIdRef.current && pendingActivityFocusRef.current?.messageId === targetId) {
         pendingActivityFocusRef.current = null;
       }
+    };
 
-      const found = scrollToMessageById(targetId, "center", "auto");
+    const tryFocus = () => {
+      const goThere = () => scrollToMessageById(targetId, "center", "auto");
 
-      if (found) {
+      if (goThere()) {
+        arrived();
         focused = true;
         setHighlightedMessageId(targetId);
+        if (activeConversationIdRef.current) holdConversation(activeConversationIdRef.current, goThere, 8000);
         return;
       }
 
@@ -5159,6 +5303,8 @@ export default function App() {
         window.setTimeout(tryFocus, attempts < 12 ? 35 : 90);
         return;
       }
+
+      arrived();
 
       if (!focused) {
         setMessageActionStatus("Could not focus this activity message. It may have been deleted or is still loading.");
@@ -5176,13 +5322,13 @@ export default function App() {
 
   useEffect(() => {
     const pending = pendingActivityFocusRef.current;
-    if (!pending || activeConversationIdRef.current !== pending.conversationId) return;
+    if (!pending || pending.found || activeConversationIdRef.current !== pending.conversationId) return;
 
     const targetVisible = messages.some((message) => String(message.id) === String(pending.messageId));
     if (!targetVisible) return;
 
-    pendingActivityFocusRef.current = null;
-    setSelectedActivityId(pending.activityId);
+    pending.found = true;
+    if (pending.activityId) setSelectedActivityId(pending.activityId);
     centerAndHighlightActivityMessage(pending.messageId);
   }, [messages, activeConversation?.id]);
 
@@ -5660,9 +5806,9 @@ export default function App() {
           if (!changedMessageId) return;
 
           const scroller = messagesScrollRef.current;
-          const shouldStayAtBottom = scroller
-            ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180
-            : true;
+          const shouldStayAtBottom =
+            !isOpeningAtMessage() &&
+            (scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180 : true);
 
           if (payload.eventType === "DELETE") {
             purgeMessageLocally(conversationId, changedMessageId);
@@ -5852,9 +5998,9 @@ export default function App() {
           if (routine) cautiousUntil = Date.now() + MISSED_MESSAGE_CAUTION_MS;
           void markConversationAsSeen(conversationId);
           const scroller = messagesScrollRef.current;
-          const nearBottom = scroller
-            ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180
-            : true;
+          const nearBottom =
+            !isOpeningAtMessage() &&
+            (scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180 : true);
           if (nearBottom) {
             window.setTimeout(() => {
               if (activeConversationIdRef.current === conversationId) scrollToConversationBottom("smooth");
@@ -6689,6 +6835,7 @@ export default function App() {
     const requestId = messageLoadRequestIdRef.current + 1;
     messageLoadRequestIdRef.current = requestId;
     const alreadyActive = activeConversationIdRef.current === conversationId;
+    pendingActivityFocusRef.current = null;
     const cachedMessages = messageCacheRef.current[conversationId] || [];
     const cachedSeen = seenSummariesCache[conversationId];
     const hasCachedMessages = cachedMessages.length > 0;
@@ -9139,17 +9286,59 @@ export default function App() {
     await markCallEnded(callId);
   };
 
+  // Tells the other side that it is over, and stays for a moment to say why.
+  const giveUpCall = () => {
+    const callId = callIdRef.current;
+    if (!callId) return resetCallUi();
+
+    void sendCallSignal("call-ended");
+    void markCallEnded(callId);
+    stopCallTone();
+    closeCallSoon("No answer.");
+  };
+
+  const closeCallSoon = (reason: string, delayMs = 2000) => {
+    const endedCalls = endedCallsRef.current;
+    setCallError(reason);
+    window.setTimeout(() => {
+      if (endedCalls === endedCallsRef.current) resetCallUi();
+    }, delayMs);
+  };
+
+  // Tapped on a call's notification, on "Accept" or elsewhere.
+  const openTappedCall = async (news: PhoneNews) => {
+    if (news.kind === "incoming-call") {
+      if (news.accept) acceptedCallIdRef.current = news.call;
+      if (news.accept && callStatusRef.current === "ringing" && callIdRef.current === news.call) return acceptCall();
+      await fetchRecentCallSignals();
+      if (callStatusRef.current !== "idle") return;
+    }
+    // Missed, or over by now: the Calls page has it.
+    setPhoneTab("calls");
+    showListPane();
+  };
+
   const handleCallSignal = async (signal: CallSignalRow) => {
     if (!session) return;
     if (processedCallSignalIdsRef.current.has(signal.id)) return;
     processedCallSignalIdsRef.current.add(signal.id);
 
-    if (signal.sender_id === session.user.id) return;
-    if (signal.recipient_id && signal.recipient_id !== session.user.id) return;
-
     const payload = signal.payload || {};
 
+    if (signal.sender_id === session.user.id) {
+      if (signal.call_id !== callIdRef.current) return;
+      // Answered or declined on another device of this account.
+      if (callStatusRef.current === "ringing") resetCallUi();
+      // The server gave up in the name of this app, which had been out of reach.
+      else if (payload.reason === "no-answer") closeCallSoon("No answer.");
+      return;
+    }
+    if (signal.recipient_id && signal.recipient_id !== session.user.id) return;
+
     if (signal.type === "incoming-call") {
+      // As with messages, blocked people do not learn that they are blocked.
+      if (blockedUserIdsRef.current.includes(signal.sender_id)) return;
+
       if (callStatusRef.current !== "idle") {
         await sendCallSignal("call-declined", { reason: "busy" }, signal.sender_id, {
           callId: signal.call_id,
@@ -9174,17 +9363,14 @@ export default function App() {
       setCallStatus("ringing");
       callStatusRef.current = "ringing";
       setCallError("");
+      if (acceptedCallIdRef.current === signal.call_id) void acceptCall();
       return;
     }
 
     if (signal.call_id !== callIdRef.current) return;
 
     if (signal.type === "call-declined") {
-      const endedCalls = endedCallsRef.current;
-      setCallError("Call declined.");
-      window.setTimeout(() => {
-        if (endedCalls === endedCallsRef.current) resetCallUi();
-      }, 900);
+      closeCallSoon("Call declined.", 900);
       return;
     }
 
@@ -9264,9 +9450,9 @@ export default function App() {
     const { data, error } = await supabase
       .from("call_signals")
       .select("*")
-      .or(`recipient_id.is.null,recipient_id.eq.${session.user.id}`)
+      .or(`recipient_id.is.null,recipient_id.eq.${session.user.id},and(sender_id.eq.${session.user.id},type.in.(${CALL_SETTLED.join()}))`)
       .gte("created_at", since)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(120);
 
     if (error) {
@@ -9274,8 +9460,12 @@ export default function App() {
       return;
     }
 
-    for (const signal of (data || []) as unknown as CallSignalRow[]) {
-      await handleCallSignal(signal);
+    const signals = ((data || []) as unknown as CallSignalRow[]).reverse();
+    const settledCallIds = new Set(signals.filter((signal) => CALL_SETTLED.includes(signal.type)).map((signal) => signal.call_id));
+
+    for (const signal of signals) {
+      if (signal.type === "incoming-call" && settledCallIds.has(signal.call_id)) processedCallSignalIdsRef.current.add(signal.id);
+      else await handleCallSignal(signal);
     }
   };
 
@@ -10912,12 +11102,12 @@ export default function App() {
 
       `}</style>
 
-      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[100dvh] p-0 sm:p-4 md:p-6`} style={themeStyle}>
-      {/* Full bleed on a phone; the floating card look starts at sm. 100dvh
+      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
+      {/* Full bleed on a phone; the floating card look starts at sm. "dvh"
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
           the composer up too far. */}
-      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[100dvh] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
+      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
           className={`group/list relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
@@ -10967,7 +11157,7 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(100dvh-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(var(--screen-height)-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
@@ -11839,6 +12029,23 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  {notifications === null ? null : (
+                    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold text-slate-700">Notifications</div>
+                        <div className="text-[12px] text-slate-500">{notificationsText[notifications]}</div>
+                      </div>
+                      {notifications === "unreachable" ? null : (
+                        <button
+                          type="button"
+                          className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                          onClick={openNotificationSettings}
+                        >
+                          {notifications === "on" ? "Change" : "Allow"}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 </div>
               </div>

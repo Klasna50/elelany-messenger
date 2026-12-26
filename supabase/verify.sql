@@ -14,7 +14,8 @@ select * from (
       else 'MISSING -> re-run schema.sql' end as result
   from (values
     ('profiles'), ('conversations'), ('conversation_members'), ('messages'),
-    ('reactions'), ('message_reads'), ('calls'), ('call_signals')
+    ('reactions'), ('message_reads'), ('calls'), ('call_signals'),
+    ('push_devices'), ('push_jobs')
   ) as t(name)
 
   union all
@@ -60,7 +61,9 @@ select * from (
   from (values
     ('is_conversation_member'), ('is_conversation_creator'), ('is_conversation_owner'),
     ('get_unread_conversation_counts'), ('mark_conversation_seen'),
-    ('get_message_seen_summaries'), ('handle_new_user')
+    ('get_message_seen_summaries'), ('handle_new_user'),
+    ('save_push_device'), ('forget_push_device'), ('decline_call'), ('take_push_job'),
+    ('add_push_job'), ('note_news'), ('note_reading')
   ) as f(name)
 
   union all
@@ -73,7 +76,8 @@ select * from (
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public'
     and c.relname in ('profiles', 'conversations', 'conversation_members', 'messages',
-                      'reactions', 'message_reads', 'calls', 'call_signals')
+                      'reactions', 'message_reads', 'calls', 'call_signals',
+                      'push_devices', 'push_jobs')
 
   union all
 

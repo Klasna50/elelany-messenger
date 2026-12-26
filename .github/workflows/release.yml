@@ -101,8 +101,19 @@ jobs:
             exit 1
           fi
 
+      # For the function that sends notifications to phones.
+      - name: Hand over the keys of Apple and Google
+        run: node build/push-keys.mjs website
+        env:
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          FIREBASE_KEY_JSON: ${{ secrets.FIREBASE_KEY_JSON }}
+
+      # That function goes on after it has answered, which only works when it was
+      # packed by a tool newer than March 2025.
       - name: Deploy to Netlify
-        run: npx --yes netlify-cli@17 deploy --prod --dir=dist --message "${{ github.ref_name }}"
+        run: npx --yes netlify-cli@27 deploy --no-build --prod --dir=dist --message "${{ github.ref_name }}"
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}

@@ -8,6 +8,11 @@ name: Send iPhone app to TestFlight
 # emails of the Apple account first, and the signed app is not kept with the run.
 on:
   workflow_dispatch:
+    inputs:
+      send:
+        description: Send it to TestFlight (otherwise it is only built and signed, as a try)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -32,6 +37,7 @@ jobs:
         id: prepare
         run: node build/app-store-connect.mjs prepare
         env:
+          SEND: ${{ inputs.send }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -78,7 +84,8 @@ jobs:
       - run: npx cap sync ios
 
       # Not signed yet: signing here would need a development certificate and a
-      # registered iPhone. The next step signs it the way TestFlight wants.
+      # registered iPhone. The next step signs it the way TestFlight wants. It
+      # takes the app's entitlements from a signature, so there is one without a name.
       - name: Build the app
         run: |
           set -o pipefail
@@ -87,6 +94,8 @@ jobs:
             MARKETING_VERSION="$(node -p "require('./package.json').version")" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO | grep -E "error:|warning: .*App/|ARCHIVE"
+          codesign --force --sign - --entitlements ios/App/App/App.entitlements \
+            "$RUNNER_TEMP/Elelany.xcarchive/Products/Applications/App.app"
 
       - name: Sign it and send it to Apple
         run: |
@@ -98,19 +107,36 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>$DESTINATION</string>
+            <key>destination</key><string>export</string>
             <key>signingStyle</key><string>automatic</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict>
           </plist>
           PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Elelany.xcarchive" \
-            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
-            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
-            -authenticationKeyID "$(echo "$ASC_KEY_ID" | tr -d '[:space:]')" \
-            -authenticationKeyIssuerID "$(echo "$ASC_ISSUER_ID" | tr -d '[:space:]')" 2>&1 \
-            | grep -E "error|Error|EXPORT|Upload|upload|Progress"
+          sign() {
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Elelany.xcarchive" \
+              -exportPath "$RUNNER_TEMP/$1" -exportOptionsPlist "$RUNNER_TEMP/options.plist" \
+              -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
+              -authenticationKeyID "$(echo "$ASC_KEY_ID" | tr -d '[:space:]')" \
+              -authenticationKeyIssuerID "$(echo "$ASC_ISSUER_ID" | tr -d '[:space:]')" 2>&1 \
+              | grep -E "error|Error|EXPORT|Upload|upload|Progress"
+          }
+          sign export
+
+          # Without this right the app gets no notifications, and nothing would say why.
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/signed"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/signed/Payload/App.app" 2>/dev/null > "$RUNNER_TEMP/signed.plist"
+          if [ "$(plutil -extract aps-environment raw "$RUNNER_TEMP/signed.plist")" != production ]; then
+            echo "::error::The signed app may not receive notifications."
+            exit 1
+          fi
+          echo "The signed app may receive notifications."
+
+          if [ "$DESTINATION" = upload ]; then
+            plutil -replace destination -string upload "$RUNNER_TEMP/options.plist"
+            sign upload
+          fi
         env:
           DESTINATION: ${{ needs.check.outputs.destination }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

@@ -4,4 +4,13 @@
     <string name="title_activity_main">Elelany</string>
     <string name="package_name">com.elelany.messenger</string>
     <string name="custom_url_scheme">com.elelany.messenger</string>
+
+    <!-- Notifications. Android shows the first four in its settings. -->
+    <string name="channel_messages">Messages</string>
+    <string name="channel_reactions">Reactions</string>
+    <string name="channel_calls">Calls</string>
+    <string name="channel_missed_calls">Missed calls</string>
+    <string name="you">You</string>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
 </resources>

@@ -12,6 +12,18 @@ body,
   height: 100%;
 }
 
+/* The height that can be seen. Browsers from before the end of 2022 do not know "dvh", and what a phone without
+   Google Play has built in can be that old. Without any height, the list of chats lay below the page's end. */
+:root {
+  --screen-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --screen-height: 100dvh;
+  }
+}
+
 /* The phone's floating menu bar: its distance from the bottom edge, and the room
    that lists leave below their last row so the bar never covers it. */
 :root {
@@ -70,7 +82,7 @@ body {
    keyboard in an iPhone's browser, which lays it over the page (keyboardSpace.ts). */
 .phone-picker {
   --home-bar: 0px;
-  --picker-height: clamp(var(--home-bar), 100dvh - var(--keyboard-top), 60dvh);
+  --picker-height: clamp(var(--home-bar), var(--screen-height) - var(--keyboard-top), 0.6 * var(--screen-height));
   position: relative;
   flex-shrink: 0;
   height: max(var(--home-bar), var(--keyboard-room, 0px));
@@ -94,7 +106,7 @@ body {
 
 /* Typing in the picker itself: a low window between message box and keyboard. */
 .phone-picker:has(input:not([type="file"]):focus) {
-  --picker-height: calc(min(176px, 40dvh) + var(--keyboard-cover));
+  --picker-height: calc(min(176px, 0.4 * var(--screen-height)) + var(--keyboard-cover));
 }
 
 .phone-picker:has(input:not([type="file"]):focus) > .phone-picker-panel {
