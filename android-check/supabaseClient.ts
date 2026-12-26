@@ -167,7 +167,11 @@ Object.assign(test, { insert, db, ids: { ME, MIRA, C_MIRA, C_GROUP } });
 
 // Mira picks up, and calls when somebody writes "Call me". She is a second end of a real connection in the same page.
 let hers: RTCPeerConnection | null = null, early: RTCIceCandidateInit[] = [];
-const signal = (from: Row, type: string, payload: Row = {}) => insert("call_signals", { call_id: from.call_id, conversation_id: from.conversation_id, sender_id: MIRA, recipient_id: ME, type, payload });
+// "overtaken" (milliseconds): offers and answers arrive later than the addresses sent after them. "forgetful": she drops such addresses, as versions before 1.1.55 do.
+const signal = (from: Row, type: string, payload: Row = {}) => {
+  const send = () => insert("call_signals", { call_id: from.call_id, conversation_id: from.conversation_id, sender_id: MIRA, recipient_id: ME, type, payload });
+  if (test.overtaken && /^(offer|answer)$/.test(type)) setTimeout(send, test.overtaken); else send();
+};
 const herPicture = () => {
   const wide = test.herWide, c = Object.assign(document.createElement("canvas"), wide ? { width: 1280, height: 720 } : { width: 720, height: 1280 }), g = c.getContext("2d")!;
   let t = 0;
@@ -184,27 +188,29 @@ const herPicture = () => {
   return (c as any).captureStream(15) as MediaStream;
 };
 const pickUp = (from: Row, video: boolean) => {
-  hers = new RTCPeerConnection(); early = [];
+  hers = new RTCPeerConnection();
   hers.onicecandidate = (e) => { if (e.candidate) signal(from, "ice-candidate", { candidate: e.candidate.toJSON() }); };
   hers.onconnectionstatechange = () => { test.connection = hers?.connectionState; };
   if (video) for (const track of herPicture().getTracks()) hers.addTrack(track);
   const sound = new AudioContext().createMediaStreamDestination(); hers.addTrack(sound.stream.getAudioTracks()[0]);
 };
+const reachHer = async () => { if (hers?.remoteDescription) for (const c of early.splice(0)) await hers.addIceCandidate(c); };
 const peer = async (row: Row) => {
   if (row.sender_id !== ME) return;
   const video = db.calls.find((c) => c.id === row.call_id)?.mode === "video";
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  if (row.type === "incoming-call") { await wait(2500); if (db.calls.find((c) => c.id === row.call_id)?.status !== "ended") signal(row, "call-accepted"); }
+  if (test.overtaken && /^(offer|answer)$/.test(row.type)) await wait(test.overtaken);
+  if (row.type === "incoming-call") { early = []; await wait(2500); if (db.calls.find((c) => c.id === row.call_id)?.status !== "ended") signal(row, "call-accepted"); }
   if (row.type === "call-accepted") { pickUp(row, video); await hers!.setLocalDescription(await hers!.createOffer()); signal(row, "offer", { description: hers!.localDescription!.toJSON() }); }
   if (row.type === "offer") {
-    pickUp(row, video); await hers!.setRemoteDescription(row.payload.description);
+    pickUp(row, video); await hers!.setRemoteDescription(row.payload.description); await reachHer();
     await hers!.setLocalDescription(await hers!.createAnswer()); signal(row, "answer", { description: hers!.localDescription!.toJSON() });
   }
-  if (row.type === "answer") await hers!.setRemoteDescription(row.payload.description);
-  if (row.type === "ice-candidate") { early.push(row.payload.candidate); if (hers?.remoteDescription) for (const c of early.splice(0)) await hers.addIceCandidate(c); }
+  if (row.type === "answer") { await hers!.setRemoteDescription(row.payload.description); await reachHer(); }
+  if (row.type === "ice-candidate" && !(test.forgetful && !hers?.remoteDescription)) { early.push(row.payload.candidate); await reachHer(); }
   if (/ended|declined/.test(row.type)) { hers?.close(); hers = null; }
 };
-const callMe = (mode: string) => { const c = insert("calls", { conversation_id: C_MIRA, caller_id: MIRA, mode, status: "ringing" }); signal({ call_id: c.id, conversation_id: C_MIRA }, "incoming-call", { mode, callerName: "Mira", conversationTitle: "Mira" }); };
+const callMe = (mode: string) => { early = []; const c = insert("calls", { conversation_id: C_MIRA, caller_id: MIRA, mode, status: "ringing" }); signal({ call_id: c.id, conversation_id: C_MIRA }, "incoming-call", { mode, callerName: "Mira", conversationTitle: "Mira" }); };
 test.callMe = callMe;
 
 // Two words do something: "Slow" slows down how messages arrive, and "Photo" sends one a little later.
