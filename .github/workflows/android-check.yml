@@ -7,7 +7,7 @@ on:
       walk:
         default: '["36", "34"]'
       parts:
-        default: '["in_front behind closed sign_out", "decline over", "accept locked"]'
+        default: '["in_front behind closed sign_out", "decline over", "accept locked", "many"]'
       browser:
         description: "The version of the phone whose web view is used, empty for the phone's own"
         default: ""
@@ -73,7 +73,7 @@ jobs:
       fail-fast: false
       matrix:
         system: ${{ fromJSON(inputs.walk || '["36", "34"]') }}
-        part: ${{ fromJSON(inputs.parts || '["in_front behind closed sign_out", "decline over", "accept locked"]') }}
+        part: ${{ fromJSON(inputs.parts || '["in_front behind closed sign_out", "decline over", "accept locked", "many"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

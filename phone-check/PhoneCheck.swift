@@ -221,6 +221,7 @@ final class PhoneCheck: XCTestCase {
         push(message(lena, "Lena", "Are we still on for dinner tonight? 🍝"))
         check("list in front: no banner", !bannerShows(12))
         shot("2-01-list")
+        push(["kind": "read", "chat": trip], unread: 2) // the log tells whether the app hears it
         openChat(593) // Mira
         push(message(mira, "Mira", "Have a look at this 🙂", id: 5002))
         check("same chat in front: no banner", !bannerShows(12))
@@ -300,8 +301,15 @@ final class PhoneCheck: XCTestCase {
         let before = requests.count
         push(call("incoming-call"))
         pressOnBanner("Decline", picture: "6-01-behind")
+        // A ring that was on its way already.
+        push(call("incoming-call"))
         toldServer("declined", before + 1)
         shot("6-02-after")
+        sleep(5)
+        openCentre()
+        check("no ring is left: \(listed)", listed == 0)
+        shot("6-02-centre-after")
+        home()
         app.terminate()
         waitUntilGone()
         push(call("incoming-call"))

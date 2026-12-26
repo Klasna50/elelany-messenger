@@ -88,6 +88,11 @@ def settle():
 def press(name, rest=1.5):
     fresh()
     now = page()
+    for _ in range(20):  # something above it may still be appearing
+        time.sleep(0.7)
+        before, now = now, page()
+        if now["time"] != before["time"] and now["places"].get(name) == before["places"].get(name):
+            break
     if name not in now["places"]:
         return check(f"{name} is on the page", False, str(sorted(now["places"])))
     x, y = now["places"][name]
@@ -103,6 +108,8 @@ def sees(what, words, seconds=30):
     """Waits until the page shows it."""
     began = time.time()
     while words not in page()["view"] and time.time() - began < seconds:
+        if time.time() * 1000 - page()["time"] > 4000:
+            lines()
         time.sleep(0.3)
     check(what, words in page()["view"], page()["view"])
     say(f"   after {time.time() - began:.1f} s: {page()['view']}")
@@ -140,11 +147,11 @@ def tap_on(words, seconds=8, long=False):
 
 
 def shown():
-    """The app's notifications: channel, number, name, texts."""
+    """The app's notifications: channel, number, name, texts. Without Android's own bundles."""
     text = shell("dumpsys", "notification", "--noredact").split("Notification List:")[-1].split("mArchive")[0]
     found = []
     for part in re.split(r"\n\s+NotificationRecord\(", text)[1:]:
-        if f"pkg={APP} " not in part.split("\n")[0] or "ranker_group" in part.split("\n")[0]:
+        if f"pkg={APP} " not in part.split("\n")[0] or re.search("ranker_group|Aggregate_", part.split("tag=")[1].split(" importance")[0]):
             continue
         head = part.split("\n")[0]
         words = re.search(r"android\.text=\w+ \((.*)\)", part)
@@ -190,6 +197,7 @@ def send(kind, chat=None, name="Mira", wait=True, picture=True, **more):
     if kind in ("message", "reaction"):
         news.setdefault("message", f"00000000-0000-4000-8000-00000000{number}")
         news["html"] = news["text"]
+    lines()
     before = json.dumps(shown())
     start = time.time()
     answer = subprocess.run(["node", "android-check/send.mjs"], input=json.dumps(dict(
@@ -255,6 +263,16 @@ def question():
     while not address() and time.time() - began < 180:
         time.sleep(2)
     check("Google gives the phone an address", bool(address()), f"after {time.time() - began:.0f} seconds")
+    # Google's connection to a brand-new phone takes up to a minute more. Until then nothing arrives.
+    global phone
+    phone = address()
+    home()
+    began = time.time()
+    while not shown() and time.time() - began < 150:
+        send("message", LENA, "Lena", text="First", wait=False)
+        time.sleep(4)
+    check("the first one arrives", bool(shown()))
+    say(f"   after {time.time() - began:.0f} s")
 
 
 def in_front():
@@ -284,20 +302,22 @@ def behind():
     send("message", TRIP, "Jonas", text="I booked the cabin for Saturday.", group="Weekend trip")
     send("reaction", TOM, "Tom", text="Older message 177", emoji="❤️", message="00000000-0000-4000-8000-000000001089")
     call("missed-call")
-    if len(shown()) != 4:
-        for line in shell("dumpsys", "notification", "--noredact").splitlines():
-            if re.search(r"Notification List|NotificationRecord\(|Enqueued|ggregate|Summary", line):
-                say(f"   {line[:330]}")
     check("four in all", len(shown()) == 4, str(shown()))
     shade()
     shot("3-02-shade", 822, 80)
     send("read", TRIP)
     check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
+    # Several together are one bundle for Android, and a tap on that only opens the app. So one at a time.
+    clear()
+    start()
+    home()
+    send("reaction", TOM, "Tom", text="Older message 177", emoji="❤️", message="00000000-0000-4000-8000-000000001089")
     shade()
     check("the reaction can be tapped", tap_on("Reacted ❤️ to “Older message 177”"))
     sees("the reaction opens its message", 'lit "Older message 177')
     shot("3-03-reaction-tapped")
     home()
+    call("missed-call")
     shade()
     shot("3-04-shade-again", 822, 80)
     check("the missed call can be tapped", tap_on("Missed voice call"))
@@ -439,6 +459,42 @@ def locked():
     shell("locksettings", "clear", "--old", "1234")
 
 
+def many():
+    """Since Android 16 a phone turns the sound down when an app has much to say. Does a call still ring then?"""
+    start()
+    home()
+    for n, (chat, name) in enumerate([(LENA, "Lena"), (MIRA, "Mira"), (TOM, "Tom"), (LENA, "Lena"), (MIRA, "Mira"), (LENA, "Lena")]):
+        send("message", chat, name, text=f"Message {n + 1}")
+    call("incoming-call")
+    time.sleep(2)
+    check("rings after many messages", rings())
+    why_silent()
+    call("missed-call")
+    call("incoming-call")
+    time.sleep(2)
+    check("rings the second time", rings())
+    call("missed-call")
+    close()
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    for n in range(3):
+        send("message", LENA, "Lena", text=f"Locked {n + 1}")
+    call("incoming-call")
+    time.sleep(4)
+    check("fills the locked screen", "CallActivity" in front(), front())
+    check("rings while locked", rings())
+    if not rings():
+        why_silent()
+    call("missed-call")
+
+
+def alerts():
+    """What the phone itself wrote down: loud or not, and why."""
+    for line in adb("logcat", "-b", "events", "-d").decode(errors="replace").splitlines():
+        if "notification_alert" in line and APP in line:
+            say(f"   {line[:200]}")
+
+
 def sign_out():
     start()
     home()
@@ -474,7 +530,7 @@ draw.rectangle((295, 330, 505, 480), fill="#b45309")
 draw.rectangle((370, 390, 430, 480), fill="#fde68a")
 cabin.save("/tmp/cabin.png")
 phone = address()
-scenes = [question, in_front, behind, closed, decline, over, accept, locked, sign_out]
+scenes = [question, in_front, behind, closed, decline, over, accept, locked, many, sign_out]
 for scene in scenes:
     if only and scene.__name__ not in only and scene is not question:
         continue
@@ -486,4 +542,5 @@ for scene in scenes:
         shot(f"x-{scene.__name__}")
     phone = address()
     clear()
+alerts()
 say(f"{len(failed)} FAILED: {failed}" if failed else "all fine")
