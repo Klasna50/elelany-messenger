@@ -281,7 +281,7 @@ function createMainWindow() {
   // External links (invite mailto:, docs, attachments) open in the real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isChatFileDownload(url)) mainWindow.webContents.downloadURL(url);
-    else if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
+    else if (/^https?:|^mailto:|^tel:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -290,7 +290,7 @@ function createMainWindow() {
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (url.split("#")[0] === mainWindow.webContents.getURL().split("#")[0]) return;
     event.preventDefault();
-    if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
+    if (/^https?:|^mailto:|^tel:/i.test(url)) shell.openExternal(url);
   });
 
   // Electron shows no context menu by default, so right-clicking the composer
