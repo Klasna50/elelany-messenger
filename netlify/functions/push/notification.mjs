@@ -140,7 +140,8 @@ export function forApple(news, { token, unread }) {
 // There is room for 4 KB, and a picture's address could be the whole picture.
 const pictureOf = (address) => (/^https:\S{1,1000}$/.test(address || "") ? address : undefined);
 
-// Android draws the notification itself, in NotificationService.java. Everything has to be text.
+// Android draws the notification itself, in NotificationService.java. Everything
+// has to be text, and Google keeps some names for itself, "from" for example.
 export function forGoogle(news, { token }) {
   const words = wordsFor(news);
   const data = {
@@ -151,8 +152,8 @@ export function forGoogle(news, { token }) {
     call: news.call,
     video: news.video && "true",
     at: news.at && String(news.at),
-    from: words?.from,
-    fromId: news.from?.id,
+    sender: words?.from,
+    senderId: news.from?.id,
     picture: pictureOf(news.from?.picture),
     group: words?.group,
     groupPicture: pictureOf(news.groupPicture),

@@ -143,7 +143,7 @@ public class NotificationService extends FirebaseMessagingService {
 
     private void showLine(String channel, int id, Bundle news) {
         NotificationCompat.Builder line = about(news, channel)
-            .setContentTitle(news.getString("from"))
+            .setContentTitle(news.getString("sender"))
             .setSubText(news.getString("group"))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(news.getString("body")));
         Bitmap face = Faces.of(this, news.getString("picture"), 3000);
@@ -208,8 +208,8 @@ public class NotificationService extends FirebaseMessagingService {
 
     private static Person person(Bundle news, Bitmap face) {
         return new Person.Builder()
-            .setKey(news.getString("fromId"))
-            .setName(news.getString("from"))
+            .setKey(news.getString("senderId"))
+            .setName(news.getString("sender"))
             .setIcon(face == null ? null : Faces.icon(face))
             .build();
     }

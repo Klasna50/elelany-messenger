@@ -45,7 +45,7 @@ public class CallActivity extends Activity {
 
         setContentView(R.layout.activity_call);
         this.<TextView>findViewById(R.id.what).setText(news.getString("body"));
-        this.<TextView>findViewById(R.id.name).setText(news.getString("from"));
+        this.<TextView>findViewById(R.id.name).setText(news.getString("sender"));
         Bitmap face = Faces.of(this, news.getString("picture"), 0);
         if (face != null) this.<ImageView>findViewById(R.id.face).setImageIcon(Faces.icon(face).toIcon(this));
 

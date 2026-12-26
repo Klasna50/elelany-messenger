@@ -51,9 +51,9 @@ async function send(message, account) {
     if (response.ok) return { status: 200, reason: "" };
     const { error = {} } = await response.json().catch(() => ({}));
     const reason = (error.details || []).find((detail) => detail.errorCode)?.errorCode || error.status || "";
-    return { status: response.status, reason, badToken: /registration token/i.test(error.message || "") };
+    return { status: response.status, reason, message: error.message || "" };
   } catch (error) {
-    return { status: 0, reason: error.message };
+    return { status: 0, reason: "", message: error.message };
   }
 }
 
@@ -62,10 +62,10 @@ export async function sendToGoogle(messages, account) {
   return Promise.all(
     messages.map(async (message) => {
       for (let attempt = 1; ; attempt += 1) {
-        const { status, reason, badToken } = await send(message, account);
+        const { status, reason, message: complaint } = await send(message, account);
         if (status === 200) return "sent";
-        if (reason === "UNREGISTERED" || reason === "SENDER_ID_MISMATCH" || badToken) return "gone";
-        if (attempt === 2 || (status && status !== 429 && status < 500)) return `Google answered ${status || "nothing"} ${reason}`.trim();
+        if (reason === "UNREGISTERED" || reason === "SENDER_ID_MISMATCH" || /registration token/i.test(complaint)) return "gone";
+        if (attempt === 2 || (status && status !== 429 && status < 500)) return ["Google answered", status || "nothing", reason, complaint].filter(Boolean).join(" ");
         await wait(1000);
       }
     })
