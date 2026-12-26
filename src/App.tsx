@@ -2,7 +2,7 @@ import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
-import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneStoreName, publicAppUrl, usePhoneLayout } from "./platform";
+import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
@@ -11632,7 +11632,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? `Updates come from ${phoneStoreName}.` : updateStatusText || "Updates install automatically."}</div>
+                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? phoneUpdatesText : updateStatusText || "Updates install automatically."}</div>
                     </div>
                     {isPhoneApp ? null : (
                       <button
