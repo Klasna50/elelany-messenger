@@ -8,6 +8,11 @@ name: Send iPhone app to TestFlight
 # emails of the Apple account first, and the signed app is not kept with the run.
 on:
   workflow_dispatch:
+    inputs:
+      send:
+        description: Send it to TestFlight (otherwise it is only built and signed, as a try)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -32,6 +37,7 @@ jobs:
         id: prepare
         run: node build/app-store-connect.mjs prepare
         env:
+          SEND: ${{ inputs.send }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

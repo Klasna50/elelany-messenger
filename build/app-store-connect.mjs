@@ -121,7 +121,7 @@ async function prepare() {
 
   const app = await findApp();
   console.log(app ? "The app exists in App Store Connect." : "::warning::The app does not exist in App Store Connect yet. Apple only lets a person create it, on the website. Until then the app is signed but not uploaded.");
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `destination=${app ? "upload" : "export"}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `destination=${app && process.env.SEND !== "false" ? "upload" : "export"}\n`);
 }
 
 async function inviteAccountHolder(app, users) {
