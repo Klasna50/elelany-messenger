@@ -77,7 +77,7 @@ export function wordsFor(news) {
       return { from, group, body: `Reacted ${news.emoji} to ${message}` };
     }
     case "incoming-call":
-      return { from, group, body: `${news.video ? "📹" : "📞"} Incoming ${callName}` };
+      return { from, group, body: `Incoming ${callName}` };
     case "missed-call":
       return { from, group, body: `Missed ${callName}` };
     case "call-accepted":
@@ -123,7 +123,8 @@ export function forApple(news, { token, unread }) {
     },
     payload: {
       aps: {
-        alert: { title: words.from, subtitle: words.group, body: words.body },
+        // Android has a picture of a phone there.
+        alert: { title: words.from, subtitle: words.group, body: rings ? `${news.video ? "📹" : "📞"} ${words.body}` : words.body },
         badge: unread,
         sound: rings ? "ring.wav" : news.kind === "message" || news.kind === "reaction" ? "default" : undefined,
         category: rings ? "call" : undefined,
@@ -149,7 +150,7 @@ export function forGoogle(news, { token }) {
     at: news.at && String(news.at),
     from: words?.from,
     fromId: news.from?.id,
-    picture: news.from?.picture,
+    picture: /^https:\S{1,1000}$/.test(news.from?.picture || "") && news.from.picture, // there is room for 4 KB
     group: words?.group,
     body: words?.body,
   };

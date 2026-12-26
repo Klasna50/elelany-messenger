@@ -1,5 +1,6 @@
 package com.elelany.messenger;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
@@ -24,7 +25,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Android keeps what started the app and says it again when it brings the app back.
+        boolean cameBack = savedInstanceState != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (cameBack) getIntent().replaceExtras((Bundle) null);
+
         bridgeBuilder.addWebViewListener(new NewPageWhenItIsGone());
+        registerPlugin(PhoneNotifications.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

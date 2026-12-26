@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launch_background">#FFF7ED</color>
+    <color name="notification">#F97316</color>
+    <!-- The same as in the app's own call window -->
+    <color name="call_background">#0F172A</color>
+    <color name="accept">#10B981</color>
+    <color name="decline">#F43F5E</color>
 </resources>
