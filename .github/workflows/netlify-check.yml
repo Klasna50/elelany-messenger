@@ -1,7 +1,6 @@
-name: Try the sending function on Netlify
+name: Is the draft on Netlify gone?
 
-# Temporary, not for merging. A draft at an address of its own, taken away at the
-# end. The live website is not touched.
+# Temporary, not for merging.
 on:
   push:
     branches:
@@ -13,92 +12,28 @@ permissions:
   contents: read
 
 jobs:
-  try:
+  look:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-      - run: node build/push-keys.mjs website
-        env:
-          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
-          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          FIREBASE_KEY_JSON: ${{ secrets.FIREBASE_KEY_JSON }}
-
-      - name: Does the database take the key alone?
-        run: |
-          for path in "messages?select=id&limit=1" "rpc/take_push_job"; do
-            curl -s -o /tmp/answer -w "$path: %{http_code} " "$URL/rest/v1/$path" -H "apikey: $KEY"
-            node -e 'const t = require("fs").readFileSync("/tmp/answer", "utf8"); try { const a = JSON.parse(t); console.log(Array.isArray(a) ? `a list of ${a.length}` : a.code || a.message || Object.keys(a).join()); } catch { console.log(`${t.length} letters`); }'
+      - run: |
+          address=https://push-test--elelany-messenger.netlify.app
+          curl -s -o /dev/null -w "function %{http_code}\n" "$address/.netlify/functions/push"
+          curl -s -o /dev/null -w "page %{http_code}\n" "$address/"
+          npx --yes netlify-cli@27 api listSiteDeploys --data "{\"site_id\":\"$NETLIFY_SITE_ID\",\"per_page\":12}" > deploys.json
+          node -e '
+            const list = require("./deploys.json");
+            for (const d of list) console.log(d.id, d.context, d.branch || "", d.state, d.created_at, d.published_at ? "was live" : "never live", (d.title || "").slice(0, 40));
+            require("fs").writeFileSync("ids", list.filter((d) => d.branch === "push-test" || d.title === "Trying notifications").map((d) => d.id).join("\n"));'
+          for id in $(cat ids); do
+            echo "deleting $id"
+            npx --yes netlify-cli@27 api deleteDeploy --data "{\"deploy_id\":\"$id\"}"
           done
-        env:
-          URL: ${{ secrets.VITE_SUPABASE_URL }}
-          KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-
-      - name: Put the draft up
-        run: |
-          mkdir -p site netlify/functions/push-check
-          echo "<!doctype html><title>Test</title>" > site/index.html
-          cat > netlify/functions/push-check/push-check.mjs <<'JS'
-          import { sendToApple } from "../push/apple.mjs";
-          import { sendToGoogle } from "../push/google.mjs";
-          import { APPLE_KEY, GOOGLE_KEY } from "../push/generated-keys.mjs";
-          import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../push/generated-config.mjs";
-
-          const state = { started: 0, finished: 0 };
-          export default async (request, context) => {
-            if (request.method === "POST") {
-              state.started = Date.now();
-              state.finished = 0;
-              context.waitUntil((async () => {
-                await new Promise((resolve) => setTimeout(resolve, 45000));
-                state.finished = Date.now();
-              })());
-              return new Response(null, { status: 202 });
-            }
-            const nobody = { token: "0".repeat(64), headers: {}, payload: { aps: { badge: 0 } } };
-            const database = await fetch(`${SUPABASE_URL}/rest/v1/messages?select=id&limit=1`, { headers: { apikey: SUPABASE_ANON_KEY } });
-            return Response.json({
-              node: process.version,
-              waitUntil: typeof context.waitUntil,
-              worked: state.finished ? `${state.finished - state.started} ms after the answer` : "not finished",
-              apple: await sendToApple([nobody], APPLE_KEY),
-              google: await sendToGoogle([{ token: "nobody", data: { kind: "check" } }], GOOGLE_KEY),
-              database: database.status,
-            });
-          };
-          JS
-          npx --yes netlify-cli@27 --version
-          npx --yes netlify-cli@27 deploy --no-build --alias=push-test --dir=site --message "Trying notifications" --json > deploy.json
-          node -e 'const d = require("./deploy.json"); console.log(d.deploy_url, Object.keys(d).join()); require("fs").appendFileSync(process.env.GITHUB_ENV, `SITE=${d.deploy_url}\nDEPLOY=${d.deploy_id}\n`)'
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-
-      - name: Try it
-        run: |
-          f="$SITE/.netlify/functions"
-          curl -s "$f/push-check"; echo
-          curl -s -o /dev/null -w "answers %{http_code} after %{time_total} s\n" -X POST "$f/push-check"
-          sleep 20; curl -s "$f/push-check"; echo
-          sleep 29; curl -s "$f/push-check"; echo
-          echo "the real one:"
-          curl -s -o /dev/null -w "%{http_code} for GET\n" "$f/push"
-          curl -s -o /dev/null -w "%{http_code} for nonsense\n" -X POST -H "content-type: application/json" -d '{"job":"x"}' "$f/push"
-          curl -s -o /dev/null -w "%{http_code} for a number nobody knows, after %{time_total} s\n" -X POST -H "content-type: application/json" -d '{"job":"00000000-0000-4000-8000-000000000000"}' "$f/push"
-
-      - name: Take the draft away
-        if: always()
-        run: npx --yes netlify-cli@27 api deleteDeploy --data "{\"deploy_id\":\"$DEPLOY\"}" && curl -s -o /dev/null -w "%{http_code} afterwards\n" "$SITE/.netlify/functions/push"
+          sleep 45
+          curl -s -o /dev/null -w "function %{http_code} afterwards\n" "$address/.netlify/functions/push"
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
