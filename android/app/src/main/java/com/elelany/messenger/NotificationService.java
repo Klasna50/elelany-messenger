@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.Person;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.util.List;
@@ -103,6 +104,7 @@ public class NotificationService extends FirebaseMessagingService {
         String chat = news.getString("chat");
         String group = news.getString("group");
         Person sender = person(news, Faces.of(this, news.getString("picture"), 3000));
+        Bitmap groupPicture = Faces.of(this, news.getString("groupPicture"), 3000);
 
         MessagingStyle messages = null;
         for (StatusBarNotification shown : getSystemService(NotificationManager.class).getActiveNotifications()) {
@@ -122,10 +124,9 @@ public class NotificationService extends FirebaseMessagingService {
             .setShortLabel(group != null ? group : sender.getName())
             .setIntent(PhoneNotifications.open(this, tap, false))
             .setLongLived(true);
-        if (group == null) {
-            conversation.setPerson(sender);
-            if (sender.getIcon() != null) conversation.setIcon(sender.getIcon());
-        }
+        if (group == null) conversation.setPerson(sender);
+        IconCompat icon = group == null ? sender.getIcon() : groupPicture == null ? null : Faces.icon(groupPicture);
+        if (icon != null) conversation.setIcon(icon);
         ShortcutManagerCompat.pushDynamicShortcut(this, conversation.build());
 
         show(

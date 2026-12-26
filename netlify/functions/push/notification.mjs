@@ -1,7 +1,7 @@
 // Turns what the database tells about a message, a reaction or a call into what
 // Apple and Google want to be sent. The phones' side of it is in
 // ios/App/App/PhoneNotifications.swift and
-// android/app/src/main/java/com/elelany/messenger/PhoneNotifications.java.
+// android/app/src/main/java/com/elelany/messenger/NotificationService.java.
 
 const DAY = 24 * 60 * 60;
 const RING_SECONDS = 30;
@@ -137,7 +137,10 @@ export function forApple(news, { token, unread }) {
   };
 }
 
-// Android draws the notification itself, in PhoneNotifications.java. Everything has to be text.
+// There is room for 4 KB, and a picture's address could be the whole picture.
+const pictureOf = (address) => (/^https:\S{1,1000}$/.test(address || "") ? address : undefined);
+
+// Android draws the notification itself, in NotificationService.java. Everything has to be text.
 export function forGoogle(news, { token }) {
   const words = wordsFor(news);
   const data = {
@@ -150,8 +153,9 @@ export function forGoogle(news, { token }) {
     at: news.at && String(news.at),
     from: words?.from,
     fromId: news.from?.id,
-    picture: /^https:\S{1,1000}$/.test(news.from?.picture || "") && news.from.picture, // there is room for 4 KB
+    picture: pictureOf(news.from?.picture),
     group: words?.group,
+    groupPicture: pictureOf(news.groupPicture),
     body: words?.body,
   };
   return {

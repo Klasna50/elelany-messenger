@@ -303,6 +303,7 @@ begin
     'kind', v_kind,
     'chat', v_chat.id,
     'group', case when v_chat.type = 'group' then coalesce(v_chat.title, 'Group chat') end,
+    'groupPicture', case when v_chat.type = 'group' then v_chat.avatar_url end,
     'from', (
       select jsonb_build_object('id', p.id, 'name', p.display_name, 'picture', p.avatar_url)
       from public.profiles p where p.id = v_from
