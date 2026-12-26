@@ -2962,6 +2962,11 @@ export default function App() {
     return () => void kept.then(() => KeepAwake.allowSleep()).catch(() => undefined);
   }, [isCallOpen]);
 
+  // Whoever was writing on a phone: the keyboard would leave little room for the call.
+  useEffect(() => {
+    if (isCallOpen && onPhoneLayout()) (document.activeElement as HTMLElement | null)?.blur();
+  }, [isCallOpen]);
+
   const currentUserId = session?.user.id || "";
   const signedInUserIdRef = useRef<string>("");
   const activityStorageKey = currentUserId ? `elelany-activity-viewed-at-${currentUserId}` : "";

@@ -44,6 +44,8 @@ export const notificationsText: Record<PhoneNotificationsState, string> = {
 
 const plugin = registerPlugin<PhoneNotificationsPlugin>("PhoneNotifications");
 
+const HOUR_MS = 3_600_000;
+
 // This phone's address: while the server knows it, and once it should forget it.
 const PHONE_KEY = "elelany-phone";
 const FORGET_KEY = "elelany-forget-phone";
@@ -117,6 +119,7 @@ export function usePhoneNotifications({
 }) {
   const [state, setState] = useState<PhoneNotificationsState | null>(null);
   const [visits, setVisits] = useState(0);
+  const misses = useRef(0);
   const inFrontSince = useRef(0);
   const handlers = useRef({ onTapped, onArrived });
   handlers.current = { onTapped, onArrived };
@@ -148,11 +151,15 @@ export function usePhoneNotifications({
   useEffect(() => {
     if (!isPhoneApp || !ready) return;
     let current = true;
+    let nextTry = 0;
     plugin
       .start({ server: import.meta.env.VITE_SUPABASE_URL, serverKey: import.meta.env.VITE_SUPABASE_ANON_KEY })
       .then(({ allowed, phone }) => {
         if (!current) return;
         setState(!allowed ? "off" : phone ? "on" : "unreachable");
+        // Without a connection there is no address, and a brand-new Android phone may need some minutes for the first one.
+        misses.current = allowed && !phone ? misses.current + 1 : 0;
+        if (misses.current) nextTry = window.setTimeout(() => setVisits((count) => count + 1), Math.min(15_000 * 2 ** (misses.current - 1), HOUR_MS));
         const details = `${userId} ${phone} ${lists}`;
         if (!phone || details === savedDetails) return;
         void inOrder(async () => {
@@ -164,6 +171,7 @@ export function usePhoneNotifications({
       .catch((error) => console.warn("Notifications", error));
     return () => {
       current = false;
+      window.clearTimeout(nextTry);
     };
   }, [userId, ready, lists, visits]);
 
