@@ -303,3 +303,8 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - KEYBOARD, Android: `interactive-widget=resizes-content` makes the page shorter in the browser, as in the app. `src/main.tsx` sets it for Android only: iPhones learn it with iOS 27.3, and in its beta a text field stayed behind the keyboard that way (webkit.org/b/259770).
 - An iPhone zooms in on fields whose text is smaller than 16 px and does not zoom out again. `maximum-scale=1` prevents that, and people can still zoom with two fingers there. On Android it would forbid that, so `src/main.tsx` sets it on iPhones only.
 - The banner "Install Elelany" lay over the message box. On phones it now shows only with the list of chats, above the floating bar (`data-phone-view`, `src/index.css`).
+
+### Contacts, 2026-12-26
+- CONTACTS TAB, asked for by Klasna, who chose the places: on a computer a tab between Chats and Activity, on phones a page of its own in the floating bar (`src/ContactsList.tsx`). It lists everybody who shares a chat or a group with you, and is taken from the loaded chats, so it needs no request of its own and somebody new appears at once. Blocked people are left out.
+- A person known only from a group gets a private chat with the first tap or call (`getDirectChat`). Phones used to show the chat that was open before while that chat was being made.
+- On phones, contact requests show on the Contacts page as well as above the chats, and they count on Contacts in the floating bar instead of on Messages.

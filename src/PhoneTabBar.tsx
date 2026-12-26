@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import koala from "./assets/ui/koala-static.png";
 import { CallPhoneIcon } from "./callIcons";
 
-export type PhoneTab = "messages" | "calls";
+export type PhoneTab = "messages" | "calls" | "contacts";
 
 const TAB = "flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full transition";
 const ACTIVE_TAB = "bg-[var(--accent-100)] text-[var(--accent-700)]";
@@ -28,6 +28,7 @@ export function PhoneTabBar({
   tab,
   unreadMessages,
   missedCalls,
+  contactRequests,
   settingsOpen,
   onTab,
   onSettings,
@@ -35,6 +36,7 @@ export function PhoneTabBar({
   tab: PhoneTab;
   unreadMessages: number;
   missedCalls: number;
+  contactRequests: number;
   settingsOpen: boolean;
   onTab: (tab: PhoneTab) => void;
   onSettings: () => void;
@@ -48,6 +50,12 @@ export function PhoneTabBar({
       </Tab>
       <Tab label="Calls" badge={missedCalls} active={tab === "calls"} onClick={() => onTab("calls")}>
         <CallPhoneIcon className="h-[23px] w-[23px]" />
+      </Tab>
+      <Tab label="Contacts" badge={contactRequests} active={tab === "contacts"} onClick={() => onTab("contacts")}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.4c2.4.7 4 2.8 4 5.6" />
+        </svg>
       </Tab>
       <button type="button" className={`${TAB} ${settingsOpen ? ACTIVE_TAB : ""}`} onClick={onSettings} aria-label="Settings">
         <img src={koala} alt="" draggable={false} className={`h-[46px] w-[46px] object-contain ${settingsOpen ? "" : "grayscale"}`} />
