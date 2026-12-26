@@ -295,59 +295,69 @@ if "return" in sys.argv:
 if "awake" in sys.argv:
     # Phones switch their screen off after half a minute without a touch. Not during a call, or the call goes with it. Here after 15 seconds.
     adb("reverse", "tcp:4173", "tcp:4173")
+    shell("locksettings", "set-disabled", "true")
     shell("settings", "put", "global", "stay_on_while_plugged_in", "0")
     shell("settings", "put", "system", "screen_off_timeout", "1800000")
     say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + " ".join(re.findall(r"versionName=(\S+)", shell("dumpsys", "package", "com.google.android.webview"))[:1]))
     shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
     wait_for("mira")
-    time.sleep(4)
+    # A brand-new phone restarts Google's services in its first two minutes, and the app with them.
+    time.sleep(100)
+    home_again()
+    wait_for("mira")
     settle()
     press("mira", "a-chat")
 
-    def watch(name, seconds=50):
+    def power():
+        return (re.findall(r"mWakefulness=(\w+)", shell("dumpsys", "power")) or ["?"])[0]
+
+    def watch(name, seconds=45):
         """How long does the screen stay on when nobody touches it?"""
         shell("settings", "put", "system", "screen_off_timeout", "15000")
         # A touch where nothing is: the time begins anew.
-        shell("input", "tap", str(round(200 * page()["ratio"])), "20")
+        shell("input", "tap", str(round(200 * page()["ratio"])), "300")
         start, state = time.time(), "Awake"
         while state == "Awake" and time.time() - start < seconds:
             time.sleep(3)
-            state = (re.findall(r"mWakefulness=(\w+)", shell("dumpsys", "power")) or ["?"])[0]
-        locks = re.findall(r"(SCREEN_BRIGHT_WAKE_LOCK[^\n]*|FULL_WAKE_LOCK[^\n]*)", shell("dumpsys", "power"))
-        say(f"{name}: {'STILL ON' if state == 'Awake' else 'DARK'} after {time.time() - start:.0f} s ({state}), held on by {locks[:2]}, connection {page().get('connection')}")
+            state = power()
+        held = re.findall(r"(SCREEN_BRIGHT_WAKE_LOCK|FULL_WAKE_LOCK)", shell("dumpsys", "power"))
+        say(f"{name}: {'STILL ON' if state == 'Awake' else 'DARK'} after {time.time() - start:.0f} s ({state}), held on by {held[:1]}, connection {page().get('connection')}")
         if state != "Awake":
-            time.sleep(20)
+            time.sleep(10)
+            say("   10 s later the microphone: " + " | ".join(re.findall(r"[^\n]*pack:com\.elelany[^\n]*", shell("dumpsys", "audio"))[-1:]).strip())
+        shell("settings", "put", "system", "screen_off_timeout", "1800000")
+        for _ in range(5):
+            if power() == "Awake" and APP in front():
+                break
             shell("input", "keyevent", "KEYCODE_WAKEUP")
             shell("wm", "dismiss-keyguard")
             time.sleep(3)
-            fresh()
-            say(f"   20 s later, screen on again: connection {page().get('connection')}")
-        shell("settings", "put", "system", "screen_off_timeout", "1800000")
+        fresh()
         shot("a-" + name.replace(" ", "-"))
 
-    def in_chat():
-        # A brand-new phone may have restarted Google's services in between, and the app with them.
+    def end_call(picture):
+        for _ in range(3):
+            if "endcall" in page()["places"]:
+                press("endcall", picture, rest=4)
+
+    def begin_call(kind):
         home_again()
-        if "call" not in page()["places"] and wait_for("mira", 30):
+        if kind not in page()["places"] and wait_for("mira", 30):
             press("mira", "a-chat-again")
+        press(kind, f"a-{kind}-asked", rest=5)
+        while "permission" in front() and answer("permission_allow_foreground_only_button"):
+            pass
+        time.sleep(8)
 
     watch("no call")
-    # By then a brand-new phone has restarted Google's services.
-    time.sleep(45)
-    in_chat()
-    press("call", "a-voice-asked", rest=4)
-    answer("permission_allow_foreground_only_button")
-    time.sleep(8)
+    begin_call("call")
     watch("voice call")
-    press("endcall", "a-voice-ended", rest=4)
-    in_chat()
-    press("video", "a-video-asked", rest=4)
-    answer("permission_allow_foreground_only_button")
-    time.sleep(12)
+    end_call("a-voice-ended")
+    begin_call("video")
     watch("video call")
     press("camera", "a-camera-off", rest=4)
     watch("video call with the own camera off")
-    press("endcall", "a-video-ended", rest=4)
+    end_call("a-video-ended")
     watch("after the calls")
     sys.exit(0)
 
