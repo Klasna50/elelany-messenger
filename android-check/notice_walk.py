@@ -391,8 +391,7 @@ def accept():
     home()
     check("rings behind", call("incoming-call"))
     check("has the button to accept", tap_on("Answer|Accept"))
-    sees("the call opens", "a call")
-    time.sleep(3)
+    sees("the call is accepted", "In call")
     shot("7-02-accepted")
     check("silent and gone", not rings() and not shown(), str(shown()))
     clear()
@@ -402,8 +401,7 @@ def accept():
     close()
     check("rings while closed", call("incoming-call"))
     check("has the button to accept", tap_on("Answer|Accept"))
-    sees("the call opens in the closed app", "a call", 60)
-    time.sleep(4)
+    sees("the call is accepted in the closed app", "In call", 60)
     shot("7-03-accepted-from-closed")
 
 
@@ -453,8 +451,7 @@ def locked():
     shot("8-05-asks-for-the-code")
     shell("input", "text", "1234")
     shell("input", "keyevent", "66")
-    sees("the call opens once the code is right", "a call", 60)
-    time.sleep(4)
+    sees("the call is accepted once the code is right", "In call", 60)
     shot("8-06-accepted")
     shell("locksettings", "clear", "--old", "1234")
 

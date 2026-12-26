@@ -55,10 +55,17 @@
     const title = [...document.querySelectorAll("h1")].find((e) => e.offsetParent)?.innerText;
     if (title) words.push(title);
     if (find.composer()?.offsetParent) words.push(find.name()?.innerText);
-    if (find.endcall()) words.push("a call");
+    if (find.endcall()) words.push(`a call: ${button((label) => label === "Close call")?.parentElement?.innerText.replace(/\s+/g, " ").trim()}`);
     const lit = document.querySelector(".activity-message-highlight");
     if (lit) words.push(`${inView(lit) ? "lit" : "lit out of view"} "${lit.innerText.trim().slice(0, 30)}"`);
     return words.join(", ");
+  };
+  // What the phone's part tells the page.
+  const bridge = window.androidBridge, hear = bridge?.onmessage;
+  if (hear) bridge.onmessage = function (event) {
+    const { pluginId, methodName, data } = JSON.parse(event.data);
+    if (pluginId === "PhoneNotifications" && methodName === "addListener" && data) line(`HEARD ${data.kind} ${data.accept ?? ""} ${data.call || data.message || data.chat}, page ${document.visibilityState}`);
+    return hear.call(this, event);
   };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
