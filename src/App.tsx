@@ -2836,6 +2836,8 @@ export default function App() {
   const callToneContextRef = useRef<AudioContext | null>(null);
   const callToneTimerRef = useRef<number | null>(null);
   const processedCallSignalIdsRef = useRef<Set<string>>(new Set());
+  // Where the other side can be reached, when that arrived before its offer or answer. The browser takes it only afterwards.
+  const earlyIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   // Goes up when a call ends, so that a call still being set up can tell that "End call" was tapped meanwhile.
   const endedCallsRef = useRef(0);
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
@@ -8811,6 +8813,7 @@ export default function App() {
     stopCallTone();
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
+    earlyIceCandidatesRef.current = [];
     callPeerIdRef.current = null;
     stopCallMedia();
     setCallActiveContext(null, null, "voice");
@@ -8923,6 +8926,19 @@ export default function App() {
     };
 
     return pc;
+  };
+
+  const addIceCandidate = async (pc: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (error) {
+      console.warn("ICE candidate failed", error);
+    }
+  };
+
+  const setRemoteDescription = async (pc: RTCPeerConnection, description: unknown) => {
+    await pc.setRemoteDescription(new RTCSessionDescription(description as RTCSessionDescriptionInit));
+    for (const candidate of earlyIceCandidatesRef.current.splice(0)) await addIceCandidate(pc, candidate);
   };
 
   const markCallEnded = async (callId: string) => {
@@ -9127,7 +9143,7 @@ export default function App() {
     if (signal.type === "offer") {
       try {
         const pc = await createCallPeerConnection(signal.call_id, callModeRef.current);
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.description as RTCSessionDescriptionInit));
+        await setRemoteDescription(pc, payload.description);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sendCallSignal("answer", { description: pc.localDescription });
@@ -9146,7 +9162,7 @@ export default function App() {
     if (signal.type === "answer") {
       try {
         if (peerConnectionRef.current) {
-          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.description as RTCSessionDescriptionInit));
+          await setRemoteDescription(peerConnectionRef.current, payload.description);
           if (signal.call_id !== callIdRef.current) return;
           setCallStatus("in-call");
           callStatusRef.current = "in-call";
@@ -9159,14 +9175,11 @@ export default function App() {
       return;
     }
 
-    if (signal.type === "ice-candidate") {
-      try {
-        if (peerConnectionRef.current && payload.candidate) {
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate as RTCIceCandidateInit));
-        }
-      } catch (error) {
-        console.warn("ICE candidate failed", error);
-      }
+    if (signal.type === "ice-candidate" && payload.candidate) {
+      const candidate = payload.candidate as RTCIceCandidateInit;
+      const pc = peerConnectionRef.current;
+      if (pc?.remoteDescription) await addIceCandidate(pc, candidate);
+      else earlyIceCandidatesRef.current.push(candidate);
     }
   };
 
@@ -12975,13 +12988,14 @@ export default function App() {
                 </button>
               </div>
 
+              {/* The sound comes from here alone. With the picture's sound on top, the other person was twice as loud in video calls. */}
               <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
               <div className="min-h-0 bg-slate-950 p-4">
                 <div className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-1 gap-3 md:grid-cols-2">
                   <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
                     {callMode === "video" && remoteStreamRef.current ? (
-                      <video ref={remoteVideoRef} autoPlay playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
+                      <video ref={remoteVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
                       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={null} label={callRemoteName || "User"} size="lg" online showPresence />
