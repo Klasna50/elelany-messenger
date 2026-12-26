@@ -1,7 +1,7 @@
 // Temporary: tells the test where things are on the page, and writes down what moves.
 (() => {
   const start = Date.now(), lines = [];
-  let was = "", tapped = null;
+  let was = "", tapped = null, taps = 0, viewed = "";
   const post = (to, body) => fetch(`http://localhost:4173${to}`, { method: "POST", mode: "no-cors", body, keepalive: true }).catch(() => {});
   post("/diary", `0 BEGIN standalone ${navigator.standalone} inner ${innerWidth}x${innerHeight}`);
   addEventListener("error", (e) => post("/diary", `${Date.now() - start} ERROR ${e.message} ${e.filename || e.target?.src || e.target?.href}:${e.lineno}`), true);
@@ -49,6 +49,17 @@
     email: () => document.querySelector("input[type=email]"),
     password: () => document.querySelector("input[type=password]"),
   };
+  // What the page shows, in words.
+  const view = () => {
+    const words = [document.querySelector("[data-phone-view]")?.dataset.phoneView || "?"];
+    const title = [...document.querySelectorAll("h1")].find((e) => e.offsetParent)?.innerText;
+    if (title) words.push(title);
+    if (find.composer()?.offsetParent) words.push(find.name()?.innerText);
+    if (find.endcall()) words.push("a call");
+    const lit = document.querySelector(".activity-message-highlight");
+    if (lit) words.push(`${inView(lit) ? "lit" : "lit out of view"} "${lit.innerText.trim().slice(0, 30)}"`);
+    return words.join(", ");
+  };
   const line = (text) => lines.push(`${String(Date.now() - start).padStart(6)} ${text}`);
   const seen = () => {
     const v = window.visualViewport, page = document.documentElement.getBoundingClientRect();
@@ -58,6 +69,7 @@
   };
   addEventListener("pointerdown", (e) => {
     const v = seen();
+    taps += 1;
     tapped = [Math.round(e.clientX - v.left), Math.round((e.clientY - v.top) * 10) / 10];
     line(`TAP ${tapped} on ${(e.target.closest("button")?.getAttribute("aria-label") || e.target.closest("button")?.innerText || e.target.className || e.target.tagName).toString().slice(0, 40).replace(/\n/g, " ")}`);
   }, true);
@@ -92,12 +104,15 @@
     const stands = `STANDS ${find.composer()?.offsetParent ? "chat" : "list"}${document.querySelector("[role=dialog]") ? ", viewer" : ""}${find.composer()?.offsetParent && find.more()?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? ", a message with buttons" : ""}, emojis written ${find.composer()?.querySelectorAll("img").length ?? 0}`;
     if (stands !== stood) line(stands);
     stood = stands;
+    const views = view();
+    if (views !== viewed) line(`VIEW ${views}`);
+    viewed = views;
     const v = seen(), places = {};
     for (const name in find) {
       const e = find[name](), q = e?.getBoundingClientRect();
       if (q?.width) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
     }
-    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [], connection: window.demoTest?.connection }));
+    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [], taps, view: views, connection: window.demoTest?.connection }));
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };
   addEventListener("DOMContentLoaded", () => {

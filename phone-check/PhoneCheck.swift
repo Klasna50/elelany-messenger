@@ -91,6 +91,13 @@ final class PhoneCheck: XCTestCase {
         ((try? String(contentsOfFile: "/tmp/asks/requests.log", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 
+    /// A closed app first has to start in the background for this, which takes its time here.
+    func toldServer(_ what: String, _ count: Int) {
+        let began = Date()
+        while requests.count < count, Date().timeIntervalSince(began) < 45 { usleep(300_000) }
+        check("\(what), \(Int(Date().timeIntervalSince(began))) s, \(requests.count) of \(count): \(requests.last ?? "")", requests.count == count)
+    }
+
     // MARK: - What the phone shows
 
     var banner: XCUIElement { springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch }
@@ -208,9 +215,10 @@ final class PhoneCheck: XCTestCase {
         openCentre()
         say("listed: \(listed)")
         shot("4-02-centre", wide: 603)
+        let before = listed, began = Date()
         push(["kind": "read", "chat": trip], unread: 2)
-        sleep(12)
-        say("listed after reading elsewhere: \(listed)")
+        while listed == before, Date().timeIntervalSince(began) < 45 { sleep(1) }
+        check("what was read elsewhere is gone, \(Int(Date().timeIntervalSince(began))) s, \(before) then \(listed)", listed < before)
         shot("4-03-read-elsewhere")
         home()
         shot("4-04-number-after")
@@ -246,15 +254,13 @@ final class PhoneCheck: XCTestCase {
         let before = requests.count
         push(call("incoming-call"))
         pressOnBanner("Decline", picture: "6-01-behind")
-        sleep(4)
-        check("declined: \(requests.last ?? "")", requests.count == before + 1)
+        toldServer("declined", before + 1)
         shot("6-02-after")
         app.terminate()
         waitUntilGone()
         push(call("incoming-call"))
         pressOnBanner("Decline", picture: "6-03-closed")
-        sleep(6)
-        check("declined while closed: \(requests.last ?? "")", requests.count == before + 2)
+        toldServer("declined while closed", before + 2)
         check("the app stays away", app.state != .runningForeground)
     }
 

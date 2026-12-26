@@ -47,7 +47,7 @@ def page():
     try:
         return json.load(open("/tmp/where-4173.json"))
     except (OSError, ValueError):
-        return {"time": 0, "places": {}, "ratio": 1, "tapped": []}
+        return {"time": 0, "places": {}, "ratio": 1, "tapped": [], "taps": 0, "view": ""}
 
 
 def fresh():
@@ -91,8 +91,21 @@ def press(name, rest=1.5):
     if name not in now["places"]:
         return check(f"{name} is on the page", False, str(sorted(now["places"])))
     x, y = now["places"][name]
-    shell("input", "tap", str(round(x * now["ratio"])), str(round(top + y * now["ratio"])))
-    time.sleep(rest)
+    for _ in range(3):  # just after the app has come back, a tap can get lost
+        shell("input", "tap", str(round(x * now["ratio"])), str(round(top + y * now["ratio"])))
+        time.sleep(rest)
+        if page()["taps"] != now["taps"]:
+            return
+    say(f"the tap on {name} did not arrive")
+
+
+def sees(what, words, seconds=30):
+    """Waits until the page shows it."""
+    began = time.time()
+    while words not in page()["view"] and time.time() - began < seconds:
+        time.sleep(0.3)
+    check(what, words in page()["view"], page()["view"])
+    say(f"   after {time.time() - began:.1f} s: {page()['view']}")
 
 
 def write_to_mira(text):
@@ -107,8 +120,10 @@ def write_to_mira(text):
 # The phone
 
 def nodes():
-    shell("uiautomator", "dump", "/sdcard/window.xml")
-    return re.findall(r"<node [^>]*>", shell("cat", "/sdcard/window.xml"))
+    # A banner on top is a window of its own. Older ones do not know "--windows" and pass over it.
+    shell("uiautomator", "dump", "--windows", "/sdcard/window.xml")
+    text = re.sub(r"&#(\d{4,6});", lambda found: chr(int(found.group(1))), shell("cat", "/sdcard/window.xml"))
+    return re.findall(r"<node [^>]*>", text)
 
 
 def tap_on(words, seconds=8, long=False):
@@ -140,6 +155,18 @@ def shown():
 
 def rings():
     return bool(re.search(r"state:started[^\n]*USAGE_NOTIFICATION_RINGTONE", shell("dumpsys", "audio")))
+
+
+def why_silent():
+    for line in shell("dumpsys", "audio").splitlines():
+        if re.search(r"RINGTONE|state:started|- mode|ringer mode|Focus stack|STREAM_RING|exclusive", line, re.I):
+            say(f"   audio: {line.strip()[:260]}")
+    for line in shell("dumpsys", "notification", "--noredact").splitlines():
+        if re.search(r"SoundNotif|VibrateNotif|EffectsSuppress|DisableNotif|mCallState|mSystemReady|InCall|olite|ooldown|valanche", line):
+            say(f"   notification: {line.strip()[:260]}")
+    for line in shell("logcat", "-d", "-t", "4000").splitlines():
+        if re.search(r"NotificationAttention|RingtonePlayer|Muting|MediaPlayer|FullScreen|onPanelRevealed|clearEffects", line):
+            say(f"   log: {line[:260]}")
 
 
 def requests():
@@ -241,8 +268,8 @@ def in_front():
     check("the same chat in front: nothing shows", not shown(), str(shown()))
     check("another chat in front: shows", send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝"))
     shot("2-other-chat")
-    tap_on("Are we still on for dinner tonight\\? 🍝")
-    time.sleep(3)
+    check("the banner can be tapped", tap_on("Are we still on for dinner tonight\\? 🍝"))
+    sees("the tapped chat opens", "Lena")
     shot("2-tapped")
     check("the tapped one is gone", not shown(), str(shown()))
 
@@ -257,21 +284,26 @@ def behind():
     send("message", TRIP, "Jonas", text="I booked the cabin for Saturday.", group="Weekend trip")
     send("reaction", TOM, "Tom", text="Older message 177", emoji="❤️", message="00000000-0000-4000-8000-000000001089")
     call("missed-call")
+    if len(shown()) != 4:
+        for line in shell("dumpsys", "notification", "--noredact").splitlines():
+            if re.search(r"Notification List|NotificationRecord\(|Enqueued|ggregate|Summary", line):
+                say(f"   {line[:330]}")
     check("four in all", len(shown()) == 4, str(shown()))
     shade()
     shot("3-02-shade", 822, 80)
     send("read", TRIP)
     check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
     shade()
-    tap_on("Reacted ❤️ to “Older message 177”")
-    time.sleep(4)
+    check("the reaction can be tapped", tap_on("Reacted ❤️ to “Older message 177”"))
+    sees("the reaction opens its message", 'lit "Older message 177')
     shot("3-03-reaction-tapped")
     home()
     shade()
-    tap_on("Missed voice call")
-    time.sleep(3)
-    shot("3-04-missed-tapped")
-    check("only the messages are left", [n["channel"] for n in shown()] == ["messages"], str(shown()))
+    shot("3-04-shade-again", 822, 80)
+    check("the missed call can be tapped", tap_on("Missed voice call"))
+    sees("the missed call opens the Calls page", "Calls")
+    shot("3-05-missed-tapped")
+    check("reaction and missed call are gone", not [n for n in shown() if n["channel"] != "messages"], str(shown()))
     shell("am", "start", "-n", f"{APP}/.MainActivity")
     time.sleep(3)
     say(f"left after opening the app: {shown()}")
@@ -283,8 +315,8 @@ def closed():
     check("shows while the app is closed", send("message", MIRA, "Mira", text="Have a look at this 🙂"))
     shot("4-01-closed")
     shade()
-    tap_on("Have a look at this 🙂")
-    time.sleep(8)
+    check("it can be tapped", tap_on("Have a look at this 🙂"))
+    sees("the closed app opens the chat", "Mira", 60)
     shot("4-02-opened")
     # Coming back later must not open that chat again.
     shell("input", "keyevent", "4")
@@ -320,6 +352,7 @@ def over():
     shot("6-01-missed")
     call("incoming-call")
     call("call-accepted")
+    time.sleep(1)
     check("answered elsewhere: silent", [n["channel"] for n in shown()] == ["missed-calls"] and not rings(), str(shown()))
     call("incoming-call")
     time.sleep(66)
@@ -338,7 +371,8 @@ def accept():
     home()
     check("rings behind", call("incoming-call"))
     check("has the button to accept", tap_on("Answer|Accept"))
-    time.sleep(5)
+    sees("the call opens", "a call")
+    time.sleep(3)
     shot("7-02-accepted")
     check("silent and gone", not rings() and not shown(), str(shown()))
     clear()
@@ -348,7 +382,8 @@ def accept():
     close()
     check("rings while closed", call("incoming-call"))
     check("has the button to accept", tap_on("Answer|Accept"))
-    time.sleep(10)
+    sees("the call opens in the closed app", "a call", 60)
+    time.sleep(4)
     shot("7-03-accepted-from-closed")
 
 
@@ -362,6 +397,8 @@ def locked():
     shell("input", "keyevent", "223")
     time.sleep(3)
     send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝")
+    time.sleep(1)
+    shell("input", "keyevent", "224")
     time.sleep(2)
     shot("8-01-locked-message", 822, 80)
     shell("input", "keyevent", "223")
@@ -372,6 +409,8 @@ def locked():
     shot("8-02-locked-ring", 822, 80)
     check("the call fills the screen", "CallActivity" in front(), front())
     check("rings", rings())
+    if not rings():
+        why_silent()
     check("can be declined", tap_on("Decline"))
     time.sleep(3)
     check("the server was told", len(requests()) == before + 1, str(len(requests())))
@@ -394,7 +433,8 @@ def locked():
     shot("8-05-asks-for-the-code")
     shell("input", "text", "1234")
     shell("input", "keyevent", "66")
-    time.sleep(10)
+    sees("the call opens once the code is right", "a call", 60)
+    time.sleep(4)
     shot("8-06-accepted")
     shell("locksettings", "clear", "--old", "1234")
 
@@ -410,6 +450,7 @@ def sign_out():
         press("back")
     press("signout")
     time.sleep(3)
+    say(f"the page: {page()['view']}, {sorted(page()['places'])}")
     check("signed out: nothing is left", not shown() and not address(), str(shown()))
     send("message", LENA, "Lena", text="Are you there?", wait=False)
     time.sleep(8)

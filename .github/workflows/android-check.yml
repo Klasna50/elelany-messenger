@@ -50,6 +50,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: made-up-key
         run: |
           cp android-check/supabaseClient.ts src/supabaseClient.ts
+          sed -i 's/"appName"/"loggingBehavior": "production",\n  "appName"/' capacitor.config.json
           npx vite build --logLevel error
           cp android-check/watch.js dist/watch.js
           sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
@@ -105,6 +106,7 @@ jobs:
         run: |
           adb="$ANDROID_HOME/platform-tools/adb"
           "$adb" logcat -b crash -d | cut -c1-260 | tail -60 || true
+          grep -vE "  (touch|pointer|mouse|context)|WAKE LOCK" /tmp/diary.log | cut -c1-220 | tail -260 || true
           "$adb" logcat -d | grep -E "AndroidRuntime|Capacitor|Elelany|FirebaseMessaging|FirebaseApp|chromium|NotificationService" | grep -v "twemoji\|com.android.chrome\|Notifying listeners\|callback:" | cut -c1-300 | tail -80 || true
       - name: Print the pictures
         if: always()
