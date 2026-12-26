@@ -1,4 +1,5 @@
-import { canMove } from "./messageMotion";
+import { canMove, slideUp } from "./messageMotion";
+import { onTouchScreen } from "./platform";
 
 /** Nearer to the end than this counts as reading the newest message. */
 const AT_THE_END = 60;
@@ -177,8 +178,10 @@ const NEAR_THE_END = 180;
  * The same for a computer, where nothing takes room from the chat by itself. So its place is never held here:
  * the chat only goes to what is new, gently, and leaves that to the reader as soon as they scroll up.
  */
-export function watchNewest(list: HTMLElement, content: Element): ReturnType<typeof followNewest> {
-  const end = () => list.scrollHeight - list.clientHeight;
+export function watchNewest(list: HTMLElement, content: HTMLElement): ReturnType<typeof followNewest> {
+  // Sliding content counts as `scrollHeight` too, though nothing is there once it has arrived.
+  const below = parseFloat(getComputedStyle(list).paddingBottom);
+  const end = () => Math.max(0, content.offsetTop + content.offsetHeight + below - list.clientHeight);
   const fromEnd = () => end() - list.scrollTop;
   const since = Date.now();
 
@@ -187,6 +190,7 @@ export function watchNewest(list: HTMLElement, content: Element): ReturnType<typ
   let top = list.scrollTop;
   let goal: number | null = null;
   let rest = 0;
+  let arrived = Promise.resolve();
 
   const follows = () => goal !== null || away < NEAR_THE_END;
   const letGo = () => {
@@ -225,16 +229,24 @@ export function watchNewest(list: HTMLElement, content: Element): ReturnType<typ
       const way = fromEnd();
       if (way > 0 && goal !== end()) {
         const smooth = gently && canMove() && way < list.clientHeight * 3;
+        // An iPad would show the new place too late (messageMotion.ts), and keeps its own smooth scroll.
+        if (smooth && !onTouchScreen()) {
+          goal = null;
+          list.scrollTop = end();
+          return (arrived = slideUp(content, way));
+        }
         goal = smooth ? end() : null;
         if (smooth) onceAtRest(SET_OUT_MS);
-        list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+        list.scrollTo({ top: end(), behavior: smooth ? "smooth" : "auto" });
       }
-      return once(() => fromEnd() <= 1, 1000);
+      return arrived.then(() => once(() => fromEnd() <= 1, 1000));
     },
     atRest: () => Promise.resolve(),
     olderCame: () => Promise.resolve(),
     stop: () => {
       window.clearTimeout(rest);
+      // The next chat must not slide in with this one's message.
+      content.getAnimations().forEach((slide) => slide.cancel());
       sizes.disconnect();
       list.removeEventListener("scroll", onScroll);
     },
