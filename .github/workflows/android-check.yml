@@ -53,8 +53,14 @@ jobs:
           (cd android && ./gradlew assembleRelease --no-daemon -q)
           bash android-check/sign.sh android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app.apk
           ls -la /tmp/app.apk
+      - name: Take the web view of a newer phone
+        if: matrix.system < 34
+        run: bash android-check/webview.sh take
       - name: Start the simulated phone
         run: bash android-check/phone.sh ${{ matrix.system }}
+      - name: Give it the newer web view
+        if: matrix.system < 34
+        run: bash android-check/webview.sh give
       - name: Walk through the app
         timeout-minutes: 15
         run: |
