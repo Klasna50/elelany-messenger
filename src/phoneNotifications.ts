@@ -29,6 +29,19 @@ type PhoneNotificationsPlugin = {
 
 type PhoneScreen = { chat: string; chatList: boolean; calls: boolean };
 
+/** "unreachable": allowed, but Apple or Google give this phone no address, as on Android phones without Google's services. */
+type PhoneNotificationsState = "on" | "off" | "unreachable";
+
+/** For the settings. */
+export const notificationsText: Record<PhoneNotificationsState, string> = {
+  on: "On for messages, reactions and calls.",
+  off: "Off. You can allow them in the phone's settings.",
+  unreachable:
+    Capacitor.getPlatform() === "ios"
+      ? "They cannot reach this phone right now."
+      : "They cannot reach this phone. They need Google's services and a connection.",
+};
+
 const plugin = registerPlugin<PhoneNotificationsPlugin>("PhoneNotifications");
 
 // This phone's address: while the server knows it, and once it should forget it.
@@ -80,7 +93,7 @@ export const openNotificationSettings = () => void plugin.openSettings();
 
 /**
  * Signs this phone up for notifications and keeps them in step with the app.
- * Answers whether the phone allows them, null while that is not known. Does
+ * Answers whether they reach the phone, null while that is not known. Does
  * nothing on the website and on computers.
  */
 export function usePhoneNotifications({
@@ -102,7 +115,7 @@ export function usePhoneNotifications({
   /** While the app is open. */
   onArrived: (news: PhoneNews) => void;
 }) {
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [state, setState] = useState<PhoneNotificationsState | null>(null);
   const [visits, setVisits] = useState(0);
   const inFrontSince = useRef(0);
   const handlers = useRef({ onTapped, onArrived });
@@ -137,9 +150,9 @@ export function usePhoneNotifications({
     let current = true;
     plugin
       .start({ server: import.meta.env.VITE_SUPABASE_URL, serverKey: import.meta.env.VITE_SUPABASE_ANON_KEY })
-      .then(({ allowed: nowAllowed, phone }) => {
+      .then(({ allowed, phone }) => {
         if (!current) return;
-        setAllowed(nowAllowed);
+        setState(!allowed ? "off" : phone ? "on" : "unreachable");
         const details = `${userId} ${phone} ${lists}`;
         if (!phone || details === savedDetails) return;
         void inOrder(async () => {
@@ -165,5 +178,5 @@ export function usePhoneNotifications({
     void plugin.setUnread(unread);
   }, [ready, unread.asOf, unread.count, unreadChats]);
 
-  return allowed;
+  return state;
 }

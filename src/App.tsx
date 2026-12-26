@@ -22,7 +22,7 @@ import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
-import { openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
+import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -2928,7 +2928,7 @@ export default function App() {
     if (callStatus === "ringing") {
       const ring = () => {
         // In the background the notification rings.
-        if (notificationsAllowed && document.visibilityState === "hidden") stopCallTone();
+        if (notifications === "on" && document.visibilityState === "hidden") stopCallTone();
         else startCallTone("incoming");
       };
       ring();
@@ -4414,7 +4414,7 @@ export default function App() {
   const somethingInFront = settingsOpen || callStatus !== "idle";
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
-  const notificationsAllowed = usePhoneNotifications({
+  const notifications = usePhoneNotifications({
     userId: currentUserId,
     quietChats: [...mutedConversationIds, ...hiddenConversationIds],
     blockedPeople: blockedUserIds,
@@ -11823,21 +11823,21 @@ export default function App() {
                       </button>
                     )}
                   </div>
-                  {notificationsAllowed === null ? null : (
+                  {notifications === null ? null : (
                     <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                       <div className="min-w-0">
                         <div className="text-[14px] font-semibold text-slate-700">Notifications</div>
-                        <div className="text-[12px] text-slate-500">
-                          {notificationsAllowed ? "On for messages, reactions and calls." : "Off. You can allow them in the phone's settings."}
-                        </div>
+                        <div className="text-[12px] text-slate-500">{notificationsText[notifications]}</div>
                       </div>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                        onClick={openNotificationSettings}
-                      >
-                        {notificationsAllowed ? "Change" : "Allow"}
-                      </button>
+                      {notifications === "unreachable" ? null : (
+                        <button
+                          type="button"
+                          className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                          onClick={openNotificationSettings}
+                        >
+                          {notifications === "on" ? "Change" : "Allow"}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
