@@ -296,7 +296,7 @@ if "awake" in sys.argv:
     # Phones switch their screen off after half a minute without a touch. Not during a call, or the call goes with it. Here after 15 seconds.
     adb("reverse", "tcp:4173", "tcp:4173")
     shell("settings", "put", "global", "stay_on_while_plugged_in", "0")
-    shell("settings", "put", "system", "screen_off_timeout", "15000")
+    shell("settings", "put", "system", "screen_off_timeout", "1800000")
     say("Android " + shell("getprop", "ro.build.version.release") + ", WebView " + " ".join(re.findall(r"versionName=(\S+)", shell("dumpsys", "package", "com.google.android.webview"))[:1]))
     shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
     wait_for("mira")
@@ -306,6 +306,9 @@ if "awake" in sys.argv:
 
     def watch(name, seconds=50):
         """How long does the screen stay on when nobody touches it?"""
+        shell("settings", "put", "system", "screen_off_timeout", "15000")
+        # A touch where nothing is: the time begins anew.
+        shell("input", "tap", str(round(200 * page()["ratio"])), "20")
         start, state = time.time(), "Awake"
         while state == "Awake" and time.time() - start < seconds:
             time.sleep(3)
@@ -319,6 +322,7 @@ if "awake" in sys.argv:
             time.sleep(3)
             fresh()
             say(f"   20 s later, screen on again: connection {page().get('connection')}")
+        shell("settings", "put", "system", "screen_off_timeout", "1800000")
         shot("a-" + name.replace(" ", "-"))
 
     watch("no call")

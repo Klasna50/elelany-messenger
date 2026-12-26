@@ -47,6 +47,7 @@ jobs:
       - name: Build the app with made-up chats
         run: |
           cp android-check/supabaseClient.ts src/supabaseClient.ts
+          case "${{ inputs.parts }}" in *without*) sed -i 's/const kept = KeepAwake.keepAwake();/const kept = Promise.resolve();/' src/App.tsx; git diff --stat src/App.tsx;; esac
           npx vite build --logLevel error
           cp android-check/watch.js dist/watch.js
           sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html

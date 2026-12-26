@@ -105,9 +105,9 @@
     look();
     setInterval(tell, 250);
     // Can this browser keep the screen on when a page asks for it?
-    setTimeout(() => {
+    addEventListener("pointerup", () => {
       if (!navigator.wakeLock) return line("WAKE LOCK unknown here");
       navigator.wakeLock.request("screen").then((lock) => { line("WAKE LOCK granted"); lock.release(); }, (e) => line(`WAKE LOCK refused ${e}`));
-    }, 6000);
+    }, { once: true });
   });
 })();
