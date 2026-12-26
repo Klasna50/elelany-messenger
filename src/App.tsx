@@ -18,6 +18,9 @@ import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
 import { CallsPanel } from "./CallsPanel";
+import { ContactsList } from "./ContactsList";
+import { ContactProfile } from "./ContactProfile";
+import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
@@ -733,12 +736,12 @@ function AvatarCircle({
 }: {
   imageUrl?: string | null;
   label: string | null | undefined;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   online?: boolean;
   showPresence?: boolean;
 }) {
-  const sizeClass = size === "sm" ? "h-8 w-8 text-[13px]" : size === "lg" ? "h-12 w-12 text-[15px]" : "h-11 w-11 text-[15px]";
-  const dotClass = size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3";
+  const sizeClass = size === "sm" ? "h-8 w-8 text-[13px]" : size === "xl" ? "h-28 w-28 text-[36px]" : size === "lg" ? "h-12 w-12 text-[15px]" : "h-11 w-11 text-[15px]";
+  const dotClass = size === "sm" ? "h-2.5 w-2.5" : size === "xl" ? "h-5 w-5 !bottom-1.5 !right-1.5" : "h-3 w-3";
 
   return (
     <div className={`relative flex shrink-0 items-center justify-center overflow-visible rounded-full bg-slate-50 font-semibold text-slate-600 ${sizeClass}`}>
@@ -2675,7 +2678,7 @@ export default function App() {
   const blockedUserIdsRef = useRef(blockedUserIds);
   blockedUserIdsRef.current = blockedUserIds;
   const [chatActionMenuId, setChatActionMenuId] = useState<string | null>(null);
-  const [leftPanelMode, setLeftPanelMode] = useState<"chats" | "activity">("chats");
+  const [leftPanelMode, setLeftPanelMode] = useState<"chats" | "contacts" | "activity">("chats");
   const [activityFeed, setActivityFeed] = useState<ActivityFeedItem[]>([]);
   const [activityViewedAt, setActivityViewedAt] = useState<string>("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2790,6 +2793,10 @@ export default function App() {
   const [mobilePane, setMobilePane] = useState<"list" | "chat">("list");
   const mobilePaneRef = useRef(mobilePane);
   const [phoneTab, setPhoneTab] = useState<PhoneTab>("messages");
+  const [contactSearch, setContactSearch] = useState("");
+  const [profileContactId, setProfileContactId] = useState("");
+  // The own contact info while it is being edited. Null while it cannot be.
+  const [ownDetails, setOwnDetails] = useState<ContactDetails | null>(null);
   const [composerHeight, setComposerHeight] = useState(160);
   const [otherUserTyping, setOtherUserTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState("");
@@ -3057,6 +3064,7 @@ export default function App() {
       if (event.key !== "Escape") return;
       if (
         settingsOpen ||
+        profileContactId ||
         callStatus !== "idle" ||
         newChatOpen ||
         groupComposerOpen ||
@@ -3076,6 +3084,7 @@ export default function App() {
     return () => document.removeEventListener("keydown", onEscape);
   }, [
     settingsOpen,
+    profileContactId,
     callStatus,
     newChatOpen,
     groupComposerOpen,
@@ -3521,8 +3530,9 @@ export default function App() {
   goBackRef.current = (canGoBack) => {
     if (openPicker) setOpenPicker(null);
     else if (canGoBack) window.history.back();
+    else if (profileContactId) setProfileContactId("");
     else if (settingsOpen) setSettingsOpen(false);
-    else if (phoneTab === "calls") setPhoneTab("messages");
+    else if (phoneTab !== "messages") setPhoneTab("messages");
     else void PhoneApp.minimizeApp();
   };
 
@@ -3701,6 +3711,8 @@ export default function App() {
   // React state and were shown to whoever signed in next on the same machine.
   const resetChatWorkspace = () => {
     setContacts([]);
+    setProfileContactId("");
+    setOwnDetails(null);
     setIncomingContactRequests([]);
     setOutgoingContactRequests([]);
     setContactRequestBusyId("");
@@ -4262,6 +4274,19 @@ export default function App() {
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [settingsOpen, composerWindowOpen]);
 
+  useEffect(() => {
+    if (!profileContactId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileContactId("");
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [profileContactId]);
+  // Or the profile would take the tap on "Accept" for one outside of it.
+  useEffect(() => {
+    if (callStatus !== "idle") setProfileContactId("");
+  }, [callStatus]);
+
   usePressOutside(profileNameEditing, (target) => profileEditPopupRef.current?.contains(target), () => cancelEditingProfileName());
 
   useEffect(() => {
@@ -4416,10 +4441,19 @@ export default function App() {
       }),
     [calls, conversations, hiddenConversationIds]
   );
-  // On a phone the Calls page takes the place of the chat list.
-  const besideCalls = phoneTab === "calls" ? "max-md:hidden" : "";
+  // On a phone the Calls and Contacts pages take the place of the chat list.
+  const messagesPageOnly = phoneTab === "messages" ? "" : "max-md:hidden";
+  // Contacts is a tab of the list on a computer and a page of its own on a phone.
+  const listMode = phoneLayout && leftPanelMode === "contacts" ? "chats" : leftPanelMode;
 
-  const somethingInFront = settingsOpen || callStatus !== "idle";
+  // Taken from the chats, which are kept up to date, so somebody new appears at once.
+  const contactsAtoZ = useMemo(() => {
+    const byId = new Map<string, Profile>();
+    for (const item of conversations) for (const member of item.members) if (member.id !== currentUserId && !blockedUserIds.includes(member.id)) byId.set(member.id, member);
+    return [...byId.values()].sort((a, b) => (a.display_name || "User").localeCompare(b.display_name || "User"));
+  }, [conversations, currentUserId, blockedUserIds]);
+
+  const somethingInFront = settingsOpen || Boolean(profileContactId) || callStatus !== "idle";
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
   const notifications = usePhoneNotifications({
@@ -4471,6 +4505,7 @@ export default function App() {
 
     const open = () => {
       setTappedNews(null);
+      setProfileContactId("");
       setSettingsOpen(false);
       if (window.history.state?.[VIEWER_STEP]) window.history.back();
       if (tappedNews.call) return void openTappedCall(tappedNews);
@@ -6879,10 +6914,9 @@ export default function App() {
     void markConversationAsSeen(conversationId);
   };
 
-  const startDirectChat = async (contact: Profile) => {
-    if (!session) return;
-    setNewChatOpen(false);
-    showChatPane();
+  // The private chat with this person, made now if there is none yet.
+  const getDirectChat = async (contact: Profile) => {
+    if (!session) return null;
 
     const directKey = makeDirectKey(session.user.id, contact.id);
 
@@ -6908,7 +6942,7 @@ export default function App() {
 
       if (createError) {
         console.error(createError);
-        return;
+        return null;
       }
 
       conversation = created as Conversation;
@@ -6923,10 +6957,20 @@ export default function App() {
 
     if (membersError) {
       console.error(membersError);
-      return;
+      return null;
     }
 
     await fetchConversations();
+    return conversation;
+  };
+
+  const startDirectChat = async (contact: Profile) => {
+    setNewChatOpen(false);
+    const conversation = await getDirectChat(contact);
+    if (!conversation) return;
+
+    // Not earlier, or a phone would show the chat that was open before.
+    showChatPane();
     activeConversationIdRef.current = conversation.id;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(conversation);
@@ -6960,6 +7004,8 @@ export default function App() {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
     setProfileNameEditing(true);
+    setOwnDetails(null);
+    void loadContactDetails(currentUserId).then(setOwnDetails);
   };
 
   const cancelEditingProfileName = () => {
@@ -6995,10 +7041,17 @@ export default function App() {
       return;
     }
 
+    const detailsError = ownDetails ? await saveContactDetails(session.user.id, ownDetails) : "";
+    if (detailsError) {
+      setProfileNameStatus(detailsError);
+      setProfileNameSaving(false);
+      return;
+    }
+
     setCurrentProfile((data || null) as ProfileWithAvatar | null);
     setProfileNameDraft(((data as ProfileWithAvatar | null)?.display_name || nextName));
     setProfileNameEditing(false);
-    setProfileNameStatus("Name updated.");
+    setProfileNameStatus("Profile updated.");
 
     await fetchContacts();
     await fetchConversations();
@@ -9098,8 +9151,8 @@ export default function App() {
     await supabase.from("calls").update({ status: "ended", ended_at: new Date().toISOString() } as Record<string, unknown>).eq("id", callId);
   };
 
-  // Calls the open chat, or the given one from the Calls page.
-  const startCall = async (mode: CallMode, chat?: ChatListItem) => {
+  // Calls the open chat, or the given one from the Calls or Contacts page.
+  const startCall = async (mode: CallMode, chat?: Pick<ChatListItem, "conversation" | "displayName" | "otherUser">) => {
     const conversation = chat?.conversation || activeConversation;
     const title = chat?.displayName || activeTitle;
     if (!session || !conversation) return;
@@ -9182,6 +9235,20 @@ export default function App() {
         )
       )
     );
+  };
+
+  const findDirectChat = (contact: Profile) => conversations.find((item) => !item.isGroup && item.otherUser?.id === contact.id);
+
+  const openContact = (contact: Profile) => {
+    const chat = findDirectChat(contact);
+    if (!chat) return startDirectChat(contact);
+    setSuppressUnreadSeparatorConversationId(null);
+    return openConversation(chat, { keepLeftPanelMode: true });
+  };
+
+  const callContact = async (contact: Profile, mode: CallMode) => {
+    const conversation = findDirectChat(contact)?.conversation || (await getDirectChat(contact));
+    if (conversation) await startCall(mode, { conversation, displayName: contact.display_name || "User", otherUser: contact });
   };
 
   const acceptCall = async () => {
@@ -9852,6 +9919,147 @@ export default function App() {
     // They will already appear in the Chats list below.
     return matchesSearch && !directChatUserIds.has(contact.id);
   });
+
+  const addContactCard = (
+    <div className="mb-3 rounded-2xl border border-slate-200 bg-white/80 p-3">
+      <div className="mb-2 text-[13px] font-semibold text-slate-600">Add a contact</div>
+      <div className="flex gap-2">
+        <input
+          type="email"
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
+          placeholder="Their email address"
+          value={inviteEmail}
+          onChange={(event) => {
+            setInviteEmail(event.target.value);
+            setInviteStatus("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              void sendContactRequest();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="shrink-0 rounded-xl bg-emerald-400 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-500"
+          onClick={() => void sendContactRequest()}
+        >
+          Send request
+        </button>
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="text-[12px] text-slate-500">They choose whether to accept.</div>
+        <button
+          type="button"
+          className="shrink-0 text-[12px] font-semibold text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-700"
+          onClick={openInviteEmail}
+          title="For people who don't have an Elelany account yet"
+        >
+          Email invite
+        </button>
+      </div>
+
+      {inviteStatus ? <div className="mt-2 text-[12px] font-medium text-slate-600">{inviteStatus}</div> : null}
+
+      {outgoingContactRequests.length ? (
+        <div className="mt-3 border-t border-slate-100 pt-2">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Waiting for a reply</div>
+          {outgoingContactRequests.map((request) => (
+            <div key={request.id} className="flex items-center gap-2 py-1">
+              <AvatarCircle imageUrl={getAvatarUrl(request.recipient as ProfileWithAvatar | null)} label={request.recipient?.display_name} size="sm" />
+              <div className="min-w-0 truncate text-[13px] font-medium text-slate-600">
+                {request.recipient?.display_name || "User"}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const contactRequestsBand = incomingContactRequests.length ? (
+    <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-3">
+      <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-700">
+        {incomingContactRequests.length === 1 ? "Contact request" : `${incomingContactRequests.length} contact requests`}
+      </div>
+
+      <div className="space-y-2">
+        {incomingContactRequests.map((request) => (
+          <div key={request.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm">
+            <AvatarCircle imageUrl={getAvatarUrl(request.requester as ProfileWithAvatar | null)} label={request.requester?.display_name} size="sm" />
+
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[15px] font-semibold text-slate-900">
+                {request.requester?.display_name || "Someone"}
+              </div>
+              <div className="truncate text-[12px] text-slate-500">wants to connect with you</div>
+            </div>
+
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                className="rounded-xl bg-emerald-400 px-3 py-1.5 text-[13px] font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                onClick={() => void respondToContactRequest(request, true)}
+                disabled={contactRequestBusyId === request.id}
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                className="rounded-xl bg-slate-100 px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-200 disabled:opacity-50"
+                onClick={() => void respondToContactRequest(request, false)}
+                disabled={contactRequestBusyId === request.id}
+              >
+                Ignore
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {contactRequestError ? (
+        <div className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-600">
+          {contactRequestError}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  const contactsList = (
+    <ContactsList
+      contacts={contactsAtoZ}
+      waiting={outgoingContactRequests.map((request) => ({ id: request.id, profile: request.recipient as Profile | null }))}
+      search={phoneLayout ? contactSearch : query}
+      activeId={!phoneLayout && activeConversation?.type === "direct" ? activeOtherUser?.id : undefined}
+      calling={callStatus !== "idle"}
+      isOnline={(contact) => isUserOnline(contact.id)}
+      renderAvatar={(contact, showPresence) => <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact?.display_name} online={isUserOnline(contact?.id)} showPresence={showPresence} />}
+      onOpen={(contact) => setProfileContactId(contact.id)}
+      onCall={(contact, mode) => void callContact(contact, mode)}
+    />
+  );
+
+  const profileContact = contactsAtoZ.find((contact) => contact.id === profileContactId);
+  const leaveProfile = (then: () => unknown) => {
+    setProfileContactId("");
+    void then();
+  };
+  const contactProfile = profileContact ? (
+    <ContactProfile
+      contact={profileContact}
+      online={isUserOnline(profileContact.id)}
+      groups={conversations.filter((item) => item.isGroup && !hiddenConversationIds.includes(item.conversation.id) && item.members.some((member) => member.id === profileContact.id))}
+      calling={callStatus !== "idle"}
+      avatar={<AvatarCircle imageUrl={getAvatarUrl(profileContact)} label={profileContact.display_name} size="xl" online={isUserOnline(profileContact.id)} showPresence />}
+      renderGroupAvatar={(group) => <AvatarCircle imageUrl={group.avatarUrl} label={group.displayName} />}
+      onMessage={() => leaveProfile(() => openContact(profileContact))}
+      onCall={(mode) => leaveProfile(() => callContact(profileContact, mode))}
+      onOpenGroup={(group) => leaveProfile(() => openConversation(group, { keepLeftPanelMode: true }))}
+      onClose={() => setProfileContactId("")}
+    />
+  ) : null;
 
   if (!authChecked) return <SplashScreen />;
   if (!session) return <AuthScreen />;
@@ -10907,7 +11115,7 @@ export default function App() {
           style={{ width: `${sidebarWidth}px` }}
         >
           <div className="flex h-full w-full min-w-0 flex-col md:w-[390px] md:min-w-[390px]">
-            <div className={`border-b border-slate-200 p-5 ${besideCalls}`}>
+            <div className={`border-b border-slate-200 p-5 ${messagesPageOnly}`}>
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <button
@@ -10949,12 +11157,12 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-w-[calc(100vw-44px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(var(--screen-height)-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
                           <div className="text-[16px] font-bold text-slate-900">Edit profile</div>
-                          <div className="text-[13px] text-slate-500">Name and avatar</div>
+                          <div className="text-[13px] text-slate-500">Name, avatar and contact info</div>
                         </div>
                         <button
                           type="button"
@@ -10988,6 +11196,33 @@ export default function App() {
                         }}
                         autoFocus
                       />
+
+                      {ownDetails ? (
+                        <div className="mb-3 border-t border-slate-100 pt-3">
+                          <div className="text-[13px] font-semibold text-slate-500">Contact info (optional)</div>
+                          <p className="mb-2 text-[12px] text-slate-500">People you share a chat or group with can see what you enter here.</p>
+                          {([
+                            ["about", "About you", "text", 200],
+                            ["phone", "Phone number", "tel", 40],
+                            ["email", "Email address", "email", 254],
+                          ] as const).map(([field, label, type, maxLength]) => (
+                            <input
+                              key={field}
+                              type={type}
+                              maxLength={maxLength}
+                              placeholder={label}
+                              aria-label={label}
+                              className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+                              value={ownDetails[field]}
+                              onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") saveProfileName();
+                                if (event.key === "Escape") cancelEditingProfileName();
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
 
                       <div className="flex justify-end gap-2">
                         <button
@@ -11117,7 +11352,7 @@ export default function App() {
           </div>
 
           {newChatOpen ? (
-            <div className="border-b border-slate-200 p-4">
+            <div className={`border-b border-slate-200 p-4 ${messagesPageOnly}`}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="text-[13px] font-semibold uppercase tracking-[0.18em] text-slate-400">New message</div>
                 <button
@@ -11131,62 +11366,7 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="mb-3 rounded-2xl border border-slate-200 bg-white/80 p-3">
-                <div className="mb-2 text-[13px] font-semibold text-slate-600">Add a contact</div>
-                <div className="flex gap-2">
-                  <input
-                    type="email"
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
-                    placeholder="Their email address"
-                    value={inviteEmail}
-                    onChange={(event) => {
-                      setInviteEmail(event.target.value);
-                      setInviteStatus("");
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void sendContactRequest();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="shrink-0 rounded-xl bg-emerald-400 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-500"
-                    onClick={() => void sendContactRequest()}
-                  >
-                    Send request
-                  </button>
-                </div>
-
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <div className="text-[12px] text-slate-500">They choose whether to accept.</div>
-                  <button
-                    type="button"
-                    className="shrink-0 text-[12px] font-semibold text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-700"
-                    onClick={openInviteEmail}
-                    title="For people who don't have an Elelany account yet"
-                  >
-                    Email invite
-                  </button>
-                </div>
-
-                {inviteStatus ? <div className="mt-2 text-[12px] font-medium text-slate-600">{inviteStatus}</div> : null}
-
-                {outgoingContactRequests.length ? (
-                  <div className="mt-3 border-t border-slate-100 pt-2">
-                    <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Waiting for a reply</div>
-                    {outgoingContactRequests.map((request) => (
-                      <div key={request.id} className="flex items-center gap-2 py-1">
-                        <AvatarCircle imageUrl={getAvatarUrl(request.recipient as ProfileWithAvatar | null)} label={request.recipient?.display_name} size="sm" />
-                        <div className="min-w-0 truncate text-[13px] font-medium text-slate-600">
-                          {request.recipient?.display_name || "User"}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              {addContactCard}
 
               <div className="max-h-[220px] space-y-2 overflow-y-auto pr-1">
                 {visibleContacts.length ? (
@@ -11214,56 +11394,10 @@ export default function App() {
 
           {/* Someone wants to be a contact. Sits above the chat list so it is
               the first thing seen, and cannot be missed the way a tab badge can. */}
-          {incomingContactRequests.length ? (
-            <div className={`border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 ${besideCalls}`}>
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-700">
-                {incomingContactRequests.length === 1 ? "Contact request" : `${incomingContactRequests.length} contact requests`}
-              </div>
+          <div className={messagesPageOnly}>{contactRequestsBand}</div>
 
-              <div className="space-y-2">
-                {incomingContactRequests.map((request) => (
-                  <div key={request.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm">
-                    <AvatarCircle imageUrl={getAvatarUrl(request.requester as ProfileWithAvatar | null)} label={request.requester?.display_name} size="sm" />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[15px] font-semibold text-slate-900">
-                        {request.requester?.display_name || "Someone"}
-                      </div>
-                      <div className="truncate text-[12px] text-slate-500">wants to connect with you</div>
-                    </div>
-
-                    <div className="flex shrink-0 gap-1.5">
-                      <button
-                        type="button"
-                        className="rounded-xl bg-emerald-400 px-3 py-1.5 text-[13px] font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
-                        onClick={() => void respondToContactRequest(request, true)}
-                        disabled={contactRequestBusyId === request.id}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-xl bg-slate-100 px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-200 disabled:opacity-50"
-                        onClick={() => void respondToContactRequest(request, false)}
-                        disabled={contactRequestBusyId === request.id}
-                      >
-                        Ignore
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {contactRequestError ? (
-                <div className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-600">
-                  {contactRequestError}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className={`flex min-h-0 flex-1 flex-col p-4 max-md:pb-0 ${besideCalls}`}>
-            <div className="z-30 mb-3 grid shrink-0 grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 px-1 py-1">
+          <div className={`flex min-h-0 flex-1 flex-col p-4 max-md:pb-0 ${messagesPageOnly}`}>
+            <div className="z-30 mb-3 grid shrink-0 grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 md:grid-cols-4 md:gap-1 px-1 py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -11271,9 +11405,19 @@ export default function App() {
                   setSelectedActivityId(null);
                   setChatActionMenuId(null);
                 }}
-                className={`rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${leftPanelMode === "chats" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
+                className={`rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${listMode === "chats" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
               >
                 Chats
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeftPanelMode("contacts");
+                  setChatActionMenuId(null);
+                }}
+                className={`rounded-2xl px-1 py-2 text-[14px] font-semibold transition max-md:hidden ${listMode === "contacts" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
+              >
+                Contacts
               </button>
               <button
                 type="button"
@@ -11282,7 +11426,7 @@ export default function App() {
                   rememberActivityViewedNow();
                   fetchActivityFeed();
                 }}
-                className={`relative rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${leftPanelMode === "activity" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
+                className={`relative rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${listMode === "activity" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
               >
                 Activity
                 {activityUnreadCount > 0 ? (
@@ -11324,9 +11468,10 @@ export default function App() {
             </div>
 
             <div className="relative min-h-0 flex-1 overflow-hidden">
+              {listMode === "contacts" ? <div className="absolute inset-0 z-10 overflow-y-auto pb-1 pr-1">{contactsList}</div> : null}
               <div
-                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${leftPanelMode === "activity" ? "opacity-100" : "pointer-events-none opacity-0"}`}
-                aria-hidden={leftPanelMode !== "activity"}
+                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${listMode === "activity" ? "opacity-100" : "pointer-events-none opacity-0"}`}
+                aria-hidden={listMode !== "activity"}
               >
               <div className="space-y-2">
                 {activityFeed.length ? (
@@ -11360,8 +11505,8 @@ export default function App() {
               </div>
 
               <div
-                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${leftPanelMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
-                aria-hidden={leftPanelMode !== "chats"}
+                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${listMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
+                aria-hidden={listMode !== "chats"}
               >
               <>
                 <div className="space-y-2">
@@ -11571,6 +11716,36 @@ export default function App() {
             />
           ) : null}
 
+          {phoneTab === "contacts" ? (
+            <div className="flex min-h-0 flex-1 flex-col md:hidden">
+              <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
+                <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">Contacts</h1>
+                <button
+                  type="button"
+                  className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]"
+                  onClick={() => {
+                    setNewChatOpen((value) => !value);
+                    setInviteStatus("");
+                  }}
+                >
+                  {newChatOpen ? "Close ✕" : "Add contact +"}
+                </button>
+              </div>
+              {newChatOpen ? <div className="px-4">{addContactCard}</div> : null}
+              {contactRequestsBand}
+              <div className="px-4 py-2">
+                <input
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 outline-none focus:border-orange-200"
+                  placeholder="Search"
+                  aria-label="Search contacts"
+                  value={contactSearch}
+                  onChange={(event) => setContactSearch(event.target.value)}
+                />
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[var(--below-tab-bar)]">{contactsList}</div>
+            </div>
+          ) : null}
+
           <div className="relative bg-[#f4f4f4] p-4 max-md:p-0">
             <button
               type="button"
@@ -11620,6 +11795,7 @@ export default function App() {
               </span>
             </button>
 
+            {contactProfile}
             {settingsOpen ? (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
                 <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
@@ -11881,7 +12057,8 @@ export default function App() {
 
           <PhoneTabBar
             tab={phoneTab}
-            unreadMessages={totalUnreadCount}
+            unreadMessages={totalUnreadCount - incomingContactRequests.length}
+            contactRequests={incomingContactRequests.length}
             missedCalls={callRows?.filter(({ call }) => isNewMissedCall(call)).length || 0}
             settingsOpen={settingsOpen}
             onTab={setPhoneTab}
