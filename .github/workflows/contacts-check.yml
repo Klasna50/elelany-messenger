@@ -1,0 +1,156 @@
+name: Try the Contacts page on phones
+
+# Temporary, not for merging: made-up chats on simulated phones.
+on:
+  push:
+    branches:
+      - claude/project-thread-1pgwqo
+    paths:
+      - ".github/workflows/contacts-check.yml"
+      - "contacts-check/**"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # the newest with a web view of today, and an older one with its own
+          - { system: 36, browser: 37.2 }
+          - { system: 34 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          cp contacts-check/watch.js dist/watch.js
+          sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          npx cap sync android
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+          (cd android && ./gradlew assembleRelease --no-daemon -q)
+          bash contacts-check/sign.sh android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app.apk
+      - name: Take the web view of a newer phone
+        if: matrix.browser
+        run: bash contacts-check/webview.sh take ${{ matrix.browser }}
+      - name: Start the simulated phone
+        run: bash contacts-check/phone.sh ${{ matrix.system }}
+      - name: Give it the newer web view
+        if: matrix.browser
+        run: bash contacts-check/webview.sh give
+      - name: Walk
+        timeout-minutes: 15
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          nohup node contacts-check/serve.mjs > /tmp/serve.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for n in 1 2 3 4 5; do "$adb" install /tmp/app.apk && break; sleep 4; done
+          python3 -u contacts-check/contacts_walk.py "$adb" a${{ matrix.system }}
+      - name: What the phone wrote down
+        if: always()
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" logcat -b crash -d | cut -c1-260 | tail -40 || true
+          grep -E "ERROR|REJECTED|VIEW" /tmp/diary.log | cut -c1-300 | tail -80 || true
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
+
+  iphone-app:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          set -o pipefail
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          cp contacts-check/watch.js dist/watch.js
+          sed -i '' 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          npx cap sync ios
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/App/App/Info.plist
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+          tar -czf app.tgz -C build-ios/Build/Products/Debug-iphonesimulator App.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contacts-check-app
+          path: app.tgz
+          retention-days: 1
+
+  iphone:
+    needs: iphone-app
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-26, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: contacts-check-app
+      - name: Build the walk
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          tar -xzf app.tgz
+          curl -sSfL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          (cd contacts-check && /tmp/xcodegen/bin/xcodegen generate --quiet)
+          xcodebuild build-for-testing -project contacts-check/ContactsWalk.xcodeproj -scheme ContactsWalk \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-check | grep -E "error:|BUILD"
+      - name: Start the simulated iPhone
+        timeout-minutes: 12
+        run: |
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0));
+            const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
+            const wanted = phones.filter((d) => /^iPhone (16 Pro|17|17 Pro)$/.test(d.name)).pop() || phones.pop();
+            console.error("Using", wanted.name, wanted.system);
+            console.log(wanted.udid)')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" | tail -2
+          for domain in com.apple.keyboard.preferences com.apple.Preferences; do
+            xcrun simctl spawn "$phone" defaults write $domain DidShowContinuousPathIntroduction -bool true
+            xcrun simctl spawn "$phone" defaults write $domain AutomaticMinimizationEnabled -bool false
+          done
+          xcrun simctl install "$phone" App.app
+          mkdir -p /tmp/shots
+      - name: Walk
+        timeout-minutes: 14
+        run: |
+          nohup node contacts-check/serve.mjs > /tmp/serve.log 2>&1 &
+          xcodebuild test-without-building -project contacts-check/ContactsWalk.xcodeproj -scheme ContactsWalk \
+            -destination "id=$PHONE" -derivedDataPath build-check -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 2>&1 \
+            | grep --line-buffered -E "STEP|error:|Test Case|TEST " | cut -c1-500 || true
+      - name: Print the pictures
+        if: always()
+        run: |
+          grep -E "ERROR|REJECTED|VIEW" /tmp/diary.log | cut -c1-300 | tail -60 || true
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
