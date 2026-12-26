@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7b0d5ee
+          ref: 7b0d5eed55a4d11adfe933f00fd8b3a2c4d0dd7e
           path: live
       - uses: actions/checkout@v4
         with:

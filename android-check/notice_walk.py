@@ -74,15 +74,19 @@ def wait_for(name, seconds=60):
 
 
 def settle():
-    """Finds out how far below the screen's top the page begins."""
+    """Finds out how far below the screen's top the page begins. Just after its start it may still move."""
     global top
-    for _ in range(8):
-        ratio = page()["ratio"]
+    last = None
+    for _ in range(12):
+        ratio, taps = page()["ratio"], page()["taps"]
         shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
         time.sleep(2)
-        if page()["tapped"]:
-            top = (110 - page()["tapped"][1]) * ratio
+        if page()["taps"] == taps:
+            continue
+        top = (110 - page()["tapped"][1]) * ratio
+        if top == last:
             return
+        last = top
 
 
 def press(name, rest=1.5):
@@ -225,8 +229,11 @@ def call(kind, **more):
 
 
 def home():
-    shell("input", "keyevent", "3")
-    time.sleep(1.5)
+    for _ in range(4):  # the key can get lost while the phone is busy
+        shell("input", "keyevent", "3")
+        time.sleep(1.5)
+        if APP not in front():
+            return
 
 
 def shade(open_it=True):
@@ -277,6 +284,11 @@ def question():
     while not address() and time.time() - began < 180:
         time.sleep(2)
     check("Google gives the phone an address", bool(address()), f"after {time.time() - began:.0f} seconds")
+    # Until it has looked through its own sounds, a brand-new phone has no ringtone.
+    began = time.time()
+    while shell("settings", "get", "system", "ringtone") in ("", "null") and time.time() - began < 120:
+        time.sleep(2)
+    say(f"   its ringtone after {time.time() - began:.0f} s: {shell('settings', 'get', 'system', 'ringtone')}")
     # Google's connection to a brand-new phone takes up to a minute more. Until then nothing arrives.
     global phone
     phone = address()
@@ -479,8 +491,27 @@ def many():
     call("incoming-call")
     starts_to_ring("rings after many messages")
     call("missed-call")
+    # In the first minutes after its start a phone makes an exception for calls, later no more.
+    while float(shell("cat", "/proc/uptime").split()[0]) < 300:
+        time.sleep(5)
+    began = time.strftime("%m-%d %H:%M:%S")
+    for n in range(5):
+        call("incoming-call")
+        starts_to_ring(f"somebody calls again and again, {n + 1}")
+        call("missed-call")
+    rung = [line.split(",")[1:] for line in alerts(began) if "|3|call-" in line]
+    check("each time as loud as the first time", len(rung) == 5 and all(line[1] == "1" and line[3:4] in ([], ["0"]) for line in rung), str(rung))
+    for how in ("priority", "alarms"):
+        shell("cmd", "notification", "set_dnd", how)
+        time.sleep(2)
+        call("incoming-call")
+        time.sleep(4)
+        check(f"Do Not Disturb, {how}: silent", not rings())
+        call("missed-call")
+    shell("cmd", "notification", "set_dnd", "off")
+    time.sleep(2)
     call("incoming-call")
-    starts_to_ring("rings the second time")
+    starts_to_ring("rings again after Do Not Disturb")
     call("missed-call")
     close()
     shell("input", "keyevent", "223")
@@ -495,11 +526,10 @@ def many():
     call("missed-call")
 
 
-def alerts():
-    """What the phone itself wrote down: loud or not, and why."""
-    for line in adb("logcat", "-b", "events", "-d").decode(errors="replace").splitlines():
-        if "notification_alert" in line and APP in line:
-            say(f"   {line[:200]}")
+def alerts(since=""):
+    """What the phone itself wrote down: vibrates, sounds, blinks, turned down (0, 1 or 2, since Android 15), silent and why."""
+    log = adb("logcat", "-b", "events", "-d").decode(errors="replace").splitlines()
+    return [line[:200].rstrip("]") for line in log if "notification_alert" in line and APP in line and line[:14] >= since]
 
 
 def sign_out():
@@ -550,5 +580,6 @@ for scene in scenes:
         shot(f"x-{scene.__name__}")
     phone = address()
     clear()
-alerts()
+for line in alerts():
+    say(f"   {line}")
 say(f"{len(failed)} FAILED: {failed}" if failed else "all fine")
