@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
-import { usePressOutside } from "./pressOutside";
+import { leaveNewest, usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -3529,9 +3529,8 @@ export default function App() {
   const goBackRef = useRef<(canGoBack: boolean) => void>(() => undefined);
   goBackRef.current = (canGoBack) => {
     if (openPicker) setOpenPicker(null);
+    else if (leaveNewest()) return;
     else if (canGoBack) window.history.back();
-    else if (profileContactId) setProfileContactId("");
-    else if (settingsOpen) setSettingsOpen(false);
     else if (phoneTab !== "messages") setPhoneTab("messages");
     else void PhoneApp.minimizeApp();
   };
@@ -11157,7 +11156,7 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(var(--screen-height)-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(var(--screen-height)-130px-env(safe-area-inset-top))] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
                     >
                       <div className="mb-3 flex items-center justify-between">
                         <div>
