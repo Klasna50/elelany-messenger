@@ -86,6 +86,7 @@
     if (now !== was) line(now);
     was = now;
   };
+  document.addEventListener("visibilitychange", () => line(`PAGE ${document.visibilityState}`));
   let stood = "";
   const tell = () => {
     const stands = `STANDS ${find.composer()?.offsetParent ? "chat" : "list"}${document.querySelector("[role=dialog]") ? ", viewer" : ""}${find.composer()?.offsetParent && find.more()?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? ", a message with buttons" : ""}, emojis written ${find.composer()?.querySelectorAll("img").length ?? 0}`;
@@ -96,12 +97,17 @@
       const e = find[name](), q = e?.getBoundingClientRect();
       if (q?.width) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
     }
-    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [] }));
+    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [], connection: window.demoTest?.connection }));
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };
   addEventListener("DOMContentLoaded", () => {
     line(`${navigator.userAgent} screen ${screen.width}x${screen.height} standalone ${navigator.standalone} anchors ${CSS.supports("overflow-anchor", "none")}`);
     look();
     setInterval(tell, 250);
+    // Can this browser keep the screen on when a page asks for it?
+    setTimeout(() => {
+      if (!navigator.wakeLock) return line("WAKE LOCK unknown here");
+      navigator.wakeLock.request("screen").then((lock) => { line("WAKE LOCK granted"); lock.release(); }, (e) => line(`WAKE LOCK refused ${e}`));
+    }, 6000);
   });
 })();
