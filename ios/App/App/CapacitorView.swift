@@ -13,5 +13,6 @@ public struct CapacitorView: UIViewControllerRepresentable {
 final class SwipingViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         webView?.allowsBackForwardNavigationGestures = true
+        bridge?.registerPluginInstance(PhoneNotifications.shared)
     }
 }

@@ -3,6 +3,9 @@
   "appName": "Elelany",
   "webDir": "dist",
   "backgroundColor": "#fff7ed",
+  "ios": {
+    "handleApplicationNotifications": false
+  },
   "plugins": {
     "Keyboard": {
       "resize": "none"

@@ -33,7 +33,7 @@ create index if not exists idx_push_devices_user on public.push_devices (user_id
 
 create table if not exists public.push_jobs (
   id uuid primary key default gen_random_uuid(),
-  kind text not null,                           -- 'message', 'reaction', 'read' or the type of a call signal
+  kind text not null,                           -- 'message', 'reaction', 'read', 'ring-over' or the type of a call signal
   item uuid not null,                           -- the message, the chat that was read, or the call
   person uuid not null,                         -- who did it
   people uuid[] not null,                       -- who may have to be told
@@ -155,6 +155,7 @@ declare
   v_kind text;
   v_from uuid;
   v_emoji text;
+  v_rings boolean;
   v_now uuid[];            -- people to tell at once
   v_later uuid[] := '{}';  -- people to look at again after v_wait seconds
   v_wait integer;
@@ -221,18 +222,35 @@ begin
     select * into v_chat from public.conversations where id = v_call.conversation_id;
     v_from := v_call.caller_id;
 
+    v_rings := coalesce(v_call.status = 'ringing', false) and not exists (
+      select 1 from public.call_signals s
+      where s.call_id = v_call.id and s.type in ('call-accepted', 'call-declined', 'call-ended')
+    );
+
     if v_kind = 'incoming-call' then
-      if v_call.status is distinct from 'ringing' or exists (
-        select 1 from public.call_signals s
-        where s.call_id = v_call.id and s.type in ('call-accepted', 'call-declined', 'call-ended')
-      ) then
+      if not v_rings then
         v_now := '{}';
       elsif not v_job.again then
         -- On an iPhone a notification may ring for 30 seconds at most.
-        select coalesce(array_agg(p), '{}') into v_later
-        from unnest(v_job.people) as p
-        where exists (select 1 from public.push_devices d where d.user_id = p and d.kind = 'apns');
+        v_later := v_job.people;
         v_wait := 28;
+      else
+        perform public.add_push_job('ring-over', v_call.id, v_call.caller_id, v_job.people);
+      end if;
+    elsif v_kind = 'ring-over' then
+      -- The caller's app gives up after a minute. This is for when it cannot,
+      -- because it was closed or lost its connection.
+      v_now := '{}';
+      if v_rings and not v_job.again then
+        v_later := v_job.people;
+        v_wait := 36;
+      elsif v_rings then
+        update public.calls set status = 'ended', ended_at = now()
+        where id = v_call.id and status = 'ringing'; -- or answered this very moment
+        if found then
+          insert into public.call_signals (call_id, conversation_id, sender_id, type, payload)
+          values (v_call.id, v_call.conversation_id, v_call.caller_id, 'call-ended', '{"reason": "no-answer"}');
+        end if;
       end if;
     elsif v_kind = 'call-ended' or exists (
       -- During another call the app declines by itself. That call was missed.

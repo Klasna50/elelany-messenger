@@ -22,6 +22,7 @@ import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
+import { openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -874,6 +875,10 @@ const MESSAGE_CHECK_MS = 20_000;
 const MESSAGE_CHECK_FAST_MS = 3_000;
 const CALL_CHECK_MS = 10_000;
 const CALL_CHECK_FAST_MS = 2_000;
+// How long a call rings. Compare 'ring-over' in supabase/push-notifications.sql.
+const CALL_RING_MS = 60_000;
+// Once one of these was sent, a call does not ring any more.
+const CALL_SETTLED: Array<CallSignalRow["type"]> = ["call-accepted", "call-declined", "call-ended"];
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
 // Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
@@ -2641,6 +2646,9 @@ export default function App() {
   const [contactRequestBusyId, setContactRequestBusyId] = useState("");
   const [contactRequestError, setContactRequestError] = useState("");
   const [conversations, setConversations] = useState<ChatListItem[]>([]);
+  // When the chat list was last asked for, as far as an answer came. Only for the phone apps' notifications.
+  const [chatsLoadedAt, setChatsLoadedAt] = useState(0);
+  const [tappedNews, setTappedNews] = useState<(PhoneNews & { at: number }) | null>(null);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [activeOtherUser, setActiveOtherUser] = useState<Profile | null>(null);
   const [activeMembers, setActiveMembers] = useState<Profile[]>([]);
@@ -2664,6 +2672,8 @@ export default function App() {
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
   const [hiddenConversationIds, setHiddenConversationIds] = useState<string[]>([]);
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const blockedUserIdsRef = useRef(blockedUserIds);
+  blockedUserIdsRef.current = blockedUserIds;
   const [chatActionMenuId, setChatActionMenuId] = useState<string | null>(null);
   const [leftPanelMode, setLeftPanelMode] = useState<"chats" | "activity">("chats");
   const [activityFeed, setActivityFeed] = useState<ActivityFeedItem[]>([]);
@@ -2841,6 +2851,8 @@ export default function App() {
   const earlyIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   // Goes up when a call ends, so that a call still being set up can tell that "End call" was tapped meanwhile.
   const endedCallsRef = useRef(0);
+  // The call that was accepted on its notification, before the app knew of it.
+  const acceptedCallIdRef = useRef("");
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
   const messageScrollPositionsRef = useRef<Record<string, number>>({});
   const skipNextActiveConversationLoadRef = useRef(false);
@@ -2914,11 +2926,30 @@ export default function App() {
     }
 
     if (callStatus === "ringing") {
-      startCallTone("incoming");
-      return;
+      const ring = () => {
+        // In the background the notification rings.
+        if (notificationsAllowed && document.visibilityState === "hidden") stopCallTone();
+        else startCallTone("incoming");
+      };
+      ring();
+      if (!isPhoneApp) return;
+      document.addEventListener("visibilitychange", ring);
+      return () => document.removeEventListener("visibilitychange", ring);
     }
 
     stopCallTone();
+  }, [callStatus]);
+
+  // Nobody answers. A caller's device that has fallen silent must not ring forever either.
+  useEffect(() => {
+    if (callStatus === "calling") {
+      const timer = window.setTimeout(giveUpCall, CALL_RING_MS);
+      return () => window.clearTimeout(timer);
+    }
+    if (callStatus === "ringing") {
+      const timer = window.setTimeout(resetCallUi, CALL_RING_MS + 10_000);
+      return () => window.clearTimeout(timer);
+    }
   }, [callStatus]);
 
   const isCallOpen = callStatus !== "idle";
@@ -3201,6 +3232,8 @@ export default function App() {
         setSettingsOpen(true);
         setPasswordStatus("Choose a new password below to finish resetting it.");
       }
+
+      if (event === "SIGNED_OUT") stopPhoneNotifications();
 
       if (!nextSession) {
         resetChatWorkspace();
@@ -3667,6 +3700,7 @@ export default function App() {
     setInviteEmail("");
     setInviteStatus("");
     setConversations([]);
+    setChatsLoadedAt(0);
     setActiveConversation(null);
     setActiveOtherUser(null);
     setActiveMembers([]);
@@ -3982,6 +4016,7 @@ export default function App() {
     }
 
     conversationsFetchInFlightRef.current = true;
+    const startedAt = Date.now();
     const requestId = conversationsFetchRequestIdRef.current + 1;
     conversationsFetchRequestIdRef.current = requestId;
 
@@ -4051,6 +4086,7 @@ export default function App() {
       });
 
       setConversations((current) => (chatListSignature(current) === chatListSignature(listItems) ? current : listItems));
+      if (isPhoneApp && !unreadError) setChatsLoadedAt(startedAt);
 
       const currentActiveId = activeConversationIdRef.current;
 
@@ -4102,11 +4138,12 @@ export default function App() {
     const boot = async () => {
       await ensureProfile();
       await fetchContacts();
-      await fetchConversations();
       await fetchContactRequests();
     };
 
-    boot();
+    void boot();
+    // Not after the others: whoever tapped a notification is waiting for a chat.
+    void fetchConversations();
 
     const channel = supabase
       .channel("private-list-refresh")
@@ -4345,15 +4382,16 @@ export default function App() {
 
   // Total unread across every chat, mirrored onto the desktop icon so a new
   // message is visible without the window being open. Muted chats are skipped,
-  // matching the grey (rather than green) badge they get in the chat list.
+  // matching the grey (rather than green) badge they get in the chat list, and
+  // so are hidden ones, where nobody could find the unread message.
   const totalUnreadCount = useMemo(
     () =>
       conversations.reduce((total, item) => {
-        if (mutedConversationIds.includes(item.conversation.id)) return total;
+        if (mutedConversationIds.includes(item.conversation.id) || hiddenConversationIds.includes(item.conversation.id)) return total;
         const count = item.unreadCount > 0 ? item.unreadCount : manualUnreadConversationIds.includes(item.conversation.id) ? 1 : 0;
         return total + count;
       }, incomingContactRequests.length),
-    [conversations, mutedConversationIds, manualUnreadConversationIds, incomingContactRequests.length]
+    [conversations, mutedConversationIds, hiddenConversationIds, manualUnreadConversationIds, incomingContactRequests.length]
   );
 
   const { calls, callsFailed, isNewMissedCall } = useCalls(onPhoneLayout() ? currentUserId : "", {
@@ -4372,6 +4410,76 @@ export default function App() {
   );
   // On a phone the Calls page takes the place of the chat list.
   const besideCalls = phoneTab === "calls" ? "max-md:hidden" : "";
+
+  const somethingInFront = settingsOpen || callStatus !== "idle";
+  const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
+  const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
+  const notificationsAllowed = usePhoneNotifications({
+    userId: currentUserId,
+    quietChats: [...mutedConversationIds, ...hiddenConversationIds],
+    blockedPeople: blockedUserIds,
+    screen: {
+      chat: (chatOnScreen && activeConversation?.id) || "",
+      chatList: listOnScreen && phoneTab === "messages",
+      calls: listOnScreen && phoneTab === "calls",
+    },
+    unread: {
+      count: totalUnreadCount,
+      chats: conversations.filter((item) => item.unreadCount > 0).map((item) => item.conversation.id),
+      asOf: chatsLoadedAt,
+    },
+    onTapped: (news) => {
+      setTappedNews({ ...news, at: Date.now() });
+      if (!news.call) scheduleConversationsRefresh(0);
+    },
+    onArrived: (news) => {
+      // Usually live updates have brought it already.
+      if (news.call) void fetchRecentCallSignals();
+      else if (news.kind === "reaction") void fetchActivityFeed();
+      else {
+        scheduleConversationsRefresh();
+        if (news.chat === activeConversationIdRef.current) syncActiveChatNowRef.current?.();
+      }
+    },
+  });
+
+  // Live updates stop while a phone has the app in the background or a computer sleeps.
+  const catchUpRef = useRef(() => undefined as void);
+  catchUpRef.current = () => {
+    if (document.visibilityState === "hidden") return;
+    scheduleConversationsRefresh(0);
+    void fetchContactRequests();
+    void fetchActivityFeed();
+  };
+  useEffect(() => {
+    const catchUp = () => catchUpRef.current();
+    document.addEventListener("visibilitychange", catchUp);
+    return () => document.removeEventListener("visibilitychange", catchUp);
+  }, []);
+
+  // A tap on a notification. At the start of the app it has to wait for the account and the chats.
+  useEffect(() => {
+    if (!tappedNews || !currentUserId) return;
+
+    const open = () => {
+      setTappedNews(null);
+      setSettingsOpen(false);
+      if (window.history.state?.[VIEWER_STEP]) window.history.back();
+      if (tappedNews.call) return void openTappedCall(tappedNews);
+
+      setPhoneTab("messages");
+      const chat = conversations.find((item) => item.conversation.id === tappedNews.chat);
+      if (!chat) return showListPane();
+      if (tappedNews.kind === "reaction") void openChatAtMessage(chat, tappedNews.message);
+      else void openConversation(chat);
+    };
+
+    // A fresh list knows how much is unread, and with it where to begin reading.
+    if (tappedNews.call || chatsLoadedAt > tappedNews.at - 500) return open();
+    if (!chatsLoadedAt) return;
+    const timer = window.setTimeout(open, 2500);
+    return () => window.clearTimeout(timer);
+  }, [tappedNews, currentUserId, chatsLoadedAt]);
 
   useEffect(() => {
     const desktop = window as unknown as {
@@ -4557,19 +4665,23 @@ export default function App() {
       return;
     }
 
+    setLeftPanelMode("activity");
+    setSelectedActivityId(item.id);
+    await openChatAtMessage(chat, String(item.message_id), item);
+  };
+
+  // Shows one message of a chat, wherever it is, instead of the newest ones.
+  const openChatAtMessage = async (chat: ChatListItem, messageId: string, item?: ActivityFeedItem) => {
     showChatPane();
 
-    const conversationId = item.conversation_id;
-    const messageId = String(item.message_id);
+    const conversationId = chat.conversation.id;
     const cachedMessages = messageCache[conversationId] || [];
-    const instantActivityMessage = item.target_message || null;
+    const instantActivityMessage = item?.target_message || null;
     const targetAlreadyVisible =
       activeConversationIdRef.current === conversationId &&
       messages.some((message) => String(message.id) === messageId);
     const targetInCache = cachedMessages.some((message) => String(message.id) === messageId);
 
-    setLeftPanelMode("activity");
-    setSelectedActivityId(item.id);
     setSuppressUnreadSeparatorConversationId(conversationId);
     setDisplayedUnreadSeparatorMessageId(null);
     setUnreadSeparatorLeaving(false);
@@ -4577,7 +4689,7 @@ export default function App() {
     pendingActivityFocusRef.current = {
       conversationId,
       messageId,
-      activityId: item.id,
+      activityId: item?.id || "",
     };
 
     // Fast path: when the message is already rendered, focus it immediately.
@@ -4643,7 +4755,7 @@ export default function App() {
 
     if (!targetStillLoaded) {
       pendingActivityFocusRef.current = null;
-      setMessageActionStatus("This activity message could not be loaded. It may have been deleted.");
+      setMessageActionStatus("This message could not be loaded. It may have been deleted.");
       window.setTimeout(() => setMessageActionStatus(""), 3200);
       return;
     }
@@ -5152,7 +5264,7 @@ export default function App() {
     if (!targetVisible) return;
 
     pendingActivityFocusRef.current = null;
-    setSelectedActivityId(pending.activityId);
+    if (pending.activityId) setSelectedActivityId(pending.activityId);
     centerAndHighlightActivityMessage(pending.messageId);
   }, [messages, activeConversation?.id]);
 
@@ -9077,17 +9189,59 @@ export default function App() {
     await markCallEnded(callId);
   };
 
+  // Tells the other side that it is over, and stays for a moment to say why.
+  const giveUpCall = () => {
+    const callId = callIdRef.current;
+    if (!callId) return resetCallUi();
+
+    void sendCallSignal("call-ended");
+    void markCallEnded(callId);
+    stopCallTone();
+    closeCallSoon("No answer.");
+  };
+
+  const closeCallSoon = (reason: string, delayMs = 2000) => {
+    const endedCalls = endedCallsRef.current;
+    setCallError(reason);
+    window.setTimeout(() => {
+      if (endedCalls === endedCallsRef.current) resetCallUi();
+    }, delayMs);
+  };
+
+  // Tapped on a call's notification, on "Accept" or elsewhere.
+  const openTappedCall = async (news: PhoneNews) => {
+    if (news.kind === "incoming-call") {
+      if (news.accept) acceptedCallIdRef.current = news.call;
+      if (news.accept && callStatusRef.current === "ringing" && callIdRef.current === news.call) return acceptCall();
+      await fetchRecentCallSignals();
+      if (callStatusRef.current !== "idle") return;
+    }
+    // Missed, or over by now: the Calls page has it.
+    setPhoneTab("calls");
+    showListPane();
+  };
+
   const handleCallSignal = async (signal: CallSignalRow) => {
     if (!session) return;
     if (processedCallSignalIdsRef.current.has(signal.id)) return;
     processedCallSignalIdsRef.current.add(signal.id);
 
-    if (signal.sender_id === session.user.id) return;
-    if (signal.recipient_id && signal.recipient_id !== session.user.id) return;
-
     const payload = signal.payload || {};
 
+    if (signal.sender_id === session.user.id) {
+      if (signal.call_id !== callIdRef.current) return;
+      // Answered or declined on another device of this account.
+      if (callStatusRef.current === "ringing") resetCallUi();
+      // The server gave up in the name of this app, which had been out of reach.
+      else if (payload.reason === "no-answer") closeCallSoon("No answer.");
+      return;
+    }
+    if (signal.recipient_id && signal.recipient_id !== session.user.id) return;
+
     if (signal.type === "incoming-call") {
+      // As with messages, blocked people do not learn that they are blocked.
+      if (blockedUserIdsRef.current.includes(signal.sender_id)) return;
+
       if (callStatusRef.current !== "idle") {
         await sendCallSignal("call-declined", { reason: "busy" }, signal.sender_id, {
           callId: signal.call_id,
@@ -9112,17 +9266,14 @@ export default function App() {
       setCallStatus("ringing");
       callStatusRef.current = "ringing";
       setCallError("");
+      if (acceptedCallIdRef.current === signal.call_id) void acceptCall();
       return;
     }
 
     if (signal.call_id !== callIdRef.current) return;
 
     if (signal.type === "call-declined") {
-      const endedCalls = endedCallsRef.current;
-      setCallError("Call declined.");
-      window.setTimeout(() => {
-        if (endedCalls === endedCallsRef.current) resetCallUi();
-      }, 900);
+      closeCallSoon("Call declined.", 900);
       return;
     }
 
@@ -9202,9 +9353,9 @@ export default function App() {
     const { data, error } = await supabase
       .from("call_signals")
       .select("*")
-      .or(`recipient_id.is.null,recipient_id.eq.${session.user.id}`)
+      .or(`recipient_id.is.null,recipient_id.eq.${session.user.id},and(sender_id.eq.${session.user.id},type.in.(${CALL_SETTLED.join()}))`)
       .gte("created_at", since)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(120);
 
     if (error) {
@@ -9212,8 +9363,12 @@ export default function App() {
       return;
     }
 
-    for (const signal of (data || []) as unknown as CallSignalRow[]) {
-      await handleCallSignal(signal);
+    const signals = ((data || []) as unknown as CallSignalRow[]).reverse();
+    const settledCallIds = new Set(signals.filter((signal) => CALL_SETTLED.includes(signal.type)).map((signal) => signal.call_id));
+
+    for (const signal of signals) {
+      if (signal.type === "incoming-call" && settledCallIds.has(signal.call_id)) processedCallSignalIdsRef.current.add(signal.id);
+      else await handleCallSignal(signal);
     }
   };
 
@@ -11668,6 +11823,23 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  {notificationsAllowed === null ? null : (
+                    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold text-slate-700">Notifications</div>
+                        <div className="text-[12px] text-slate-500">
+                          {notificationsAllowed ? "On for messages, reactions and calls." : "Off. You can allow them in the phone's settings."}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                        onClick={openNotificationSettings}
+                      >
+                        {notificationsAllowed ? "Change" : "Allow"}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 </div>
               </div>
