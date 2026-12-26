@@ -17,6 +17,14 @@ body,
 :root {
   --tab-bar-gap: max(12px, calc(env(safe-area-inset-bottom) - 12px));
   --below-tab-bar: calc(var(--tab-bar-gap) + 74px);
+  --picker-tabs-gap: max(6px, calc(env(safe-area-inset-bottom, 0px) - 14px));
+}
+
+/* Android's line for swiping, or its three buttons, fill the room that the phone asks for at the bottom.
+   An iPhone's line lies low in it, so there the bar and the picker's tabs reach into the upper part. */
+:root[data-android] {
+  --tab-bar-gap: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  --picker-tabs-gap: calc(env(safe-area-inset-bottom, 0px) + 6px);
 }
 
 body {
@@ -111,7 +119,7 @@ body {
 }
 
 .phone-picker-tabs {
-  padding-bottom: max(6px, var(--home-bar) - 14px);
+  padding-bottom: var(--picker-tabs-gap);
 }
 
 .phone-picker[data-slides],
