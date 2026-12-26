@@ -44,7 +44,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/App/App/Info.plist
           # Apple gives this simulated phone no address, so it gets a made-up one.
           sed -i '' 's/UIApplication.shared.registerForRemoteNotifications()/self.registered(as: Data("made-up".utf8))/' ios/App/App/PhoneNotifications.swift
-          grep -n 'made-up' ios/App/App/PhoneNotifications.swift
+          sed -i '' 's/let news = News(userInfo)$/let news = News(userInfo); NSLog("WOKEN by %@, state %ld", news.kind, UIApplication.shared.applicationState.rawValue)/' ios/App/App/PhoneNotifications.swift
+          grep -n 'made-up\|WOKEN' ios/App/App/PhoneNotifications.swift
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build-ios build | tee xcodebuild.log | grep -E "error:|warning: .*App/|BUILD"
@@ -128,6 +129,9 @@ jobs:
           container=$(xcrun simctl get_app_container "$PHONE" com.elelany.messenger data)
           plutil -p "$container/Library/Preferences/com.elelany.messenger.plist" || true
           touch /tmp/asks/stop
+          echo "--- was it woken?"
+          xcrun simctl spawn "$PHONE" log show --last 14m --style compact --predicate 'eventMessage CONTAINS "WOKEN"' 2>/dev/null | cut -c1-220 | tail -20 || true
+          xcrun simctl spawn "$PHONE" log show --last 14m --style compact --info --predicate 'eventMessage CONTAINS[c] "elelany" AND (eventMessage CONTAINS[c] "content-available" OR eventMessage CONTAINS[c] "remote notification" OR eventMessage CONTAINS[c] "remote-notification" OR eventMessage CONTAINS[c] "backgroundRemote" OR eventMessage CONTAINS[c] "background fetch")' 2>/dev/null | cut -c1-330 | tail -40 || true
       - name: Print the pictures
         if: always()
         run: |
