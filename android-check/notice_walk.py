@@ -138,10 +138,11 @@ def nodes():
 
 
 def tap_banner(words):
-    """A button of the ringing banner. Android 10 does not tell where it is, but it is always at the same place."""
+    """A banner's text or button. Android 10 does not tell where they are, but they are always at the same place."""
     if sdk >= 30:
         return tap_on(words)
-    shell("input", "tap", "282" if words == "Decline" else "796", "356")
+    x, y = {"Decline": (282, 356), "Answer|Accept": (796, 356)}.get(words, (440, 190))
+    shell("input", "tap", str(x), str(y))
     return True
 
 
@@ -215,15 +216,32 @@ def lets_ring():
     shell("locksettings", "set-pin", "1234")
     shell("input", "keyevent", "223")
     time.sleep(3)
-    shell("input", "keyevent", "224")
-    time.sleep(1)
+    check("can be unlocked", unlock())
     shell("locksettings", "clear", "--old", "1234")
-    shell("locksettings", "set-disabled", "true")
-    shell("wm", "dismiss-keyguard")
-    shell("input", "keyevent", "82")
-    time.sleep(2)
     home()
-    say(f"   all sounds of notifications off: {off()}, in front: {front()}")
+    say(f"   all sounds of notifications off: {off()}, locked: {is_locked()}, in front: {front()}")
+
+
+def is_locked():
+    return "KeyguardShowing=true" in shell("dumpsys", "activity", "activities")
+
+
+def unlock():
+    """With the code 1234, which only goes in where the phone asks for it."""
+    for _ in range(5):
+        shell("input", "keyevent", "224")
+        time.sleep(1)
+        shell("wm", "dismiss-keyguard")
+        time.sleep(2)
+        if is_locked():
+            shell("input", "text", "1234")
+            shell("input", "keyevent", "66")
+            time.sleep(2)
+        if not is_locked():
+            return True
+        shell("input", "keyevent", "223")  # what was typed so far is forgotten
+        time.sleep(2)
+    return False
 
 
 def awake():
@@ -365,7 +383,7 @@ def in_front():
     check("the same chat in front: nothing shows", not shown(), str(shown()))
     check("another chat in front: shows", send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝"))
     shot("2-other-chat")
-    check("the banner can be tapped", tap_on("Are we still on for dinner tonight\\? 🍝"))
+    check("the banner can be tapped", tap_banner("Are we still on for dinner tonight\\? 🍝"))
     sees("the tapped chat opens", "Lena")
     shot("2-tapped")
     check("the tapped one is gone", not shown(), str(shown()))
@@ -557,6 +575,7 @@ def many():
         call("incoming-call")
         starts_to_ring(f"somebody calls again and again, {n + 1}")
         call("missed-call")
+    time.sleep(3)  # it writes that down a moment later
     rung = [line.split(",")[1:] for line in alerts(began) if "|3|call-" in line]
     check("each time as loud as the first time", len(rung) == 5 and all(line[1] == "1" and line[3:4] in ([], ["0"]) for line in rung), str(rung))
     knows = "set_dnd" in shell("cmd", "notification", "help")  # Android 10 cannot be told that way
