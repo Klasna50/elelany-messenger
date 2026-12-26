@@ -201,7 +201,7 @@ final class PhoneNotifications: CAPInstancePlugin, CAPBridgedPlugin {
     }
 
     /// The server rings again and again. One more may have been on its way already.
-    private func silence(_ call: String, looks: Int = 3, then done: @escaping () -> Void) {
+    private func silence(_ call: String, looks: Int = 5, then done: @escaping () -> Void) {
         remove { shown, _ in shown.call == call }
         guard looks > 1 else { return done() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.silence(call, looks: looks - 1, then: done) }

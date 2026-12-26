@@ -122,6 +122,12 @@ final class PhoneCheck: XCTestCase {
         springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").count
     }
 
+    /// The phone puts notifications of its own there too.
+    var ringsListed: Int {
+        springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView")
+            .matching(NSPredicate(format: "label CONTAINS 'Incoming voice call'")).count
+    }
+
     func home() { XCUIDevice.shared.press(.home); sleep(2) }
 
     /// The first tap after a pause can get lost here.
@@ -303,9 +309,10 @@ final class PhoneCheck: XCTestCase {
         pressOnBanner("Decline", picture: "6-01-behind")
         toldServer("declined", before + 1)
         shot("6-02-after")
-        sleep(6) // the helper has sent one more ring meanwhile
+        sleep(8) // the helper has sent one more ring meanwhile
         openCentre()
-        check("no ring is left: \(listed)", listed == 0)
+        say("listed: \(listed), \(springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch.label)")
+        check("no ring is left: \(ringsListed)", ringsListed == 0)
         shot("6-02-centre-after")
         home()
         app.terminate()
@@ -314,9 +321,9 @@ final class PhoneCheck: XCTestCase {
         pressOnBanner("Decline", picture: "6-03-closed")
         toldServer("declined while closed", before + 2)
         check("the app stays away", app.state != .runningForeground)
-        sleep(6)
+        sleep(8)
         openCentre()
-        check("no ring is left here either: \(listed)", listed == 0)
+        check("no ring is left here either: \(ringsListed)", ringsListed == 0)
         shot("6-04-centre-after")
     }
 
