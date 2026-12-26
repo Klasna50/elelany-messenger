@@ -60,7 +60,7 @@ jobs:
               state.started = Date.now();
               state.finished = 0;
               context.waitUntil((async () => {
-                await new Promise((resolve) => setTimeout(resolve, 12000));
+                await new Promise((resolve) => setTimeout(resolve, 45000));
                 state.finished = Date.now();
               })());
               return new Response(null, { status: 202 });
@@ -89,8 +89,8 @@ jobs:
           f="$SITE/.netlify/functions"
           curl -s "$f/push-check"; echo
           curl -s -o /dev/null -w "answers %{http_code} after %{time_total} s\n" -X POST "$f/push-check"
-          sleep 6; curl -s "$f/push-check"; echo
-          sleep 9; curl -s "$f/push-check"; echo
+          sleep 20; curl -s "$f/push-check"; echo
+          sleep 29; curl -s "$f/push-check"; echo
           echo "the real one:"
           curl -s -o /dev/null -w "%{http_code} for GET\n" "$f/push"
           curl -s -o /dev/null -w "%{http_code} for nonsense\n" -X POST -H "content-type: application/json" -d '{"job":"x"}' "$f/push"
