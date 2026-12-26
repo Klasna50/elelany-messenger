@@ -4,7 +4,7 @@
  *
  * Only transforms and opacity change here, because a phone draws those by itself, however busy the app is.
  * But never use them to make up for a new scroll position: an iPhone shows that one a few pictures later than
- * everything else, so the whole chat would jump down first.
+ * everything else, so the whole chat would jump down first. A computer does not, see `slideUp`.
  */
 
 const MS = 450;
@@ -33,6 +33,30 @@ export function appear(list: HTMLElement, message: Element) {
   const room = list.getBoundingClientRect().bottom - message.getBoundingClientRect().bottom;
   message.animate([{ opacity: 0 }, { opacity: 1 }], MS / 2);
   message.animate([{ transform: `translateY(${Math.min(48, Math.max(0, room))}px)`, easing: GENTLE }, { transform: "none" }], MS);
+}
+
+const sliding = new WeakMap<HTMLElement, Animation>();
+/** How much of `slideUp` is still to come. */
+const stillToSlide = (content: HTMLElement) => new DOMMatrix(getComputedStyle(content).transform).m42;
+
+/**
+ * On a computer the browser's own smooth scroll is over in half the time that a sent message travels, so the two
+ * came apart. There the list has already jumped `way` pixels to its end, and its content slides after it in step
+ * with the message. Resolves once it is there.
+ */
+export function slideUp(content: HTMLElement, way: number) {
+  const from = way + stillToSlide(content);
+  sliding.get(content)?.cancel();
+  const slide = content.animate([{ transform: `translateY(${from}px)`, easing: GENTLE }, { transform: "none" }], {
+    duration: MS,
+    delay: SET_OUT_MS,
+    fill: "backwards",
+  });
+  sliding.set(content, slide);
+  return slide.finished.then(
+    () => undefined,
+    () => undefined
+  );
 }
 
 /** Where the text stands in the message box. To be asked before the box is emptied. */
@@ -66,8 +90,9 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   // One that is still on its way has all but arrived.
   flying.forEach((land) => land());
 
-  // The list still has to scroll up by this much.
-  const below = Math.max(0, list.scrollHeight - list.clientHeight - list.scrollTop);
+  // The list still has to scroll, or its content to slide, up by this much.
+  const slide = stillToSlide(content);
+  const below = slide || Math.max(0, list.scrollHeight - list.clientHeight - list.scrollTop);
   const top = list.getBoundingClientRect().top;
   const goal = bubble.getBoundingClientRect();
   const words = copy.getBoundingClientRect();
@@ -117,7 +142,8 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   // The real one would come back by itself if anything went wrong.
   const hidden = bubble.animate([{ opacity: 0 }, { opacity: 0 }], MS * 5);
 
-  const sizes = () => `${list.clientHeight} ${list.scrollHeight}`;
+  // Not `scrollHeight`, which changes while the content slides.
+  const sizes = () => `${list.clientHeight} ${content.offsetHeight}`;
   const before = sizes();
   const land = () => {
     if (!flying.delete(land)) return;
