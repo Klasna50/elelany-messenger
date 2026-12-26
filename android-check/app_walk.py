@@ -323,8 +323,11 @@ if "awake" in sys.argv:
         held = re.findall(r"(SCREEN_BRIGHT_WAKE_LOCK|FULL_WAKE_LOCK)", shell("dumpsys", "power"))
         say(f"{name}: {'STILL ON' if state == 'Awake' else 'DARK'} after {time.time() - start:.0f} s ({state}), held on by {held[:1]}, connection {page().get('connection')}")
         if state != "Awake":
-            time.sleep(10)
-            say("   10 s later the microphone: " + " | ".join(re.findall(r"[^\n]*pack:com\.elelany[^\n]*", shell("dumpsys", "audio"))[-1:]).strip())
+            for n in range(1, 10 if "call" in name and page().get("connection") == "connected" else 2):
+                time.sleep(10)
+                microphone = re.findall(r"rec (?:start|stop|update)[^\n]*pack:com\.elelany[^\n]*", shell("dumpsys", "audio"))[-1:]
+                frozen = re.findall(r"am_(?:un)?freeze[^\n]*elelany[^\n]*", shell("logcat", "-b", "events", "-d"))[-1:]
+                say(f"   dark for {n * 10} s: the page spoke {time.time() - page()['time'] / 1000:.0f} s ago, microphone {microphone}, {frozen}")
         shell("settings", "put", "system", "screen_off_timeout", "1800000")
         for _ in range(5):
             if power() == "Awake" and APP in front():
