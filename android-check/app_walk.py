@@ -325,12 +325,22 @@ if "awake" in sys.argv:
         shell("settings", "put", "system", "screen_off_timeout", "1800000")
         shot("a-" + name.replace(" ", "-"))
 
+    def in_chat():
+        # A brand-new phone may have restarted Google's services in between, and the app with them.
+        home_again()
+        if "call" not in page()["places"] and wait_for("mira", 30):
+            press("mira", "a-chat-again")
+
     watch("no call")
+    # By then a brand-new phone has restarted Google's services.
+    time.sleep(45)
+    in_chat()
     press("call", "a-voice-asked", rest=4)
     answer("permission_allow_foreground_only_button")
     time.sleep(8)
     watch("voice call")
     press("endcall", "a-voice-ended", rest=4)
+    in_chat()
     press("video", "a-video-asked", rest=4)
     answer("permission_allow_foreground_only_button")
     time.sleep(12)
