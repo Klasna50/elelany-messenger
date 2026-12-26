@@ -17,7 +17,7 @@ http.createServer((request, answer) => read(request, (body) => {
 })).listen(4173, "0.0.0.0");
 
 http.createServer((request, answer) => read(request, (body) => {
-  if (request.url === "/face.png") return answer.writeHead(200, { "content-type": "image/png" }).end(fs.readFileSync("/tmp/face.png"));
+  if (/^\/(face|cabin)\.png$/.test(request.url)) return answer.writeHead(200, { "content-type": "image/png" }).end(fs.readFileSync(`/tmp${request.url}`));
   fs.appendFileSync("/tmp/requests.log", `${request.method} ${request.url} apikey=${request.headers.apikey} ${request.headers["content-type"]} ${body}\n`);
   answer.writeHead(204).end();
 })).listen(4599, "0.0.0.0");

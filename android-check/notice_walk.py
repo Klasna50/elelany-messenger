@@ -30,9 +30,9 @@ def check(what, holds, more=""):
     say(f"{'ok  ' if holds else 'FAIL'} {what} {'' if holds else more}")
 
 
-def shot(name, wide=411):
+def shot(name, wide=411, quality=62):
     picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB")
-    picture.resize((wide, wide * picture.height // picture.width), Image.LANCZOS).save(f"/tmp/shots/{name}.jpg", quality=62)
+    picture.resize((wide, wide * picture.height // picture.width), Image.LANCZOS).save(f"/tmp/shots/{name}.jpg", quality=quality)
     say(f"picture {name}, in front {front()}")
 
 
@@ -165,7 +165,8 @@ def send(kind, chat=None, name="Mira", wait=True, picture=True, **more):
         news["html"] = news["text"]
     before = json.dumps(shown())
     start = time.time()
-    answer = subprocess.run(["node", "android-check/send.mjs"], input=json.dumps(dict(token=phone, news=news, picture="http://localhost:4599/face.png" if picture else None)), capture_output=True, text=True)
+    answer = subprocess.run(["node", "android-check/send.mjs"], input=json.dumps(dict(
+        token=phone, news=news, picture="http://localhost:4599/face.png" if picture else None, groupPicture="http://localhost:4599/cabin.png" if "group" in more else None)), capture_output=True, text=True)
     say(f"sent {kind} from {name}: {answer.stdout.strip()} {answer.stderr.strip()[:300]}")
     while wait and time.time() - start < 40:
         if json.dumps(shown()) != before:
@@ -250,7 +251,7 @@ def behind():
     start()
     home()
     check("a message shows", send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝"))
-    shot("3-01-message")
+    shot("3-01-message", 822, 80)
     send("message", LENA, "Lena", text="I found a nice place.")
     check("two messages of one chat are one notification", len(shown()) == 1, str(shown()))
     send("message", TRIP, "Jonas", text="I booked the cabin for Saturday.", group="Weekend trip")
@@ -258,7 +259,7 @@ def behind():
     call("missed-call")
     check("four in all", len(shown()) == 4, str(shown()))
     shade()
-    shot("3-02-shade")
+    shot("3-02-shade", 822, 80)
     send("read", TRIP)
     check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
     shade()
@@ -297,7 +298,7 @@ def decline():
     before = len(requests())
     check("a call shows while the app is closed", call("incoming-call"))
     time.sleep(1)
-    shot("5-01-ring")
+    shot("5-01-ring", 822, 80)
     check("and rings", rings())
     time.sleep(20)
     check("still rings after 20 s", rings())
@@ -362,13 +363,13 @@ def locked():
     time.sleep(3)
     send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝")
     time.sleep(2)
-    shot("8-01-locked-message")
+    shot("8-01-locked-message", 822, 80)
     shell("input", "keyevent", "223")
     time.sleep(3)
     before = len(requests())
     call("incoming-call")
     time.sleep(3)
-    shot("8-02-locked-ring")
+    shot("8-02-locked-ring", 822, 80)
     check("the call fills the screen", "CallActivity" in front(), front())
     check("rings", rings())
     check("can be declined", tap_on("Decline"))
@@ -423,6 +424,14 @@ draw = ImageDraw.Draw(face)
 draw.ellipse((180, 180, 420, 440), fill="#f2d3b3")
 draw.ellipse((90, 470, 510, 1000), fill="#1e293b")
 face.save("/tmp/face.png")
+cabin = Image.new("RGB", (800, 600), "#bfdbfe")
+draw = ImageDraw.Draw(cabin)
+draw.polygon([(0, 420), (210, 150), (400, 380), (560, 190), (800, 430), (800, 600), (0, 600)], fill="#64748b")
+draw.rectangle((0, 440, 800, 600), fill="#4d7c0f")
+draw.polygon([(270, 330), (400, 210), (530, 330)], fill="#7c2d12")
+draw.rectangle((295, 330, 505, 480), fill="#b45309")
+draw.rectangle((370, 390, 430, 480), fill="#fde68a")
+cabin.save("/tmp/cabin.png")
 phone = address()
 scenes = [question, in_front, behind, closed, decline, over, accept, locked, sign_out]
 for scene in scenes:
