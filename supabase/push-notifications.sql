@@ -492,6 +492,54 @@ grant execute on function
   public.take_push_job(uuid)
 to anon, authenticated;
 
+-- 6. Trying it out -------------------------------------------------------------
+-- A made-up message, reaction and call go through all of this, between two people
+-- who have a chat. Then they are taken back, so nobody sees or hears any of it.
+-- Should this database differ from what the script expects, it stops here and
+-- nothing is changed.
+do $$
+declare
+  v_chat uuid;
+  v_people uuid[];
+  v_message uuid;
+  v_call uuid;
+  v_noticed text;
+begin
+  select m.conversation_id, array_agg(m.user_id) into v_chat, v_people
+  from public.conversation_members m
+  group by m.conversation_id
+  having count(*) > 1
+  limit 1;
+
+  if v_chat is not null then
+    insert into public.push_devices (token, user_id, kind, shown_chats)
+    values ('made-up-1', v_people[1], 'apns', array[v_chat]), ('made-up-2', v_people[2], 'fcm', array[v_chat]);
+
+    insert into public.messages (conversation_id, sender_id, body_text, body_html)
+    values (v_chat, v_people[1], 'Made up', 'Made up')
+    returning id into v_message;
+    insert into public.reactions (message_id, user_id, emoji) values (v_message, v_people[2], '👍');
+    insert into public.message_reads (message_id, user_id) values (v_message, v_people[2]);
+
+    insert into public.calls (conversation_id, caller_id, mode, status)
+    values (v_chat, v_people[1], 'voice', 'ringing')
+    returning id into v_call;
+    insert into public.call_signals (call_id, conversation_id, sender_id, recipient_id, type, payload)
+    values (v_call, v_chat, v_people[1], v_people[2], 'incoming-call', '{}');
+
+    select string_agg(kind, ', ' order by kind) into v_noticed from public.push_jobs where created_at = now();
+    if v_noticed is distinct from 'incoming-call, message, reaction, read' then
+      raise exception 'Only this was noticed: %', v_noticed;
+    end if;
+    perform public.take_push_job(id) from public.push_jobs where created_at = now();
+  end if;
+
+  raise exception using errcode = 'UNDO0';
+exception
+  when sqlstate 'UNDO0' then null; -- takes back everything since "begin" above
+end;
+$$;
+
 commit;
 
 notify pgrst, 'reload schema';
