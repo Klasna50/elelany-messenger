@@ -223,11 +223,11 @@ def question():
         check("asks for permission", tap_on("permission_allow_button", 20))
         time.sleep(2)
     settle()
-    for _ in range(40):
-        if address():
-            break
-        time.sleep(1)
-    check("Google gives the phone an address", bool(address()))
+    # Takes a second on a real phone; a simulated one first brings Google's services up to date.
+    began = time.time()
+    while not address() and time.time() - began < 180:
+        time.sleep(2)
+    check("Google gives the phone an address", bool(address()), f"after {time.time() - began:.0f} seconds")
 
 
 def in_front():
