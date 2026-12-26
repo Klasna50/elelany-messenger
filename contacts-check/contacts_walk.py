@@ -29,7 +29,14 @@ def front():
 
 
 def shot(what, wide=300):
-    picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB")
+    for _ in range(8):  # a busy phone sometimes gives none
+        taken = adb("exec-out", "screencap", "-p")
+        if taken.startswith(b"\x89PNG"):
+            break
+        time.sleep(2)
+    else:
+        return say(f"no picture {what}")
+    picture = Image.open(io.BytesIO(taken)).convert("RGB")
     picture.resize((wide, wide * picture.height // picture.width), Image.LANCZOS).save(f"/tmp/shots/{name}-{what}.jpg", quality=60)
     say(f"picture {what}, in front {front()}: {page()['view']}")
 
