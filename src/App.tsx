@@ -875,7 +875,7 @@ const MESSAGE_CHECK_MS = 20_000;
 const MESSAGE_CHECK_FAST_MS = 3_000;
 const CALL_CHECK_MS = 10_000;
 const CALL_CHECK_FAST_MS = 2_000;
-// How long a call rings. Compare 'ring-over' in supabase/push-notifications.sql.
+// How long a call rings. Compare 'incoming-call' in supabase/push-notifications.sql.
 const CALL_RING_MS = 60_000;
 // Once one of these was sent, a call does not ring any more.
 const CALL_SETTLED: Array<CallSignalRow["type"]> = ["call-accepted", "call-declined", "call-ended"];

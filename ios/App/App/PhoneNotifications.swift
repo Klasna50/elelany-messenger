@@ -196,8 +196,15 @@ final class PhoneNotifications: CAPInstancePlugin, CAPBridgedPlugin {
         request.httpBody = try? JSONEncoder().encode(["target_call_id": call, "device_token": phone])
         URLSession.shared.dataTask(with: request) { _, _, error in
             if let error { CAPLog.print("The call could not be declined: \(error.localizedDescription)") }
-            DispatchQueue.main.async(execute: done)
+            DispatchQueue.main.async { self.silence(call, then: done) }
         }.resume()
+    }
+
+    /// The server rings again and again. One more may have been on its way already.
+    private func silence(_ call: String, looks: Int = 3, then done: @escaping () -> Void) {
+        remove { shown, _ in shown.call == call }
+        guard looks > 1 else { return done() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.silence(call, looks: looks - 1, then: done) }
     }
 }
 

@@ -38,9 +38,9 @@ async function tell(phones, news, prepare, send, key) {
 }
 
 async function work(job) {
-  // A second look may be needed: a call rings once more, or somebody seemed to
-  // be reading at a computer.
-  for (let round = 1; round <= 3; round += 1) {
+  // It may need another look: a call rings on, or somebody seemed to be reading
+  // at a computer.
+  for (let round = 1; round <= 6; round += 1) {
     const news = await askDatabase("take_push_job", { job_id: job });
     if (!news) return;
     const phones = (kind) => news.devices.filter((device) => device.kind === kind);

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Makes the ring of incoming calls on the iPhone, like the one the app plays while it is open.
-An iPhone plays the sound of a notification for less than 30 seconds, and the server sends a second one after 28.
+It is as long as the pause until the server rings again: `v_wait` in supabase/push-notifications.sql.
 Run from the repository root: python3 build/make_ring.py"""
 import math
 import struct
 import wave
 
-RATE, SECONDS = 16000, 28
-TONES, PERIOD, TIMES = (740, 920, 740), 1.55, 18
+RATE = 16000
+TONES, PERIOD, TIMES = (740, 920, 740), 1.55, 6
 
 burst = [0.0] * int(PERIOD * RATE)
 for index, tone in enumerate(TONES):
@@ -22,7 +22,6 @@ for index, tone in enumerate(TONES):
 
 loudest = max(map(abs, burst))
 samples = [int(round(29500 * value / loudest)) for value in burst] * TIMES
-samples += [0] * (SECONDS * RATE - len(samples))
 
 with wave.open("ios/App/App/ring.wav", "wb") as file:
     file.setnchannels(1)

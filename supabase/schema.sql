@@ -952,12 +952,12 @@ create index if not exists idx_push_devices_user on public.push_devices (user_id
 
 create table if not exists public.push_jobs (
   id uuid primary key default gen_random_uuid(),
-  kind text not null,                           -- 'message', 'reaction', 'read', 'ring-over' or the type of a call signal
+  kind text not null,                           -- 'message', 'reaction', 'read' or the type of a call signal
   item uuid not null,                           -- the message, the chat that was read, or the call
   person uuid not null,                         -- who did it
   people uuid[] not null,                       -- who may have to be told
   except_device text,                           -- the phone it was done on
-  again boolean not null default false,         -- the website has asked before
+  looks integer not null default 0,             -- how often the website has asked before
   created_at timestamptz not null default now()
 );
 
@@ -1077,7 +1077,7 @@ declare
   v_rings boolean;
   v_now uuid[];            -- people to tell at once
   v_later uuid[] := '{}';  -- people to look at again after v_wait seconds
-  v_wait integer;
+  v_wait numeric;
   v_phones text[];
 begin
   delete from public.push_jobs where created_at < now() - interval '1 hour';
@@ -1100,7 +1100,7 @@ begin
 
     -- Whoever has just read something in this chat sits in front of it, maybe at
     -- a computer. The phone stays quiet if this message is read there as well.
-    if not v_job.again then
+    if v_job.looks = 0 then
       select coalesce(array_agg(p), '{}') into v_later
       from unnest(v_job.people) as p
       where exists (
@@ -1147,23 +1147,25 @@ begin
     );
 
     if v_kind = 'incoming-call' then
+      -- Android rings until it is told that the call is over. An iPhone that is
+      -- being used rings only for the few seconds that it shows the notification,
+      -- and a silenced one trembles once. So iPhones are told again and again, each
+      -- time after six rounds of the tune (build/make_ring.py).
       if not v_rings then
         v_now := '{}';
-      elsif not v_job.again then
-        -- On an iPhone a notification may ring for 30 seconds at most.
+      elsif v_job.looks = 3 then
+        -- Half of it. The website cannot go on for a whole minute.
+        perform public.add_push_job('incoming-call', v_call.id, v_call.caller_id, v_job.people, 4);
+      elsif v_job.looks < 8 then
         v_later := v_job.people;
-        v_wait := 28;
+        v_wait := 9.3;
+        if v_job.looks = 4 then
+          v_now := '{}'; -- told a moment ago
+        end if;
       else
-        perform public.add_push_job('ring-over', v_call.id, v_call.caller_id, v_job.people);
-      end if;
-    elsif v_kind = 'ring-over' then
-      -- The caller's app gives up after a minute. This is for when it cannot,
-      -- because it was closed or lost its connection.
-      v_now := '{}';
-      if v_rings and not v_job.again then
-        v_later := v_job.people;
-        v_wait := 36;
-      elsif v_rings then
+        -- The caller's app gives up after a minute. This is for when it cannot,
+        -- because it was closed or lost its connection.
+        v_now := '{}';
         update public.calls set status = 'ended', ended_at = now()
         where id = v_call.id and status = 'ringing'; -- or answered this very moment
         if found then
@@ -1185,7 +1187,7 @@ begin
     delete from public.push_jobs where id = v_job.id;
     v_wait := null;
   else
-    update public.push_jobs set people = v_later, again = true where id = v_job.id;
+    update public.push_jobs set people = v_later, looks = looks + 1 where id = v_job.id;
   end if;
 
   select coalesce(array_agg(d.token), '{}') into v_phones
@@ -1199,7 +1201,7 @@ begin
         -- A muted chat still rings. A blocked person never does.
         (v_call.id is not null or v_chat.id <> all (d.quiet_chats))
         and (v_chat.type = 'group' or v_from <> all (d.blocked_people))
-        and (v_kind <> 'incoming-call' or not v_job.again or d.kind = 'apns')
+        and (v_kind <> 'incoming-call' or v_job.looks = 0 or d.kind = 'apns')
     end;
 
   if v_kind in ('message', 'read') then
@@ -1267,7 +1269,13 @@ $$;
 -- 10.4 Noticing that something happened ---------------------------------------
 
 -- Leaves the note and calls the website. The call goes out once the message is saved.
-create or replace function public.add_push_job(job_kind text, job_item uuid, job_person uuid, job_people uuid[])
+create or replace function public.add_push_job(
+  job_kind text,
+  job_item uuid,
+  job_person uuid,
+  job_people uuid[],
+  job_looks integer default 0
+)
 returns void
 language plpgsql
 security definer
@@ -1280,8 +1288,8 @@ begin
     return; -- nobody with a phone
   end if;
 
-  insert into public.push_jobs (kind, item, person, people, except_device)
-  values (job_kind, job_item, job_person, job_people, nullif(current_setting('elelany.device', true), ''))
+  insert into public.push_jobs (kind, item, person, people, looks, except_device)
+  values (job_kind, job_item, job_person, job_people, job_looks, nullif(current_setting('elelany.device', true), ''))
   returning id into v_job;
 
   perform net.http_post(
@@ -1399,7 +1407,7 @@ revoke all on function
   public.forget_push_device(text),
   public.decline_call(uuid, text),
   public.take_push_job(uuid),
-  public.add_push_job(text, uuid, uuid, uuid[]),
+  public.add_push_job(text, uuid, uuid, uuid[], integer),
   public.note_news(),
   public.note_reading()
 from public, anon, authenticated;
