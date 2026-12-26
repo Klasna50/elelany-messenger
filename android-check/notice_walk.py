@@ -1,0 +1,439 @@
+"""Temporary: notifications on a simulated Android phone. They are sent through Google with the real key, the news in them is made up."""
+import io, json, os, re, subprocess, sys, time
+from PIL import Image, ImageDraw
+
+ADB = sys.argv[1]
+only = sys.argv[2:]
+APP = "com.elelany.messenger"
+MIRA, TRIP, LENA, TOM = (f"00000000-0000-4000-8000-000000000{n}" for n in (101, 102, 120, 121))
+CALL = "00000000-0000-4000-8000-000000007001"
+top = 0.0
+number = 5000
+failed = []
+
+
+def adb(*words, **more):
+    return subprocess.run([ADB, *words], capture_output=True, **more).stdout
+
+
+def shell(*words):
+    return adb("shell", *words).decode(errors="replace").strip()
+
+
+def say(text):
+    print("STEP", time.strftime("%H:%M:%S"), text, flush=True)
+
+
+def check(what, holds, more=""):
+    if not holds:
+        failed.append(what)
+    say(f"{'ok  ' if holds else 'FAIL'} {what} {'' if holds else more}")
+
+
+def shot(name, wide=411):
+    picture = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB")
+    picture.resize((wide, wide * picture.height // picture.width), Image.LANCZOS).save(f"/tmp/shots/{name}.jpg", quality=62)
+    say(f"picture {name}, in front {front()}")
+
+
+def front():
+    found = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*?\s(\S+/\S+)", shell("dumpsys", "activity", "activities"))
+    return found.group(1) if found else "?"
+
+
+# The page
+
+def page():
+    try:
+        return json.load(open("/tmp/where-4173.json"))
+    except (OSError, ValueError):
+        return {"time": 0, "places": {}, "ratio": 1, "tapped": []}
+
+
+def fresh():
+    for n in range(60):
+        if time.time() * 1000 - page()["time"] < 1200:
+            return True
+        if n % 20 == 10:
+            lines()
+        time.sleep(0.25)
+    return False
+
+
+def lines():
+    for port in ("4173", "4599"):
+        adb("reverse", f"tcp:{port}", f"tcp:{port}")
+
+
+def wait_for(name, seconds=60):
+    for _ in range(seconds * 2):
+        if name in page()["places"] and time.time() * 1000 - page()["time"] < 3000:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def settle():
+    """Finds out how far below the screen's top the page begins."""
+    global top
+    for _ in range(8):
+        ratio = page()["ratio"]
+        shell("input", "tap", str(round(250 * ratio)), str(round(110 * ratio)))
+        time.sleep(2)
+        if page()["tapped"]:
+            top = (110 - page()["tapped"][1]) * ratio
+            return
+
+
+def press(name, rest=1.5):
+    fresh()
+    now = page()
+    if name not in now["places"]:
+        return check(f"{name} is on the page", False, str(sorted(now["places"])))
+    x, y = now["places"][name]
+    shell("input", "tap", str(round(x * now["ratio"])), str(round(top + y * now["ratio"])))
+    time.sleep(rest)
+
+
+def write_to_mira(text):
+    if "composer" not in page()["places"]:
+        press("mira")
+    press("composer")
+    shell("input", "text", text.replace(" ", "%s"))
+    time.sleep(1)
+    press("send")
+
+
+# The phone
+
+def nodes():
+    shell("uiautomator", "dump", "/sdcard/window.xml")
+    return re.findall(r"<node [^>]*>", shell("cat", "/sdcard/window.xml"))
+
+
+def tap_on(words, seconds=8, long=False):
+    """Taps on a button or a line of the phone itself."""
+    end = time.time() + seconds
+    while time.time() < end:
+        for node in nodes():
+            if re.search(rf'(?:text|content-desc)="(?:{words})"', node) or re.search(rf'resource-id="[^"]*(?:{words})"', node):
+                left, up, right, down = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                x, y = str((left + right) // 2), str((up + down) // 2)
+                shell("input", "swipe", x, y, x, y, "900") if long else shell("input", "tap", x, y)
+                return True
+    return False
+
+
+def shown():
+    """The app's notifications: channel, number, name, texts."""
+    text = shell("dumpsys", "notification", "--noredact").split("Notification List:")[-1].split("mArchive")[0]
+    found = []
+    for part in re.split(r"\n\s+NotificationRecord\(", text)[1:]:
+        if f"pkg={APP} " not in part.split("\n")[0] or "ranker_group" in part.split("\n")[0]:
+            continue
+        head = part.split("\n")[0]
+        words = re.search(r"android\.text=\w+ \((.*)\)", part)
+        found.append(dict(id=int(re.search(r" id=(\d+)", head).group(1)), name=re.search(r" tag=(\S+)", head).group(1),
+                          channel=re.search(r"channel=(\S+)", part).group(1), text=words.group(1) if words else ""))
+    return found
+
+
+def rings():
+    return bool(re.search(r"state:started[^\n]*USAGE_NOTIFICATION_RINGTONE", shell("dumpsys", "audio")))
+
+
+def requests():
+    try:
+        return open("/tmp/requests.log").read().splitlines()
+    except OSError:
+        return []
+
+
+def address():
+    saved = shell("cat", f"/data/data/{APP}/shared_prefs/notifications.xml")
+    found = re.search(r'name="phone">([^<]+)<', saved)
+    return found.group(1) if found else ""
+
+
+def send(kind, chat=None, name="Mira", wait=True, picture=True, **more):
+    """Sends it and waits until the phone shows it."""
+    global number
+    number += 1
+    news = dict(kind=kind, chat=chat or MIRA, at=int(time.time() * 1000), **{"from": dict(id=name.lower(), name=name)}, **more)
+    if kind in ("message", "reaction"):
+        news.setdefault("message", f"00000000-0000-4000-8000-00000000{number}")
+        news["html"] = news["text"]
+    before = json.dumps(shown())
+    start = time.time()
+    answer = subprocess.run(["node", "android-check/send.mjs"], input=json.dumps(dict(token=phone, news=news, picture="http://localhost:4599/face.png" if picture else None)), capture_output=True, text=True)
+    say(f"sent {kind} from {name}: {answer.stdout.strip()} {answer.stderr.strip()[:300]}")
+    while wait and time.time() - start < 40:
+        if json.dumps(shown()) != before:
+            say(f"   there after {time.time() - start:.1f} s")
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def call(kind, **more):
+    return send(kind, call=CALL, video=False, **more)
+
+
+def home():
+    shell("input", "keyevent", "3")
+    time.sleep(1.5)
+
+
+def shade(open_it=True):
+    shell("cmd", "statusbar", "expand-notifications" if open_it else "collapse")
+    time.sleep(1.5)
+
+
+def clear():
+    shell("cmd", "statusbar", "collapse")
+    shell("am", "force-stop", APP)
+    time.sleep(1)
+
+
+def start():
+    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    ready = wait_for("mira")
+    time.sleep(1)
+    return ready
+
+
+def close():
+    """As Android does it when it needs the memory. After "force stop" nothing would arrive."""
+    home()
+    time.sleep(6)
+    shell("am", "kill", APP)
+    time.sleep(1)
+    check("the app is closed", not shell("pidof", APP), shell("pidof", APP))
+
+
+# What is tried
+
+def question():
+    shell("am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    wait_for("mira")
+    time.sleep(4)
+    if sdk >= 33:
+        shot("1-question")
+        check("asks for permission", tap_on("permission_allow_button", 20))
+        time.sleep(2)
+    settle()
+    for _ in range(40):
+        if address():
+            break
+        time.sleep(1)
+    check("Google gives the phone an address", bool(address()))
+
+
+def in_front():
+    start()
+    send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝", wait=False)
+    time.sleep(6)
+    check("chat list in front: nothing shows", not shown(), str(shown()))
+    press("mira")
+    send("message", MIRA, "Mira", text="Have a look at this 🙂", wait=False)
+    time.sleep(5)
+    check("the same chat in front: nothing shows", not shown(), str(shown()))
+    check("another chat in front: shows", send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝"))
+    shot("2-other-chat")
+    tap_on("Are we still on for dinner tonight\\? 🍝")
+    time.sleep(3)
+    shot("2-tapped")
+    check("the tapped one is gone", not shown(), str(shown()))
+
+
+def behind():
+    start()
+    home()
+    check("a message shows", send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝"))
+    shot("3-01-message")
+    send("message", LENA, "Lena", text="I found a nice place.")
+    check("two messages of one chat are one notification", len(shown()) == 1, str(shown()))
+    send("message", TRIP, "Jonas", text="I booked the cabin for Saturday.", group="Weekend trip")
+    send("reaction", TOM, "Tom", text="Older message 177", emoji="❤️", message="00000000-0000-4000-8000-000000001089")
+    call("missed-call")
+    check("four in all", len(shown()) == 4, str(shown()))
+    shade()
+    shot("3-02-shade")
+    send("read", TRIP)
+    check("what was read elsewhere is gone", TRIP not in [n["name"] for n in shown()], str(shown()))
+    shade()
+    tap_on("Reacted ❤️ to “Older message 177”")
+    time.sleep(4)
+    shot("3-03-reaction-tapped")
+    home()
+    shade()
+    tap_on("Missed voice call")
+    time.sleep(3)
+    shot("3-04-missed-tapped")
+    check("only the messages are left", [n["channel"] for n in shown()] == ["messages"], str(shown()))
+    shell("am", "start", "-n", f"{APP}/.MainActivity")
+    time.sleep(3)
+    say(f"left after opening the app: {shown()}")
+
+
+def closed():
+    start()
+    close()
+    check("shows while the app is closed", send("message", MIRA, "Mira", text="Have a look at this 🙂"))
+    shot("4-01-closed")
+    shade()
+    tap_on("Have a look at this 🙂")
+    time.sleep(8)
+    shot("4-02-opened")
+    # Coming back later must not open that chat again.
+    shell("input", "keyevent", "4")
+    time.sleep(1)
+    home()
+
+
+def decline():
+    start()
+    close()
+    before = len(requests())
+    check("a call shows while the app is closed", call("incoming-call"))
+    time.sleep(1)
+    shot("5-01-ring")
+    check("and rings", rings())
+    time.sleep(20)
+    check("still rings after 20 s", rings())
+    shot("5-02-ring-later")
+    check("has the button Decline", tap_on("Decline"))
+    time.sleep(3)
+    check("the server was told", len(requests()) == before + 1 and CALL in requests()[-1] and address()[:20] in requests()[-1], str(len(requests())))
+    check("silent and gone", not rings() and not shown(), str(shown()))
+    check("the app stays closed", APP not in front(), front())
+
+
+def over():
+    start()
+    close()
+    call("incoming-call")
+    call("missed-call")
+    time.sleep(1)
+    check("missed takes the place of the ring", [n["channel"] for n in shown()] == ["missed-calls"] and not rings(), str(shown()))
+    shot("6-01-missed")
+    call("incoming-call")
+    call("call-accepted")
+    check("answered elsewhere: silent", [n["channel"] for n in shown()] == ["missed-calls"] and not rings(), str(shown()))
+    call("incoming-call")
+    time.sleep(66)
+    check("does not ring forever", [n["channel"] for n in shown()] == ["missed-calls"] and not rings(), str(shown()))
+
+
+def accept():
+    shell("pm", "grant", APP, "android.permission.RECORD_AUDIO")
+    start()
+    write_to_mira("Call me now")
+    time.sleep(2)
+    shot("7-01-rings-in-the-app")
+    call("incoming-call", wait=False)
+    time.sleep(5)
+    check("rings in the app: no notification", not shown(), str(shown()))
+    home()
+    check("rings behind", call("incoming-call"))
+    check("has the button to accept", tap_on("Answer|Accept"))
+    time.sleep(5)
+    shot("7-02-accepted")
+    check("silent and gone", not rings() and not shown(), str(shown()))
+    clear()
+    start()
+    write_to_mira("Ring at the next start")
+    time.sleep(2)
+    close()
+    check("rings while closed", call("incoming-call"))
+    check("has the button to accept", tap_on("Answer|Accept"))
+    time.sleep(10)
+    shot("7-03-accepted-from-closed")
+
+
+def locked():
+    shell("pm", "grant", APP, "android.permission.RECORD_AUDIO")
+    shell("locksettings", "set-pin", "1234")
+    start()
+    write_to_mira("Ring at the next start")
+    time.sleep(2)
+    close()
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝")
+    time.sleep(2)
+    shot("8-01-locked-message")
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    before = len(requests())
+    call("incoming-call")
+    time.sleep(3)
+    shot("8-02-locked-ring")
+    check("the call fills the screen", "CallActivity" in front(), front())
+    check("rings", rings())
+    check("can be declined", tap_on("Decline"))
+    time.sleep(3)
+    check("the server was told", len(requests()) == before + 1, str(len(requests())))
+    check("silent", not rings())
+    shot("8-03-declined")
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    call("incoming-call")
+    time.sleep(3)
+    call("missed-call")
+    time.sleep(2)
+    check("closes when the caller gives up", "CallActivity" not in front() and not rings(), front())
+    shot("8-04-missed")
+    shell("input", "keyevent", "223")
+    time.sleep(3)
+    call("incoming-call")
+    time.sleep(3)
+    check("can be accepted", tap_on("Accept"))
+    time.sleep(3)
+    shot("8-05-asks-for-the-code")
+    shell("input", "text", "1234")
+    shell("input", "keyevent", "66")
+    time.sleep(10)
+    shot("8-06-accepted")
+    shell("locksettings", "clear", "--old", "1234")
+
+
+def sign_out():
+    start()
+    home()
+    send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝")
+    say("shortcuts: " + str(len(re.findall(rf"ShortcutInfo {{id={LENA}", shell("dumpsys", "shortcut")))))
+    shell("am", "start", "-n", f"{APP}/.MainActivity")
+    time.sleep(2)
+    if "back" in page()["places"]:
+        press("back")
+    press("signout")
+    time.sleep(3)
+    check("signed out: nothing is left", not shown() and not address(), str(shown()))
+    send("message", LENA, "Lena", text="Are you there?", wait=False)
+    time.sleep(8)
+    check("and nothing arrives any more", not shown(), str(shown()))
+
+
+lines()
+sdk = int(shell("getprop", "ro.build.version.sdk"))
+say(f"Android {shell('getprop', 'ro.build.version.release')}, {sdk}")
+face = Image.new("RGB", (600, 800), "#6366f1")
+draw = ImageDraw.Draw(face)
+draw.ellipse((180, 180, 420, 440), fill="#f2d3b3")
+draw.ellipse((90, 470, 510, 1000), fill="#1e293b")
+face.save("/tmp/face.png")
+phone = address()
+scenes = [question, in_front, behind, closed, decline, over, accept, locked, sign_out]
+for scene in scenes:
+    if only and scene.__name__ not in only and scene is not question:
+        continue
+    say(f"--- {scene.__name__}")
+    try:
+        scene()
+    except Exception as error:
+        check(f"{scene.__name__} runs through", False, repr(error))
+        shot(f"x-{scene.__name__}")
+    phone = address()
+    clear()
+say(f"{len(failed)} FAILED: {failed}" if failed else "all fine")
