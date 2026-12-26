@@ -301,11 +301,9 @@ final class PhoneCheck: XCTestCase {
         let before = requests.count
         push(call("incoming-call"))
         pressOnBanner("Decline", picture: "6-01-behind")
-        // A ring that was on its way already.
-        push(call("incoming-call"))
         toldServer("declined", before + 1)
         shot("6-02-after")
-        sleep(5)
+        sleep(6) // the helper has sent one more ring meanwhile
         openCentre()
         check("no ring is left: \(listed)", listed == 0)
         shot("6-02-centre-after")
@@ -316,6 +314,10 @@ final class PhoneCheck: XCTestCase {
         pressOnBanner("Decline", picture: "6-03-closed")
         toldServer("declined while closed", before + 2)
         check("the app stays away", app.state != .runningForeground)
+        sleep(6)
+        openCentre()
+        check("no ring is left here either: \(listed)", listed == 0)
+        shot("6-04-centre-after")
     }
 
     func test7Accept() {

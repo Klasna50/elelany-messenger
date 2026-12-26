@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationChannelCompat;
 import androidx.core.app.NotificationCompat;
@@ -42,6 +43,10 @@ public class NotificationService extends FirebaseMessagingService {
 
     /** The caller gives up after a minute. */
     static final long RING_MS = 60_000;
+
+    /** Android lets an app make a sound only once a second. */
+    private static final long A_SECOND = 1_100;
+    private static long lastShown;
 
     static void createChannels(Context context) {
         AudioAttributes ringing = new AudioAttributes.Builder()
@@ -168,6 +173,7 @@ public class NotificationService extends FirebaseMessagingService {
             .setTimeoutAfter(RING_MS)
             .build();
         ring.flags |= Notification.FLAG_INSISTENT; // over and over again
+        SystemClock.sleep(Math.max(0, lastShown + A_SECOND - SystemClock.elapsedRealtime())); // or it would stay silent to the end
         show(news.getString("name"), RING, ring);
     }
 
@@ -199,6 +205,7 @@ public class NotificationService extends FirebaseMessagingService {
     }
 
     private void show(String name, int id, Notification notification) {
+        lastShown = SystemClock.elapsedRealtime();
         try {
             NotificationManagerCompat.from(this).notify(name, id, notification);
         } catch (SecurityException error) {

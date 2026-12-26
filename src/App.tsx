@@ -2832,7 +2832,8 @@ export default function App() {
   const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
   const takeOffRef = useRef<{ id: string; from: ReturnType<typeof takeOff> } | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string } | null>(null);
+  // The message that a chat is being opened at, until the chat has got there.
+  const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string; found?: boolean } | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -2865,6 +2866,7 @@ export default function App() {
   const activeConversationIdRef = useRef<string | null>(null);
   const initialScrollTargetRef = useRef<"bottom" | string | null>(null);
   const conversationOpenPinRef = useRef<number | null>(null);
+  const pinnedAtMessageRef = useRef(false);
   const conversationOpenPinAbortRef = useRef<(() => void) | null>(null);
   const conversationsFetchInFlightRef = useRef(false);
   const conversationsFetchQueuedRef = useRef(false);
@@ -3590,6 +3592,7 @@ export default function App() {
     const handleMediaLoad = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
+      if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
@@ -4691,6 +4694,7 @@ export default function App() {
     setDisplayedUnreadSeparatorMessageId(null);
     setUnreadSeparatorLeaving(false);
     setHighlightedMessageId(messageId);
+    stopConversationOpenPin();
     pendingActivityFocusRef.current = {
       conversationId,
       messageId,
@@ -4938,7 +4942,14 @@ export default function App() {
     return true;
   };
 
+  /** What comes in meanwhile must not take the chat to its end. */
+  const isOpeningAtMessage = () => {
+    const pending = pendingActivityFocusRef.current;
+    return pending !== null && pending.conversationId === activeConversationIdRef.current;
+  };
+
   const scrollToConversationBottom = (behavior: ScrollBehavior = "smooth") => {
+    if (pinnedAtMessageRef.current) stopConversationOpenPin();
     newestRef.current?.follow();
     window.requestAnimationFrame(() => {
       if (newestRef.current) {
@@ -5102,6 +5113,7 @@ export default function App() {
   };
 
   const stopConversationOpenPin = () => {
+    pinnedAtMessageRef.current = false;
     if (conversationOpenPinRef.current !== null) {
       window.clearInterval(conversationOpenPinRef.current);
       conversationOpenPinRef.current = null;
@@ -5114,12 +5126,20 @@ export default function App() {
 
   const scrollConversationOnOpen = (conversationId: string, _loadedMessages: MessageRow[], _targetMessageId?: string | null) => {
     initialScrollTargetRef.current = "bottom";
-    stopConversationOpenPin();
+    holdConversation(conversationId, (scroller) => {
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+  };
 
-    // A freshly opened chat keeps growing after the first paint — webfonts swap in,
-    // avatars and images decode. Scrolling once (as we used to) lands on a height that
-    // is already stale, which is why the very first chat after sign-in stayed at the top.
-    // Instead, hold the view at the bottom until the height stops changing.
+  // A freshly opened chat keeps growing after the first paint — webfonts swap in,
+  // avatars and images decode. Scrolling once (as we used to) lands on a height that
+  // is already stale, which is why the very first chat after sign-in stayed at the top.
+  // Instead, hold the view until the height stops changing. At a message, hold it for a
+  // fixed time: later on, nothing else would bring it back when a picture pushes it away.
+  const holdConversation = (conversationId: string, goThere: (scroller: HTMLElement) => void, atMessageFor?: number) => {
+    stopConversationOpenPin();
+    pinnedAtMessageRef.current = Boolean(atMessageFor);
+
     const startedAt = Date.now();
     let lastHeight = -1;
     let stableTicks = 0;
@@ -5133,24 +5153,22 @@ export default function App() {
       const scroller = messagesScrollRef.current;
       if (!scroller) return;
 
-      scroller.scrollTop = scroller.scrollHeight;
+      goThere(scroller);
 
       if (scroller.scrollHeight === lastHeight) stableTicks += 1;
       else stableTicks = 0;
       lastHeight = scroller.scrollHeight;
 
-      if (stableTicks >= 4 || Date.now() - startedAt > 2500) stopConversationOpenPin();
+      const held = Date.now() - startedAt;
+      if (atMessageFor ? held > atMessageFor : stableTicks >= 4 || held > 2500) stopConversationOpenPin();
     };
 
     // The moment the reader scrolls themselves, stop fighting them.
     const releaseOnUserScroll = () => stopConversationOpenPin();
-    window.addEventListener("wheel", releaseOnUserScroll, { passive: true });
-    window.addEventListener("touchstart", releaseOnUserScroll, { passive: true });
-    window.addEventListener("keydown", releaseOnUserScroll);
+    const readerEvents = ["wheel", "touchstart", "keydown", ...(atMessageFor ? ["pointerdown"] : [])];
+    readerEvents.forEach((name) => window.addEventListener(name, releaseOnUserScroll, { passive: true }));
     conversationOpenPinAbortRef.current = () => {
-      window.removeEventListener("wheel", releaseOnUserScroll);
-      window.removeEventListener("touchstart", releaseOnUserScroll);
-      window.removeEventListener("keydown", releaseOnUserScroll);
+      readerEvents.forEach((name) => window.removeEventListener(name, releaseOnUserScroll));
     };
 
     window.requestAnimationFrame(pin);
@@ -5228,16 +5246,20 @@ export default function App() {
     let attempts = 0;
     let focused = false;
 
-    const tryFocus = () => {
+    const arrived = () => {
       if (activeConversationIdRef.current && pendingActivityFocusRef.current?.messageId === targetId) {
         pendingActivityFocusRef.current = null;
       }
+    };
 
-      const found = scrollToMessageById(targetId, "center", "auto");
+    const tryFocus = () => {
+      const goThere = () => scrollToMessageById(targetId, "center", "auto");
 
-      if (found) {
+      if (goThere()) {
+        arrived();
         focused = true;
         setHighlightedMessageId(targetId);
+        if (activeConversationIdRef.current) holdConversation(activeConversationIdRef.current, goThere, 8000);
         return;
       }
 
@@ -5246,6 +5268,8 @@ export default function App() {
         window.setTimeout(tryFocus, attempts < 12 ? 35 : 90);
         return;
       }
+
+      arrived();
 
       if (!focused) {
         setMessageActionStatus("Could not focus this activity message. It may have been deleted or is still loading.");
@@ -5263,12 +5287,12 @@ export default function App() {
 
   useEffect(() => {
     const pending = pendingActivityFocusRef.current;
-    if (!pending || activeConversationIdRef.current !== pending.conversationId) return;
+    if (!pending || pending.found || activeConversationIdRef.current !== pending.conversationId) return;
 
     const targetVisible = messages.some((message) => String(message.id) === String(pending.messageId));
     if (!targetVisible) return;
 
-    pendingActivityFocusRef.current = null;
+    pending.found = true;
     if (pending.activityId) setSelectedActivityId(pending.activityId);
     centerAndHighlightActivityMessage(pending.messageId);
   }, [messages, activeConversation?.id]);
@@ -5747,9 +5771,9 @@ export default function App() {
           if (!changedMessageId) return;
 
           const scroller = messagesScrollRef.current;
-          const shouldStayAtBottom = scroller
-            ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180
-            : true;
+          const shouldStayAtBottom =
+            !isOpeningAtMessage() &&
+            (scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180 : true);
 
           if (payload.eventType === "DELETE") {
             purgeMessageLocally(conversationId, changedMessageId);
@@ -5939,9 +5963,9 @@ export default function App() {
           if (routine) cautiousUntil = Date.now() + MISSED_MESSAGE_CAUTION_MS;
           void markConversationAsSeen(conversationId);
           const scroller = messagesScrollRef.current;
-          const nearBottom = scroller
-            ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180
-            : true;
+          const nearBottom =
+            !isOpeningAtMessage() &&
+            (scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 180 : true);
           if (nearBottom) {
             window.setTimeout(() => {
               if (activeConversationIdRef.current === conversationId) scrollToConversationBottom("smooth");
@@ -6776,6 +6800,7 @@ export default function App() {
     const requestId = messageLoadRequestIdRef.current + 1;
     messageLoadRequestIdRef.current = requestId;
     const alreadyActive = activeConversationIdRef.current === conversationId;
+    pendingActivityFocusRef.current = null;
     const cachedMessages = messageCacheRef.current[conversationId] || [];
     const cachedSeen = seenSummariesCache[conversationId];
     const hasCachedMessages = cachedMessages.length > 0;

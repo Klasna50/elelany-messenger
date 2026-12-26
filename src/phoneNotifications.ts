@@ -29,7 +29,7 @@ type PhoneNotificationsPlugin = {
 
 type PhoneScreen = { chat: string; chatList: boolean; calls: boolean };
 
-/** "unreachable": allowed, but Apple or Google give this phone no address, as on Android phones without Google's services. */
+/** "unreachable": allowed, but the server does not know this phone, or Apple or Google give it no address. */
 type PhoneNotificationsState = "on" | "off" | "unreachable";
 
 /** For the settings. */
@@ -152,20 +152,36 @@ export function usePhoneNotifications({
     if (!isPhoneApp || !ready) return;
     let current = true;
     let nextTry = 0;
+    // No connection, or a brand-new Android phone, which may need some minutes for its first address.
+    const tryLater = () => {
+      if (!current) return;
+      setState("unreachable");
+      misses.current += 1;
+      nextTry = window.setTimeout(() => setVisits((count) => count + 1), Math.min(15_000 * 2 ** (misses.current - 1), HOUR_MS));
+    };
+    const works = () => {
+      if (!current) return;
+      setState("on");
+      misses.current = 0;
+    };
     plugin
       .start({ server: import.meta.env.VITE_SUPABASE_URL, serverKey: import.meta.env.VITE_SUPABASE_ANON_KEY })
       .then(({ allowed, phone }) => {
         if (!current) return;
-        setState(!allowed ? "off" : phone ? "on" : "unreachable");
-        // Without a connection there is no address, and a brand-new Android phone may need some minutes for the first one.
-        misses.current = allowed && !phone ? misses.current + 1 : 0;
-        if (misses.current) nextTry = window.setTimeout(() => setVisits((count) => count + 1), Math.min(15_000 * 2 ** (misses.current - 1), HOUR_MS));
+        if (!allowed) return setState("off");
+        if (!phone) return tryLater();
         const details = `${userId} ${phone} ${lists}`;
-        if (!phone || details === savedDetails) return;
+        if (details === savedDetails) return works();
         void inOrder(async () => {
           if (!current) return;
-          await savePhone(phone, quietChats, blockedPeople);
+          try {
+            await savePhone(phone, quietChats, blockedPeople);
+          } catch (error) {
+            tryLater();
+            throw error;
+          }
           savedDetails = details;
+          works();
         });
       })
       .catch((error) => console.warn("Notifications", error));

@@ -164,6 +164,15 @@ def rings():
     return bool(re.search(r"state:started[^\n]*USAGE_NOTIFICATION_RINGTONE", shell("dumpsys", "audio")))
 
 
+def starts_to_ring(what):
+    """The simulated phone takes some seconds for it."""
+    began = time.time()
+    while not rings() and time.time() - began < 15:
+        time.sleep(0.5)
+    check(what, rings(), f"after {time.time() - began:.0f} s")
+    say(f"   after {time.time() - began:.1f} s")
+
+
 def why_silent():
     for line in shell("dumpsys", "audio").splitlines():
         if re.search(r"RINGTONE|state:started|- mode|ringer mode|Focus stack|STREAM_RING|exclusive", line, re.I):
@@ -172,7 +181,7 @@ def why_silent():
         if re.search(r"SoundNotif|VibrateNotif|EffectsSuppress|DisableNotif|mCallState|mSystemReady|InCall|olite|ooldown|valanche", line):
             say(f"   notification: {line.strip()[:260]}")
     for line in shell("logcat", "-d", "-t", "4000").splitlines():
-        if re.search(r"NotificationAttention|RingtonePlayer|Muting|MediaPlayer|FullScreen|onPanelRevealed|clearEffects", line):
+        if re.search(r"NotificationAttention|Muting|onPanelRevealed|clearEffects", line):
             say(f"   log: {line[:260]}")
 
 
@@ -255,8 +264,13 @@ def question():
     time.sleep(4)
     if sdk >= 33:
         shot("1-question")
-        check("asks for permission", tap_on("permission_allow_button", 20))
-        time.sleep(2)
+        # Right after its first start the phone is too busy to say where its buttons are.
+        for _ in range(6):
+            tap_on("permission_allow_button", 20)
+            time.sleep(2)
+            if "Permission" not in front():
+                break
+        check("asks for permission", "Permission" not in front(), front())
     settle()
     # Takes a second on a real phone; a simulated one first brings Google's services up to date.
     began = time.time()
@@ -351,7 +365,7 @@ def decline():
     check("a call shows while the app is closed", call("incoming-call"))
     time.sleep(1)
     shot("5-01-ring", 822, 80)
-    check("and rings", rings())
+    starts_to_ring("and rings")
     time.sleep(20)
     check("still rings after 20 s", rings())
     shot("5-02-ring-later")
@@ -426,7 +440,7 @@ def locked():
     time.sleep(3)
     shot("8-02-locked-ring", 822, 80)
     check("the call fills the screen", "CallActivity" in front(), front())
-    check("rings", rings())
+    starts_to_ring("rings")
     if not rings():
         why_silent()
     check("can be declined", tap_on("Decline"))
@@ -463,23 +477,19 @@ def many():
     for n, (chat, name) in enumerate([(LENA, "Lena"), (MIRA, "Mira"), (TOM, "Tom"), (LENA, "Lena"), (MIRA, "Mira"), (LENA, "Lena")]):
         send("message", chat, name, text=f"Message {n + 1}")
     call("incoming-call")
-    time.sleep(2)
-    check("rings after many messages", rings())
-    why_silent()
+    starts_to_ring("rings after many messages")
     call("missed-call")
     call("incoming-call")
-    time.sleep(2)
-    check("rings the second time", rings())
+    starts_to_ring("rings the second time")
     call("missed-call")
     close()
     shell("input", "keyevent", "223")
     time.sleep(3)
     for n in range(3):
-        send("message", LENA, "Lena", text=f"Locked {n + 1}")
+        send("message", LENA, "Lena", text=f"Locked {n + 1}", wait=False)
     call("incoming-call")
-    time.sleep(4)
+    starts_to_ring("rings on the locked phone right after a message")
     check("fills the locked screen", "CallActivity" in front(), front())
-    check("rings while locked", rings())
     if not rings():
         why_silent()
     call("missed-call")
@@ -497,6 +507,7 @@ def sign_out():
     home()
     send("message", LENA, "Lena", text="Are we still on for dinner tonight? 🍝")
     say("shortcuts: " + str(len(re.findall(rf"ShortcutInfo {{id={LENA}", shell("dumpsys", "shortcut")))))
+    time.sleep(10)  # the banner lies over "Sign out"
     shell("am", "start", "-n", f"{APP}/.MainActivity")
     time.sleep(2)
     if "back" in page()["places"]:

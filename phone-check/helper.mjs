@@ -20,8 +20,17 @@ createServer((request, answer) => {
     say("request", line);
     appendFileSync(`${folder}/requests.log`, `${line}\n`);
     answer.writeHead(204).end();
+    // A ring that was on its way already when the call was declined.
+    if (request.url.endsWith("/decline_call")) setTimeout(() => push(lastRing, "one more ring"), 1000);
   });
 }).listen(4599, () => say("listens"));
+
+let lastRing = "";
+const push = (file, what, then = () => {}) =>
+  execFile("xcrun", ["simctl", "push", phone, "com.elelany.messenger", file], (error, out, trouble) => {
+    say(what, error ? `FAILED ${trouble}` : out.trim(), readFileSync(file, "utf8"));
+    then(error);
+  });
 
 const seen = new Set();
 setInterval(() => {
@@ -32,10 +41,8 @@ setInterval(() => {
     seen.add(name);
     const { payload } = forApple(ask.news, { token: "x", unread: ask.unread });
     writeFileSync(`${folder}/${name}.apns`, JSON.stringify(payload));
-    execFile("xcrun", ["simctl", "push", phone, "com.elelany.messenger", `${folder}/${name}.apns`], (error, out, trouble) => {
-      say(name, ask.news.kind, error ? `FAILED ${trouble}` : out.trim(), JSON.stringify(payload));
-      writeFileSync(`${folder}/${name}.done`, error ? "failed" : "sent");
-    });
+    if (ask.news.kind === "incoming-call") lastRing = `${folder}/${name}.apns`;
+    push(`${folder}/${name}.apns`, `${name} ${ask.news.kind}`, (error) => writeFileSync(`${folder}/${name}.done`, error ? "failed" : "sent"));
   }
   if (existsSync(`${folder}/stop`)) process.exit(0);
 }, 100);

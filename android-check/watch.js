@@ -14,7 +14,7 @@
     return e.offsetParent && getComputedStyle(e.parentElement).visibility !== "hidden" && middle > 100 && middle < box.getBoundingClientRect().top - 12;
   };
   const find = {
-    mira: () => button((label, text) => /^Mira/.test(text)),
+    mira: () => button((label, text) => /^Mira(?! reacted)/.test(text)),
     name: () => document.querySelector("main [class*=truncate]"),
     composer: () => document.querySelector(".composer-copy[contenteditable]"),
     send: () => button((label, text) => text.includes("➤")),
