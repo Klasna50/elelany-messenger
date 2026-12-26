@@ -56,6 +56,10 @@ recipe for regenerating them, not a backup.
 | `APPLE_TEAM_ID` | Apple Developer → Membership | Notarization |
 | `NETLIFY_AUTH_TOKEN` | Netlify → User settings → Applications | Web deploy |
 | `NETLIFY_SITE_ID` | Netlify → Site configuration (`647193fa-bdc5-41d1-8e8b-cffcf9a7d978`) | Web deploy |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect → Users and Access → Integrations → App Store Connect API (`ASC_KEY_P8` is the text of the `.p8` file) | iPhone builds (TestFlight) |
+| `APNS_KEY_ID`, `APNS_KEY_P8` | Apple Developer → Certificates, IDs & Profiles → Keys, with "Apple Push Notifications service" (`APNS_KEY_P8` is the text of the `.p8` file) | Notifications on iPhones |
+| `GOOGLE_SERVICES_JSON` | Firebase console → Project settings → General → the Android app → `google-services.json` | Notifications on Android |
+| `FIREBASE_KEY_JSON` | Firebase console → Project settings → Service accounts → Generate new private key | Notifications on Android |
 | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Not set — no Windows cert yet | Optional |
 
 `GITHUB_TOKEN` is provided automatically; you never create it.
