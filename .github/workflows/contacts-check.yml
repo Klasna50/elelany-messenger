@@ -10,7 +10,7 @@ on:
         description: "android or iphone"
         default: iphone
       iphones:
-        description: "The iPhones"
+        description: "The iPhones. More to say: system, such as iOS-18"
         default: |
           [{ "machine": "macos-15", "phone": "iPhone (16 Pro|17|17 Pro)", "code": "HEAD" },
            { "machine": "macos-15", "phone": "SE", "code": "HEAD" },
@@ -122,7 +122,7 @@ jobs:
         run: |
           phone=$(xcrun simctl list devices available -j | node -e '
             const { devices } = JSON.parse(require("fs").readFileSync(0));
-            const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name));
+            const phones = Object.entries(devices).flatMap(([system, list]) => list.map((d) => ({ ...d, system: system.split(".").pop() }))).filter((d) => /^iPhone/.test(d.name) && d.system.startsWith("${{ matrix.system }}"));
             const wanted = phones.filter((d) => /^${{ matrix.phone }}$/.test(d.name)).pop() || phones.pop();
             console.error("Using", wanted.name, wanted.system);
             console.log(wanted.udid)')
