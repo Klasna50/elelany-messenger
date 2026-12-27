@@ -336,13 +336,27 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - CONTACT INFO is only what people enter themselves under "Edit profile" (about, phone, email). The address somebody signs in with is never shown. It has a table of its own, `contact_details`, because every signed-in account can read `profiles`; only people who share a chat or a group can read this one. Run `supabase/contact-details.sql` once on the live database. Until then the fields stay hidden and everything else works.
 - The profile closes by itself when a call begins or a notification is tapped. Otherwise it took the tap on "Accept" for one outside of it.
 
-## 2026-12-27 — calls on phones like WhatsApp's (v1.1.61)
+## 2026-12-27 — nine languages (v1.1.62)
+
+- Settings, first section "Language": English, German, Dutch, Turkish, Spanish, Italian, Korean, Japanese, Chinese (simplified), each under its own name. The app stays English until somebody chooses. The choice is kept per device (localStorage `elelany-language`), not in the account.
+- `src/language.ts` holds everything. The English words in the code are the keys: `t("Sign out")`, `t("{count} members", { count })`. `tAny` is for words that come from elsewhere, such as an error of the server. A language file is only loaded when chosen.
+- **New words:** wrap them in `t(…)` and add them to all eight files in `src/languages/`. `npm run build` stops when one is missing. Lists outside components keep the English words, typed `TextKey`, and are translated where they are shown; a `t(…)` outside a component would stay in the language the app started with.
+- Components in `memo`, and texts in `useMemo`, need `useLanguage()` to change at once.
+- What people write is never translated. Words the app itself writes into a message ("Answering …", "Forwarded", "Sticker", "Photo") are **saved in English** as before, so every reader gets them in their own language and older versions still understand them (`translateSavedHtml`, `translateSavedPreview`).
+- The desktop app's menus are outside the page: the page sends its words with `setWords` (electron/preload.cjs), `say(…)` in electron/main.cjs uses them. Until the page is loaded they are English.
+- Enter and Escape in the name fields wait while a Japanese, Korean or Chinese keyboard is still composing (`isComposing`).
+- Still English: notifications on phones (the server writes them and does not know the reader's language), the phones' own questions for camera, microphone and photos, and the names of stickers and animated emojis.
+- The translations are by Claude and have not been read by native speakers.
+
+## 2026-12-27 — calls on phones like WhatsApp's (v1.1.63)
 - ON PHONES a call fills the screen (`src/CallScreen.tsx`); computers keep their window in `src/App.tsx`. The `<audio>` stands outside of both, so a change of layout does not cut the sound. Pictures are drawn from single tracks, never from the call's streams, so there is no sound in them.
 - "Make the call small" (and Android's back button) puts the chats in front and leaves a tile that leads back (`callSmall`).
-- CAMERA IN A VOICE CALL: the track joins the SAME `MediaStream` as the sound, and a new offer goes out. Versions before 1.1.61 answer it, but play only the newest stream, so with a stream of its own the sound would stop there. If both offer in the same moment, the caller's offer counts (`ownCallRef`).
+- CAMERA IN A VOICE CALL: the track joins the SAME `MediaStream` as the sound, and a new offer goes out. Versions before 1.1.63 answer it, but play only the newest stream, so with a stream of its own the sound would stop there. If both offer in the same moment, the caller's offer counts (`ownCallRef`).
 - Whether the camera is on goes through a data channel (`state`, id 1), which older versions ignore. Do not go by `track.muted`: after a withdrawn offer Chrome leaves it on true although the picture runs.
 - LOST CONNECTION: the caller offers a new way every 9 seconds, and after 40 (`CALL_LOST_MS`) the call ends by itself. Before, it stayed open for ever, which in the background would keep the microphone.
 - ANDROID, BACKGROUND: `CallService` is a foreground service for microphone and camera, which Android only allows to begin while the app is in front, so `PhoneCall` tries again whenever the app comes back. It is started with `startService`, because with `startForegroundService` a call that ends in the same moment crashes the app. Android takes the camera away in the background, so a video call shrinks to a small window (picture in picture) and keeps it.
+- A HANG-UP reaches the other side through the call itself: when the `state` channel closes, the call ends there at once. In the background a page's timers run only once a minute, so the table alone could take that long.
+- MICROPHONE OR CAMERA TAKEN AWAY by the phone (an ordinary phone call, iPhone's background): `reopenWhenTaken` opens them again as soon as the app is in front, and puts the new track in the old one's place.
 - ANDROID, SOUND: the web view turns the speaker on when it opens the microphone, whatever was set before. `CallSound` sets the place again after that and whenever Android reports a change. Order: headset, then the ear for voice and the speaker for video, until somebody chooses.
 - IPHONE, BACKGROUND: `audio` in `UIBackgroundModes` is enough for microphone and sound of a page (bugs.webkit.org/show_bug.cgi?id=233419). The camera rests meanwhile. An ordinary phone call that comes in ends it, that is the price of having no CallKit.
 - IPHONE, SOUND: the button only shows where the page itself can choose (`setSinkId`, several outputs). `AVAudioSession` from the app does not reach the page's sound (developer.apple.com/forums/thread/821942), and up to some iOS 26 versions `setSinkId` changed nothing in voice calls (bugs.webkit.org/show_bug.cgi?id=320087).

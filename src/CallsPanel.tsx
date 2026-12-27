@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { callText, callTimeText, isMissedCall, type CallEntry } from "./calls";
+import { t } from "./language";
 
 /** The Calls page of the phone's main screen. */
 export function CallsPanel<Chat extends { displayName: string }>({
@@ -21,7 +22,7 @@ export function CallsPanel<Chat extends { displayName: string }>({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col md:hidden">
-      <h1 className="px-5 pb-3 pt-5 text-[25px] font-semibold tracking-tight text-slate-900">Calls</h1>
+      <h1 className="px-5 pb-3 pt-5 text-[25px] font-semibold tracking-tight text-slate-900">{t("Calls")}</h1>
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-[var(--below-tab-bar)]">
         {rows?.map(({ call, chat }) => (
@@ -44,7 +45,7 @@ export function CallsPanel<Chat extends { displayName: string }>({
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--accent-700)] disabled:opacity-40"
               onClick={() => onCall(chat, call.mode)}
               disabled={calling}
-              aria-label={call.mode === "video" ? `Video call ${chat.displayName}` : `Voice call ${chat.displayName}`}
+              aria-label={call.mode === "video" ? t("Video call {name}", { name: chat.displayName }) : t("Voice call {name}", { name: chat.displayName })}
             >
               {call.mode === "video" ? <CallVideoIcon /> : <CallPhoneIcon />}
             </button>
@@ -54,10 +55,10 @@ export function CallsPanel<Chat extends { displayName: string }>({
         {rows?.length ? null : (
           <div className="rounded-2xl bg-white p-4 text-[15px] text-slate-500">
             {rows
-              ? "No calls yet. Open a chat and tap the phone or the camera at the top."
+              ? t("No calls yet. Open a chat and tap the phone or the camera at the top.")
               : failed
-                ? "The calls could not be loaded. Please check your connection."
-                : "Loading calls…"}
+                ? t("The calls could not be loaded. Please check your connection.")
+                : t("Loading calls…")}
           </div>
         )}
       </div>

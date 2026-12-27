@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { t } from "./language";
 
 const SPEEDS = [1, 1.5, 2];
 
@@ -54,7 +55,7 @@ export function VideoPlayer({ url, onFail }: { url: string; onFail: () => void }
       {!playing ? (
         <button
           type="button"
-          aria-label="Play"
+          aria-label={t("Play")}
           onClick={toggle}
           className="absolute left-1/2 top-1/2 flex h-[72px] w-[72px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-slate-600 shadow-lg"
         >
@@ -63,13 +64,13 @@ export function VideoPlayer({ url, onFail }: { url: string; onFail: () => void }
       ) : null}
 
       <div className="absolute bottom-3 left-1/2 flex w-[min(340px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2 rounded-xl bg-white/80 px-2 text-[14px] tabular-nums text-slate-800 shadow backdrop-blur">
-        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle} className="flex h-11 w-9 shrink-0 items-center justify-center">
+        <button type="button" aria-label={playing ? t("Pause") : t("Play")} onClick={toggle} className="flex h-11 w-9 shrink-0 items-center justify-center">
           <PlayIcon playing={playing} size={20} />
         </button>
         <span>{clock(time)}</span>
         <input
           type="range"
-          aria-label="Position"
+          aria-label={t("Position")}
           min={0}
           max={Number.isFinite(duration) && duration ? duration : 1}
           step={0.05}
@@ -83,7 +84,7 @@ export function VideoPlayer({ url, onFail }: { url: string; onFail: () => void }
           style={{ accentColor: "#334155" }}
         />
         <span>{clock(duration)}</span>
-        <button type="button" title="Playback speed" aria-label={`Playback speed ${speed}`} onClick={changeSpeed} className="h-11 w-10 shrink-0 text-slate-600">
+        <button type="button" title={t("Playback speed")} aria-label={t("Playback speed {speed}", { speed })} onClick={changeSpeed} className="h-11 w-10 shrink-0 text-slate-600">
           {speed}×
         </button>
       </div>

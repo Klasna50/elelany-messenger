@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { SystemBars, SystemBarsStyle } from "@capacitor/core";
 import { CallPhoneIcon } from "./callIcons";
+import { t, type TextKey } from "./language";
 import type { CallSound, SoundPlace } from "./phoneCall";
 import { isPhoneApp } from "./platform";
 import { usePressOutside } from "./pressOutside";
@@ -29,7 +30,8 @@ const SOUND: Record<SoundPlace["kind"], ReactNode> = {
   bluetooth: <path d="m7 7.5 10 9-5 4.5V3l5 4.5-10 9" />,
   headphones: <path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3M4.5 14h2A1.5 1.5 0 0 1 8 15.5v3A1.5 1.5 0 0 1 6.5 20H6a1.5 1.5 0 0 1-1.5-1.5V14ZM19.5 14h-2a1.5 1.5 0 0 0-1.5 1.5v3a1.5 1.5 0 0 0 1.5 1.5h.500a1.5 1.5 0 0 0 1.5-1.5V14Z" />,
 };
-const SOUND_NAME = { speaker: "Speaker", earpiece: "Phone", bluetooth: "Bluetooth", headphones: "Headphones" };
+const SOUND_NAME: Record<Exclude<SoundPlace["kind"], "bluetooth">, TextKey> = { speaker: "Speaker", earpiece: "Phone", headphones: "Headphones" };
+const soundName = (kind: SoundPlace["kind"]) => (kind === "bluetooth" ? "Bluetooth" : t(SOUND_NAME[kind]));
 
 /** How long the talk has been going on, as 0:07 or 1:02:03. */
 function useTalkTime(since: number) {
@@ -230,7 +232,7 @@ export function CallScreen({
   }, [canHide, touches]);
 
   const line =
-    problem || (reconnecting ? "Reconnecting…" : talking ? time : status === "calling" ? "Calling…" : status === "connecting" ? "Connecting…" : video ? "Elelany video call" : "Elelany voice call");
+    problem || (reconnecting ? t("Reconnecting…") : talking ? time : status === "calling" ? t("Calling…") : status === "connecting" ? t("Connecting…") : video ? t("Elelany video call") : t("Elelany voice call"));
   const current = sound.places.find((place) => place.id === sound.current);
   const onlyTwo = sound.places.length === 2 && current;
   const pressSound = () => (onlyTwo ? onSound(sound.places.find((place) => place !== current)!.id) : setChoosingSound(true));
@@ -254,7 +256,7 @@ export function CallScreen({
           high="calc(env(safe-area-inset-top, 0px) + 72px)"
           low="calc(env(safe-area-inset-bottom, 0px) + 96px)"
           onTap={() => onSmall(false)}
-          label="Back to the call"
+          label={t("Back to the call")}
           className={`pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
         >
           {inside}
@@ -288,7 +290,7 @@ export function CallScreen({
         {status === "ringing" ? (
           <span className="w-11" />
         ) : (
-          <button type="button" aria-label="Make the call small" onClick={() => onSmall(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15">
+          <button type="button" aria-label={t("Make the call small")} onClick={() => onSmall(true)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15">
             {icon(<path d="m6 9.5 6 6 6-6" />, "h-6 w-6")}
           </button>
         )}
@@ -297,7 +299,7 @@ export function CallScreen({
           <div className="mt-0.5 text-[15px] tabular-nums text-white/80">{line}</div>
         </div>
         {myTrack && status !== "ringing" ? (
-          <button type="button" aria-label="Switch camera" onClick={onFlip} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15">
+          <button type="button" aria-label={t("Switch camera")} onClick={onFlip} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15">
             {icon(FLIP, "h-6 w-6")}
           </button>
         ) : (
@@ -312,7 +314,7 @@ export function CallScreen({
           high={`calc(env(safe-area-inset-top, 0px) + ${buttonsHidden ? 12 : 78}px)`}
           low={`calc(env(safe-area-inset-bottom, 0px) + ${buttonsHidden ? 16 : 116}px)`}
           onTap={() => setSwapped((value) => !value)}
-          label="Swap the pictures"
+          label={t("Swap the pictures")}
           className="h-[160px] w-[100px] overflow-hidden rounded-2xl bg-[#1b2c33] shadow-xl"
         >
           <Picture key={tile.id} track={tile} mirrored={tile === myTrack && mirrored} />
@@ -322,8 +324,8 @@ export function CallScreen({
       {status === "ringing" ? (
         <div className="absolute inset-x-0 bottom-0 flex justify-around bg-gradient-to-t from-black/55 to-transparent px-8 pb-[calc(env(safe-area-inset-bottom,0px)+40px)] pt-10">
           {[
-            { label: "Decline", color: "bg-[#f0284a]", press: onEnd, inside: <CallPhoneIcon className="h-8 w-8 rotate-[135deg]" /> },
-            { label: "Accept", color: "bg-[#1fa855]", press: onAccept, inside: video ? icon(CAMERA, "h-8 w-8") : <CallPhoneIcon className="h-8 w-8" /> },
+            { label: t("Decline"), color: "bg-[#f0284a]", press: onEnd, inside: <CallPhoneIcon className="h-8 w-8 rotate-[135deg]" /> },
+            { label: t("Accept"), color: "bg-[#1fa855]", press: onAccept, inside: video ? icon(CAMERA, "h-8 w-8") : <CallPhoneIcon className="h-8 w-8" /> },
           ].map(({ label, color, press, inside }) => (
             <div key={label} className="flex flex-col items-center gap-2 text-[15px]">
               <button type="button" aria-label={label} onClick={press} className={`flex h-[72px] w-[72px] items-center justify-center rounded-full transition active:scale-95 ${color}`}>
@@ -350,25 +352,25 @@ export function CallScreen({
                   className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px]"
                 >
                   {icon(SOUND[place.kind], "h-6 w-6 shrink-0")}
-                  <span className="min-w-0 flex-1 truncate">{place.name || SOUND_NAME[place.kind]}</span>
+                  <span className="min-w-0 flex-1 truncate">{place.name || soundName(place.kind)}</span>
                   {place.id === sound.current ? icon(<path d="m5 12.5 4.5 4.5L19 7.5" />, "h-5 w-5 shrink-0") : null}
                 </button>
               ))}
             </div>
           ) : null}
           <div className="flex w-full max-w-[360px] items-center justify-evenly rounded-[36px] bg-[#1b2a31]/90 px-2 py-2.5 shadow-xl">
-            <RoundButton label={myTrack ? "Camera off" : "Camera on"} lit={Boolean(myTrack)} onClick={onCamera}>
+            <RoundButton label={myTrack ? t("Camera off") : t("Camera on")} lit={Boolean(myTrack)} onClick={onCamera}>
               {icon(<>{CAMERA}{myTrack ? null : SLASH}</>)}
             </RoundButton>
             {sound.places.length > 1 ? (
-              <RoundButton label={onlyTwo ? "Speaker" : "Sound"} lit={current?.kind === "speaker"} onClick={pressSound}>
+              <RoundButton label={onlyTwo ? t("Speaker") : t("Sound")} lit={current?.kind === "speaker"} onClick={pressSound}>
                 {icon(SOUND[onlyTwo ? "speaker" : current?.kind || "speaker"])}
               </RoundButton>
             ) : null}
-            <RoundButton label={muted ? "Unmute" : "Mute"} lit={muted} onClick={onMute}>
+            <RoundButton label={muted ? t("Unmute") : t("Mute")} lit={muted} onClick={onMute}>
               {icon(<>{MIC}{muted ? SLASH : null}</>)}
             </RoundButton>
-            <RoundButton label="End call" className="bg-[#f0284a] text-white" onClick={onEnd}>
+            <RoundButton label={t("End call")} className="bg-[#f0284a] text-white" onClick={onEnd}>
               <CallPhoneIcon className="h-7 w-7 rotate-[135deg]" />
             </RoundButton>
           </div>
