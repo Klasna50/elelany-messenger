@@ -349,7 +349,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - The translations are by Claude and have not been read by native speakers.
 
 ## 2026-12-27 — chat names and video previews (v1.1.63)
-- CHAT NAMES, asked for by Klasna ("a little bigger and bold"): always bold, 17 px in the chat list (was 15, and bold only when unread or open) and 20 px above the open chat (was 16). An unread chat still stands out by its bold preview and its number.
+- CHAT NAMES, asked for by Klasna ("a little bigger and bold"): always bold, 16 px in the chat list (was 15, and bold only when unread or open) and 18 px above the open chat (was 16). In 1.1.63 they were 17 and 20, which Klasna found one size too large. An unread chat still stands out by its bold preview and its number.
 - VIDEOS SHOW A PICTURE with a play sign and their length, like in WhatsApp (`src/videoPreview.ts`). The sender's device takes it one second into the video and uploads it as `preview.jpg` beside the video. Its address, the video's size and length travel as `data-video-...` on the usual file card. Older versions drop these and show the card as before.
 - For videos without one (sent earlier, or by an older version) the receiving device takes the picture itself, one video after the other and only near the visible part of the chat. The box keeps 280 x 210 there, or the chat would jump. If a device cannot play the video, the box stays dark and shows the file's name.
 - SAFARI: play, pause and move at once made its engine give up on some MP4 files, so the video is only played if nothing has loaded after 1.5 seconds. The first picture is kept in case moving fails.

@@ -11876,7 +11876,7 @@ export default function App() {
                             <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={item.isGroup ? undefined : isUserOnline(item.otherUser?.id)} showPresence={!item.isGroup} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-2">
-                                <div className={`active-chat-title truncate text-[17px] font-bold leading-[22px] ${unread ? "text-slate-950" : "text-slate-900"}`}>
+                                <div className={`active-chat-title truncate text-[16px] font-bold leading-[21px] ${unread ? "text-slate-950" : "text-slate-900"}`}>
                                   {favoriteConversationIds.includes(item.conversation.id) ? "★ " : ""}{item.displayName}
                                 </div>
                                 {unread ? (
@@ -12463,7 +12463,7 @@ export default function App() {
 
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">
-                    <div className="open-chat-title truncate text-[20px] font-bold leading-[26px] text-slate-900">{activeTitle}</div>
+                    <div className="open-chat-title truncate text-[18px] font-bold leading-[24px] text-slate-900">{activeTitle}</div>
                     {activeIsGroup ? (
                       <button
                         type="button"
