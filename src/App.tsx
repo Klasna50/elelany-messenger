@@ -42,6 +42,7 @@ import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
+import { keepMenuInList, placeReactionPanel } from "./reactionPanel";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -543,6 +544,12 @@ function TwemojiText({ value, className = "" }: { value: string; className?: str
   return <span className={className}>{renderTextWithTwemoji(value)}</span>;
 }
 
+/** The emoji as the device itself draws it, as a picture that takes any size. */
+function ownEmojiPicture(emoji: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><text x="18" y="29" font-size="29" text-anchor="middle">${escapeHtml(emoji)}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]", loading = "lazy" }: { emoji: string; className?: string; loading?: "lazy" | "eager" }) {
   return (
     <img
@@ -561,7 +568,9 @@ function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[
           return;
         }
 
-        img.style.display = "none";
+        // Without a way to the pictures, the device's own emoji stands in.
+        const own = ownEmojiPicture(emoji);
+        if (img.src !== own) img.src = own;
       }}
     />
   );
@@ -2126,12 +2135,23 @@ function MessageBubble({
   const messageRootRef = useRef<HTMLDivElement | null>(null);
   const actionBarRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const bubbleColumnRef = useRef<HTMLDivElement | null>(null);
+  const reactionPanelRef = useRef<HTMLDivElement | null>(null);
 
   // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
-  // buttons below the message, and the id of whoever reacted shows their name.
+  // emojis and the buttons of the message, and the id of whoever reacted shows their name.
   const [tapped, setTapped] = useState("");
   const toggleTapped = (what: string) => setTapped((current) => (current === what ? "" : what));
   usePressOutside(tapped !== "", (target) => messageRootRef.current?.contains(target), () => setTapped(""), { alsoTaps: true });
+
+  const reactionsOpen = pickerOpen || (tapped === "message" && !actionsOpen);
+
+  // On every change of its size, too.
+  useLayoutEffect(() => {
+    const [panel, root, bubble, buttons] = [reactionPanelRef.current, messageRootRef.current, bubbleColumnRef.current, actionBarRef.current];
+    if (!reactionsOpen || !panel || !root || !bubble || !buttons) return;
+    placeReactionPanel({ panel, message: root, bubble, buttons, forFinger: tapped === "message", mine: message.sender_id === currentUserId });
+  }, [reactionsOpen, reactionCustomizeOpen, reactionEmojis.length, tapped]);
 
   const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
   const closePopups = () => {
@@ -2264,9 +2284,13 @@ function MessageBubble({
         messageRef?.(node);
       }}
       data-message-id={message.id}
-      className={`group my-2 flex flex-wrap items-start gap-2 max-md:relative ${mine ? "justify-end" : "justify-start"}`}
+      className={`group relative my-2 flex flex-wrap items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
-        if (onTouchScreen() && !isRepeatedTap() && !(event.target as Element).closest("a, button")) toggleTapped("message");
+        const byFinger = onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch";
+        if (byFinger && !isRepeatedTap() && !(event.target as Element).closest("a, button, [data-reaction-panel]")) {
+          setReactionCustomizeOpen(false);
+          toggleTapped("message");
+        }
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
@@ -2280,7 +2304,7 @@ function MessageBubble({
         </div>
       ) : null}
 
-      <div className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
+      <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
         {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500">{senderName}</div> : null}
 
         {isAnimatedEmojiOnlyMessage ? (
@@ -2328,7 +2352,7 @@ function MessageBubble({
         )}
 
         {reactions.length ? (
-          <div className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
+          <div data-reactions className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
             {reactions.map((reaction) => {
               const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
               const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
@@ -2403,53 +2427,74 @@ function MessageBubble({
           )}
 
           {!localPending ? (
-            <div ref={actionBarRef} className={`relative ${pickerOpen ? "max-md:static" : ""} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
+            <div ref={actionBarRef} className={`${reactionsOpen ? "" : "relative"} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
               <button
                 type="button"
                 onClick={() => {
                   setActionsOpen(false);
                   setPickerOpen((value) => !value);
                 }}
-                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700"
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
                 aria-label={t("Add reaction")}
                 title={t("Reaction")}
               >
                 <EmojiModernIcon />
               </button>
 
-              {/* The reaction panel opens to the right of the bar on both sides:
-                  on sent messages the bar now sits at the bubble's left edge, so
-                  opening leftward would run off the message area. A phone has no
-                  room on either side: there it opens above the bar, centred on the
-                  whole message row. */}
-              {pickerOpen ? (
-                <div className="absolute left-full top-1/2 z-30 ml-2 w-[324px] -translate-y-1/2 max-md:bottom-10 max-md:left-1/2 max-md:top-auto max-md:ml-0 max-md:-translate-x-1/2 max-md:translate-y-0 rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl">
+              {/* A finger gets the emojis with the tap on the message, a mouse with
+                  the button above. placeReactionPanel says where they stand. */}
+              {reactionsOpen ? (
+                <div
+                  ref={reactionPanelRef}
+                  data-reaction-panel
+                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[324px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
+                >
                   <div className="flex flex-wrap items-center gap-1">
                     {reactionEmojis.map((emoji) => (
                       <button
                         key={emoji}
                         type="button"
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50"
+                        aria-label={t("React with {emoji}", { emoji })}
+                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-9"
                         onClick={() => {
                           onReact(message.id, emoji);
+                          setTapped("");
                           setPickerOpen(false);
                           setActionsOpen(false);
                           setReactionCustomizeOpen(false);
                         }}
                       >
-                        <TwemojiImage emoji={emoji} className="h-[23px] w-[23px] shrink-0" />
+                        <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
                       </button>
                     ))}
 
                     <button
                       type="button"
-                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
+                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-9 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
                       title={t("Choose your quick reactions")}
                       aria-label={t("Choose your quick reactions")}
                     >
                       +
                     </button>
+
+                    {/* For a finger the pencil is here, where it is always in sight: the
+                        buttons below a long message can lie behind the message box. */}
+                    {editable ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closePopups();
+                          setTapped("");
+                          onStartEdit(message);
+                        }}
+                        className="hidden h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 touch:inline-flex [&_svg]:h-5 [&_svg]:w-5"
+                        aria-label={t("Edit message")}
+                        title={t("Edit message")}
+                      >
+                        <MessageEditMiniIcon />
+                      </button>
+                    ) : null}
                   </div>
 
                   {reactionCustomizeOpen ? (
@@ -2499,7 +2544,7 @@ function MessageBubble({
                     setPickerOpen(false);
                     onStartEdit(message);
                   }}
-                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700"
+                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
                   aria-label={t("Edit message")}
                   title={t("Edit message")}
                 >
@@ -2521,7 +2566,7 @@ function MessageBubble({
               </button>
 
               {actionsOpen ? (
-                <div className="absolute bottom-full left-0 z-30 mb-2 min-w-[156px] overflow-hidden rounded-[18px] border border-emerald-100 bg-white shadow-xl">
+                <div ref={(menu) => menu && keepMenuInList(menu)} className="absolute bottom-full left-0 z-30 mb-2 w-max min-w-[156px] overflow-hidden rounded-[18px] border border-emerald-100 bg-white shadow-xl">
                   <button
                     type="button"
                     onClick={() => {
@@ -3676,6 +3721,8 @@ export default function App() {
     const handleMediaLoad = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
+      // Emojis to react with are for the message they belong to, which may stand further up. It must not jump away.
+      if (target.closest("[data-reaction-panel], [data-reactions]")) return;
       if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
