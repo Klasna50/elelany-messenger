@@ -1,11 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
+import { t } from "./language";
 import type { Profile } from "./types";
 
 const CALL_BUTTON = "inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-full text-[var(--accent-700)] transition hover:bg-[var(--accent-50)] disabled:opacity-40";
 const HEADING = "px-3 pb-1 pt-2 text-[12px] font-bold text-slate-400";
 
-const nameOf = (contact: Profile) => contact.display_name?.trim() || "User";
+const nameOf = (contact: Profile) => contact.display_name?.trim() || t("User");
 
 /** The heading a name stands under. Names that start with a digit or an emoji share "#". */
 const headingOf = (contact: Profile) => {
@@ -61,13 +62,13 @@ export function ContactsList({
                   {renderAvatar(contact, true)}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-medium text-slate-800">{nameOf(contact)}</span>
-                    <span className="mt-0.5 block truncate text-[13px] text-slate-500">{isOnline(contact) ? "Online" : "Offline"}</span>
+                    <span className="mt-0.5 block truncate text-[13px] text-slate-500">{isOnline(contact) ? t("Online") : t("Offline")}</span>
                   </span>
                 </button>
-                <button type="button" className={CALL_BUTTON} disabled={calling} onClick={() => onCall(contact, "voice")} aria-label={`Voice call ${nameOf(contact)}`}>
+                <button type="button" className={CALL_BUTTON} disabled={calling} onClick={() => onCall(contact, "voice")} aria-label={t("Voice call {name}", { name: nameOf(contact) })}>
                   <CallPhoneIcon />
                 </button>
-                <button type="button" className={CALL_BUTTON} disabled={calling} onClick={() => onCall(contact, "video")} aria-label={`Video call ${nameOf(contact)}`}>
+                <button type="button" className={CALL_BUTTON} disabled={calling} onClick={() => onCall(contact, "video")} aria-label={t("Video call {name}", { name: nameOf(contact) })}>
                   <CallVideoIcon />
                 </button>
               </div>
@@ -78,18 +79,18 @@ export function ContactsList({
 
       {sections.length ? null : (
         <div className="rounded-2xl bg-white p-4 text-[15px] text-slate-500">
-          {contacts.length ? "Nobody with that name." : "No contacts yet. Add somebody with their email address."}
+          {contacts.length ? t("Nobody with that name.") : t("No contacts yet. Add somebody with their email address.")}
         </div>
       )}
 
       {waiting.length && !search.trim() ? (
         <section>
-          <h2 className={`${HEADING} pt-4`}>Waiting for a reply</h2>
+          <h2 className={`${HEADING} pt-4`}>{t("Waiting for a reply")}</h2>
           <div className="space-y-2">
             {waiting.map(({ id, profile }) => (
               <div key={id} className="flex items-center gap-3 rounded-2xl bg-white/60 px-3 py-2.5 text-[15px] text-slate-500">
                 {renderAvatar(profile, false)}
-                <span className="min-w-0 truncate">{profile ? nameOf(profile) : "User"}</span>
+                <span className="min-w-0 truncate">{profile ? nameOf(profile) : t("User")}</span>
               </div>
             ))}
           </div>

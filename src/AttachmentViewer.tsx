@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AttachmentItem } from "./attachmentItems";
+import { t } from "./language";
 import { withDownloadName } from "./messageLinks";
 import { usePressOutside } from "./pressOutside";
 import type { MessageRow } from "./types";
@@ -201,12 +202,12 @@ export function AttachmentViewer(props: Props) {
     try {
       const nativeShare = desktop()?.shareFile;
       if (nativeShare) {
-        setNotice("Preparing…");
-        setNotice((await nativeShare(item.url, item.name)) ? "" : "This file could not be shared.");
+        setNotice(t("Preparing…"));
+        setNotice((await nativeShare(item.url, item.name)) ? "" : t("This file could not be shared."));
         return;
       }
       if (preparedShareRef.current?.key !== item.key) {
-        setNotice("Preparing…");
+        setNotice(t("Preparing…"));
         const blob = await loadFile();
         preparedShareRef.current = { key: item.key, file: new File([blob], item.name, { type: blob.type }) };
       }
@@ -215,20 +216,20 @@ export function AttachmentViewer(props: Props) {
     } catch (error) {
       const name = (error as Error).name;
       // Large files can take longer than the browser lets a click count for.
-      if (name === "NotAllowedError" && preparedShareRef.current?.key === item.key) setNotice("Ready. Press Share once more.");
-      else setNotice(name === "AbortError" ? "" : "This file could not be shared.");
+      if (name === "NotAllowedError" && preparedShareRef.current?.key === item.key) setNotice(t("Ready. Press Share once more."));
+      else setNotice(name === "AbortError" ? "" : t("This file could not be shared."));
     }
   };
 
   const draw = async () => {
     setPopup(null);
-    setNotice("Opening the drawing tools…");
+    setNotice(t("Opening the drawing tools…"));
     try {
       const picture = await loadFile();
       close();
       props.onDraw(picture);
     } catch {
-      setNotice("This picture could not be opened for drawing.");
+      setNotice(t("This picture could not be opened for drawing."));
     }
   };
 
@@ -265,64 +266,64 @@ export function AttachmentViewer(props: Props) {
         // The Mac app's window buttons float over the top of the page.
         style={{ paddingTop: onMacDesktop ? 34 : "max(6px, env(safe-area-inset-top))" }}
       >
-        <button type="button" className={TOP_BUTTON} title="Back" aria-label="Back" onClick={() => (allMediaOpen ? setAllMediaOpen(false) : close())}>
+        <button type="button" className={TOP_BUTTON} title={t("Back")} aria-label={t("Back")} onClick={() => (allMediaOpen ? setAllMediaOpen(false) : close())}>
           <Icon name="back" />
         </button>
         {allMediaOpen ? (
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pr-2">
-            <div className="truncate text-[17px] font-semibold">All media</div>
+            <div className="truncate text-[17px] font-semibold">{t("All media")}</div>
             <button type="button" aria-pressed={starredOnly} className={`${BOTTOM_BUTTON} ${starredOnly ? "!border-slate-800" : ""}`} onClick={() => setStarredOnly(!starredOnly)}>
-              Starred only
+              {t("Starred only")}
             </button>
           </div>
         ) : (
           <>
             <div className="hidden shrink-0 sm:block">{props.renderAvatar(message)}</div>
             <div className="min-w-0 flex-1 px-1.5 sm:px-2">
-              <div className="truncate text-[15px] font-semibold leading-5">{mine ? "You" : message.profiles?.display_name || "User"}</div>
+              <div className="truncate text-[15px] font-semibold leading-5">{mine ? t("You") : message.profiles?.display_name || t("User")}</div>
               <div className="truncate text-[12px] leading-4 text-slate-500 sm:text-[13px]">{props.formatTime(message.created_at)}</div>
             </div>
             {shareable ? (
-              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title="Share" aria-label="Share" onClick={() => void share()}>
+              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title={t("Share")} aria-label={t("Share")} onClick={() => void share()}>
                 <Icon name="share" />
               </button>
             ) : null}
             <div className="relative" data-popup>
-              <button type="button" className={TOP_BUTTON} title="More" aria-label="More" aria-expanded={popup === "more"} onClick={() => setPopup(popup === "more" ? null : "more")}>
+              <button type="button" className={TOP_BUTTON} title={t("More")} aria-label={t("More")} aria-expanded={popup === "more"} onClick={() => setPopup(popup === "more" ? null : "more")}>
                 <Icon name="more" />
               </button>
               {popup === "more" ? (
                 <div className="absolute right-0 top-full mt-1 w-[210px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-                  {zoomable && zoomStep < ZOOMS.length - 1 ? menuItem("Zoom in", () => setZoomStep(zoomStep + 1)) : null}
-                  {zoomable && zoomStep > 0 ? menuItem("Zoom out", () => setZoomStep(zoomStep - 1)) : null}
-                  {isImage ? menuItem("Rotate", () => setTurns(turns + 1)) : null}
-                  {menuItem("Quote", () => closeThen(props.onQuote))}
-                  {shareable ? menuItem("Share", () => void share(), "sm:hidden") : null}
-                  {isImage ? menuItem("Draw", () => void draw(), "sm:hidden") : null}
-                  {mine ? menuItem("Delete", () => { setPopup(null); props.onDelete(message); }, "sm:hidden") : null}
+                  {zoomable && zoomStep < ZOOMS.length - 1 ? menuItem(t("Zoom in"), () => setZoomStep(zoomStep + 1)) : null}
+                  {zoomable && zoomStep > 0 ? menuItem(t("Zoom out"), () => setZoomStep(zoomStep - 1)) : null}
+                  {isImage ? menuItem(t("Rotate"), () => setTurns(turns + 1)) : null}
+                  {menuItem(t("Quote"), () => closeThen(props.onQuote))}
+                  {shareable ? menuItem(t("Share"), () => void share(), "sm:hidden") : null}
+                  {isImage ? menuItem(t("Draw"), () => void draw(), "sm:hidden") : null}
+                  {mine ? menuItem(t("Delete"), () => { setPopup(null); props.onDelete(message); }, "sm:hidden") : null}
                   <div className="mt-1 truncate border-t border-slate-100 px-4 py-2 text-[13px] text-slate-500" title={item.name}>{item.name}</div>
                 </div>
               ) : null}
             </div>
             {mine ? (
-              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title="Delete" aria-label="Delete" onClick={() => props.onDelete(message)}>
+              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title={t("Delete")} aria-label={t("Delete")} onClick={() => props.onDelete(message)}>
                 <Icon name="trash" />
               </button>
             ) : null}
-            <button type="button" className={TOP_BUTTON} title={starred ? "Remove star" : "Star"} aria-label="Star" aria-pressed={starred} onClick={() => props.onToggleStar(messageId)}>
+            <button type="button" className={TOP_BUTTON} title={starred ? t("Remove star") : t("Star")} aria-label={t("Star")} aria-pressed={starred} onClick={() => props.onToggleStar(messageId)}>
               <span className={starred ? "text-amber-400" : ""}>
                 <Icon name="star" filled={starred} />
               </span>
             </button>
             {isImage ? (
-              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title="Draw" aria-label="Draw" onClick={() => void draw()}>
+              <button type="button" className={`${TOP_BUTTON} max-sm:hidden`} title={t("Draw")} aria-label={t("Draw")} onClick={() => void draw()}>
                 <Icon name="draw" />
               </button>
             ) : null}
-            <button type="button" className={TOP_BUTTON} title="Forward" aria-label="Forward" onClick={() => props.onForward(message)}>
+            <button type="button" className={TOP_BUTTON} title={t("Forward")} aria-label={t("Forward")} onClick={() => props.onForward(message)}>
               <Icon name="forward" />
             </button>
-            <a className={TOP_BUTTON} title="Download" aria-label="Download" href={withDownloadName(item.url, item.name)} download={item.name} target="_blank" rel="noopener noreferrer">
+            <a className={TOP_BUTTON} title={t("Download")} aria-label={t("Download")} href={withDownloadName(item.url, item.name)} download={item.name} target="_blank" rel="noopener noreferrer">
               <Icon name="download" />
             </a>
           </>
@@ -353,7 +354,7 @@ export function AttachmentViewer(props: Props) {
               ))}
             </div>
           ) : (
-            <div className="grid h-full place-items-center text-[15px] text-slate-500">No starred files in this chat yet.</div>
+            <div className="grid h-full place-items-center text-[15px] text-slate-500">{t("No starred files in this chat yet.")}</div>
           )}
         </div>
       ) : (
@@ -375,13 +376,13 @@ export function AttachmentViewer(props: Props) {
           {failed ? (
             <div className="grid h-full place-items-center px-6 text-center text-[16px] leading-6 text-slate-600">
               <div>
-                This file can't be shown here.
+                {t("This file can't be shown here.")}
                 <br />
-                Use the download button above to open it with another app.
+                {t("Use the download button above to open it with another app.")}
               </div>
             </div>
           ) : item.kind === "pdf" ? (
-            <Suspense fallback={<div className="grid h-full place-items-center text-[15px] text-slate-500">Opening…</div>}>
+            <Suspense fallback={<div className="grid h-full place-items-center text-[15px] text-slate-500">{t("Opening…")}</div>}>
               <PdfPages key={item.key} url={item.url} zoom={zoom} onFail={() => setFailed(true)} />
             </Suspense>
           ) : item.kind === "image" ? (
@@ -417,7 +418,7 @@ export function AttachmentViewer(props: Props) {
             <div role="status" className="absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-800 px-4 py-2 text-[14px] text-white shadow-lg">{notice}</div>
           ) : null}
 
-          {([[-1, "Previous", "back", "left-2"], [1, "Next", "next", "right-2"]] as const).map(([step, label, icon, side]) =>
+          {([[-1, t("Previous"), "back", "left-2"], [1, t("Next"), "next", "right-2"]] as const).map(([step, label, icon, side]) =>
             items[index + step] ? (
               <button
                 key={label}
@@ -439,9 +440,9 @@ export function AttachmentViewer(props: Props) {
           className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-300 bg-white px-2 pt-2 sm:flex-nowrap sm:px-3"
           style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}
         >
-          <button type="button" className={BOTTOM_BUTTON} onClick={() => setAllMediaOpen(true)}>All media</button>
+          <button type="button" className={BOTTOM_BUTTON} onClick={() => setAllMediaOpen(true)}>{t("All media")}</button>
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] max-sm:order-first max-sm:basis-full">
-            {props.loadingItems ? <span className="shrink-0 px-1 text-[13px] text-slate-400">Loading…</span> : null}
+            {props.loadingItems ? <span className="shrink-0 px-1 text-[13px] text-slate-400">{t("Loading…")}</span> : null}
             {items.map((entry) => (
               <button
                 key={entry.key}
@@ -461,8 +462,8 @@ export function AttachmentViewer(props: Props) {
           <div className="relative ml-auto shrink-0" data-popup>
             <button
               type="button"
-              title="Reaction"
-              aria-label="Reaction"
+              title={t("Reaction")}
+              aria-label={t("Reaction")}
               aria-expanded={popup === "react"}
               onClick={() => setPopup(popup === "react" ? null : "react")}
               className={`${BOTTOM_BUTTON} flex items-center gap-1 !px-2 [&>svg]:h-5 [&>svg]:w-5`}
@@ -476,7 +477,7 @@ export function AttachmentViewer(props: Props) {
                   <button
                     key={emoji}
                     type="button"
-                    aria-label={`React with ${emoji}`}
+                    aria-label={t("React with {emoji}", { emoji })}
                     aria-pressed={emoji === myReaction}
                     onClick={() => {
                       if (emoji === myReaction) props.onRemoveReaction(messageId);
@@ -491,9 +492,9 @@ export function AttachmentViewer(props: Props) {
               </div>
             ) : null}
           </div>
-          <button type="button" className={BOTTOM_BUTTON} onClick={() => closeThen(props.onReply)}>Reply</button>
+          <button type="button" className={BOTTOM_BUTTON} onClick={() => closeThen(props.onReply)}>{t("Reply")}</button>
           <button type="button" onClick={close} className="h-9 shrink-0 rounded-lg px-4 text-[15px] font-semibold text-white shadow-sm transition hover:brightness-95" style={{ background: "var(--accent-400, #fb923c)" }}>
-            Done
+            {t("Done")}
           </button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { supabase } from "./supabaseClient";
 
 /** What people choose to show about themselves. Mirrors supabase/contact-details.sql. */
@@ -25,5 +26,5 @@ export async function saveContactDetails(userId: string, details: ContactDetails
     updated_at: new Date().toISOString(),
   });
   if (error) console.error("Contact info could not be saved", error);
-  return error ? error.message || "Your contact info could not be saved." : "";
+  return error ? error.message || t("Your contact info could not be saved.") : "";
 }

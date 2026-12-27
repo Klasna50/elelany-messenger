@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getDocument, PDFWorker, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import PdfWorkerThread from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker";
+import { t } from "./language";
 
 // Drawn with pdf.js because phones have no built-in way to show a PDF inside a
 // page. Loaded only when someone opens a PDF (see AttachmentViewer).
@@ -60,7 +61,7 @@ function PdfPage({ pdf, number, width, startRatio }: { pdf: PDFDocumentProxy; nu
 
   return (
     <div ref={boxRef} className="mx-auto mb-3 bg-white shadow-md ring-1 ring-slate-200" style={{ width, height: width * ratio }}>
-      <canvas ref={canvasRef} aria-label={`Page ${number}`} role="img" className="block h-full w-full" />
+      <canvas ref={canvasRef} aria-label={t("Page {number}", { number })} role="img" className="block h-full w-full" />
     </div>
   );
 }
@@ -121,7 +122,7 @@ export default function PdfPages({ url, zoom, onFail }: { url: string; zoom: num
           <PdfPage key={index} pdf={pdf} number={index + 1} width={width} startRatio={firstRatio} />
         ))
       ) : (
-        <div className="grid h-full place-items-center text-[15px] text-slate-500">Opening…</div>
+        <div className="grid h-full place-items-center text-[15px] text-slate-500">{t("Opening…")}</div>
       )}
     </div>
   );
