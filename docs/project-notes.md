@@ -377,7 +377,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - IPHONE, BACKGROUND: `audio` in `UIBackgroundModes` is enough for microphone and sound of a page (bugs.webkit.org/show_bug.cgi?id=233419). The camera rests meanwhile. An ordinary phone call that comes in ends it, that is the price of having no CallKit.
 - IPHONE, SOUND: the button only shows where the page itself can choose (`setSinkId`, several outputs). `AVAudioSession` from the app does not reach the page's sound (developer.apple.com/forums/thread/821942), and up to some iOS 26 versions `setSinkId` changed nothing in voice calls (bugs.webkit.org/show_bug.cgi?id=320087).
 
-## 2026-12-27 — dark mode
+## 2026-12-27 — dark mode (v1.1.67)
 - Settings, "Appearance": Automatic (like the device, the default), Light, Dark. Kept on the device (`elelany-appearance`), `src/appearance.ts`.
 - HOW: Tailwind's names stand for variables in `src/index.css`, once light and once dark (`tailwind.config.js`). `bg-white` is a surface and turns dark, `text-white` stays white, `bg-slate-700` to `950` stay deep. So NEW SCREENS ARE DARK BY THEMSELVES as long as they use those names. No `#ffffff` or `rgba(255,…)` for surfaces: use `bg-white`, `bg-ground`, `bg-shade/5`, or `rgb(var(--surface))` and `rgb(var(--slate-700))` in the style block. `dark:` only for what that does not solve.
 - A screen that is dark in both, such as a call, gets the class `always-light-colors`: inside, the names keep their usual meaning.
@@ -385,7 +385,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - COLOURS IN MESSAGES are saved for a light bubble. `messageColorsOnDark` changes them only for showing, before the message is cleaned; what is stored or sent stays as it was. In the message box the same is done with CSS, because its HTML is what gets sent. Pasting drops white and light gray letters, or a text copied in the dark could not be read by others.
 - AROUND THE PAGE: `Appearance.java`, `Appearance.swift` and `nativeTheme` in `electron/main.cjs` are told the choice, so the keyboard, menus, start picture and `prefers-color-scheme` follow. They save it too, for the next start.
 
-## 2026-12-27 — calls on computers: a new window
+## 2026-12-27 — calls on computers: a new window (v1.1.67)
 - `src/CallWindow.tsx` fills the app's window. Full screen (button, F or a double click), a small window above the chats, the other person's picture above other apps, swapping the pictures, sharing the screen, choice of microphone, speaker and camera. An incoming call is a card in the corner and leaves the chats usable. Modelled on WhatsApp, FaceTime, Signal and Meet.
 - THE MAC APP moves its window with the upper 30 pixels, whatever lies above them. No button of the call may be there (`TOP`).
 - ONE PICTURE is sent at a time: the camera or the screen (`sendPicture`). The transceiver stays the same and only its track changes, because the other side shows its first video track. The `state` channel tells `camera`, `muted` and `screen`. `camera` is also true for a shared screen, so older versions show it.
@@ -394,9 +394,18 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - ABOVE OTHER APPS is the browser's picture in picture. Chrome leaves that window open when its `<video>` is taken away, so it is closed by hand.
 - TESTING in Electron: `--use-fake-ui-for-media-stream` gives a made-up screen and goes around the handler. Leave it out when the choice of screen is tested.
 
-## 2026-12-27 — emojis to react with
+## 2026-12-27 — emojis to react with (v1.1.67)
 
 - FAULT: the chat went to its end whenever a picture in it had loaded, and the emojis of the reaction panel are pictures too. So opening the panel at a message a little further up made both jump out of sight. `handleMediaLoad` leaves out `data-reaction-panel` and `data-reactions` now.
 - A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. The pencil of one's own messages stands in the row of emojis there (Klasna missed it, 2026-12-27). Anything else with a `button` or link under the finger keeps its own tap.
 - `src/reactionPanel.ts` measures where the panel fits. Before, it ran out of the list at short messages of one's own on computers. The "…" menu of such a message is moved to the left the same way. (Still open: on phones up to 376 px wide a photo or file is wider than the list, so the chat can be pulled sideways a little.)
 - Emoji pictures come from cdn.jsdelivr.net. If they cannot be loaded, the device's own emoji is drawn (`ownEmojiPicture`); before, there was an empty button.
+
+## 2026-12-27 — new screenshot editor (v1.1.67)
+- ASKED FOR BY KLASNA ("too old fashion"). `src/ScreenshotEditor.tsx` is the window, `src/screenshotMarks.ts` draws, `src/screenshotEditor.css` is its look. It also opens for "Draw" on a photo, on phones too. Always dark, with class names of its own, so neither accent colors nor a dark mode change it.
+- Every mark stays an object until the picture is finished, so it can be moved, recolored, resized or removed. Undo keeps lists of marks, not pictures. Cropping only remembers the area and can be widened again.
+- SIZES are pixels of the picture. `unit` turns a step of the slider into them, so that a line looks the same on a large photo and a small screenshot.
+- HIDE DETAILS makes squares of what lies below it, itself drawn from few pixels, and never smaller than 12: small squares around a line of text can be guessed. Selecting and cropping are drawn beside the canvas, so they can never get into the picture.
+- NUMBERS count by themselves, and count again when one is removed.
+- PHONES take a quick stroke for scrolling and swallowed the next tap, for example on a tool. `touchstart` on the picture is prevented for that, which needs a listener that is not passive (React's are).
+- CHOOSING THE AREA: `electron/snip.html` in the desktop app, `src/ScreenshotAreaPicker.tsx` in a browser. Both have "Whole screen" (Enter). A click without pulling no longer cancels.

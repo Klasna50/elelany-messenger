@@ -10,6 +10,8 @@ import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDa
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
+import { ScreenshotAreaPicker } from "./ScreenshotAreaPicker";
+import { ScreenshotEditor } from "./ScreenshotEditor";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -219,21 +221,6 @@ const ACCENT_EFFECTS: Array<{ id: AccentEffect; label: TextKey; helper: TextKey;
 type RichTextPicker = "textColor" | "overlayColor" | "textSize";
 type RichTextIconSize = "small" | "normal" | "large";
 type RichTextToolbarMode = "hidden" | "text" | "emoji" | "all";
-type ScreenshotEditorTool = "select" | "crop" | "pen" | "highlight" | "line" | "rectangle" | "arrow" | "text" | "eraser";
-type ScreenshotRect = { x: number; y: number; width: number; height: number };
-
-type ScreenshotPointerState = {
-  active: boolean;
-  mode: ScreenshotEditorTool;
-  startX: number;
-  startY: number;
-  lastX: number;
-  lastY: number;
-  baseImageData: ImageData | null;
-};
-
-const SCREENSHOT_PAINT_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#0ea5e9", "#6366f1", "#a855f7", "#ec4899", "#0f172a", "#ffffff"];
-
 const RICH_TEXT_ICON_SIZE_OPTIONS: Array<{ id: RichTextIconSize; label: TextKey; helper: TextKey }> = [
   { id: "small", label: "Small", helper: "Compact toolbar icons" },
   { id: "normal", label: "Normal", helper: "Balanced default size" },
@@ -2882,17 +2869,9 @@ export default function App() {
   const [attachmentStatus, setAttachmentStatus] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [isAttachmentDragOver, setIsAttachmentDragOver] = useState(false);
-  const [screenshotEditorOpen, setScreenshotEditorOpen] = useState(false);
+  /** The picture in the screenshot editor, empty when it is closed. */
   const [screenshotImage, setScreenshotImage] = useState("");
-  const [screenshotStatus, setScreenshotStatus] = useState("");
-  const [screenshotTool, setScreenshotTool] = useState<ScreenshotEditorTool>("select");
-  const [screenshotCrop, setScreenshotCrop] = useState<ScreenshotRect | null>(null);
-  const [screenshotBaseImage, setScreenshotBaseImage] = useState("");
-  const [screenshotHistory, setScreenshotHistory] = useState<string[]>([]);
-  const [screenshotPaintColor, setScreenshotPaintColor] = useState("#ef4444");
-  const [screenshotBrushSize, setScreenshotBrushSize] = useState(5);
-  const [screenshotSnippingActive, setScreenshotSnippingActive] = useState(false);
-  const [screenshotSnipRect, setScreenshotSnipRect] = useState<ScreenshotRect | null>(null);
+  /** In a browser: the captured screen, while a part of it is chosen. */
   const [screenshotSnipSourceImage, setScreenshotSnipSourceImage] = useState("");
   const [sidebarWidth, setSidebarWidth] = useState(390);
   // Phones show one pane at a time: the chat list, or an open conversation.
@@ -2935,10 +2914,6 @@ export default function App() {
   const stickerPackInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const screenshotCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const screenshotPointerRef = useRef<ScreenshotPointerState | null>(null);
-  const screenshotSnipPointerRef = useRef<{ active: boolean; startX: number; startY: number } | null>(null);
-  const screenshotSnipStageRef = useRef<HTMLDivElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
@@ -3187,7 +3162,8 @@ export default function App() {
         newChatOpen ||
         groupComposerOpen ||
         chatSearchOpen ||
-        screenshotEditorOpen ||
+        screenshotImage ||
+        screenshotSnipSourceImage ||
         editingMessage ||
         openPicker ||
         richTextPicker !== null ||
@@ -3207,7 +3183,8 @@ export default function App() {
     newChatOpen,
     groupComposerOpen,
     chatSearchOpen,
-    screenshotEditorOpen,
+    screenshotImage,
+    screenshotSnipSourceImage,
     editingMessage,
     openPicker,
     richTextPicker,
@@ -3226,10 +3203,6 @@ export default function App() {
   const showRichTextTools = richTextToolbarMode === "text" || richTextToolbarMode === "all";
   const showEmojiSetTools = richTextToolbarMode === "emoji" || richTextToolbarMode === "all";
   const showAttachmentTool = richTextToolbarMode === "all";
-  const nativeScreenSnipAvailable = typeof window !== "undefined" && Boolean(
-    (window as unknown as { elelany?: { startScreenSnip?: unknown }; electronAPI?: { startScreenSnip?: unknown } }).elelany?.startScreenSnip ||
-    (window as unknown as { elelany?: { startScreenSnip?: unknown }; electronAPI?: { startScreenSnip?: unknown } }).electronAPI?.startScreenSnip
-  );
   const builtInStickers = useMemo<AnySticker[]>(
     () =>
       [...FLOWER_STICKERS, ...FLOWER_STICKERS_2, ...STICKERS].map((sticker) => ({
@@ -7926,91 +7899,6 @@ export default function App() {
     });
   };
 
-  const normalizeScreenshotRect = (startX: number, startY: number, endX: number, endY: number): ScreenshotRect => ({
-    x: Math.min(startX, endX),
-    y: Math.min(startY, endY),
-    width: Math.abs(endX - startX),
-    height: Math.abs(endY - startY),
-  });
-
-  const drawScreenshotSelectionOverlay = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, rect: ScreenshotRect) => {
-    if (rect.width <= 2 || rect.height <= 2) return;
-
-    ctx.save();
-    ctx.fillStyle = "rgba(15,23,42,0.38)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.clearRect(rect.x, rect.y, rect.width, rect.height);
-    ctx.strokeStyle = "#fb923c";
-    ctx.lineWidth = Math.max(2, Math.round(Math.min(canvas.width, canvas.height) * 0.002));
-    ctx.setLineDash([12, 8]);
-    ctx.strokeRect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2);
-    ctx.fillStyle = "rgba(251,146,60,0.95)";
-    ctx.fillRect(rect.x, Math.max(0, rect.y - 30), 146, 24);
-    ctx.font = "700 14px Lato, Arial, sans-serif";
-    ctx.fillStyle = "white";
-    ctx.fillText(`${Math.round(rect.width)} × ${Math.round(rect.height)}`, rect.x + 10, Math.max(18, rect.y - 13));
-    ctx.restore();
-  };
-
-  const drawScreenshotArrow = (ctx: CanvasRenderingContext2D, fromX: number, fromY: number, toX: number, toY: number, color: string, width: number) => {
-    const angle = Math.atan2(toY - fromY, toX - fromX);
-    const headLength = Math.max(18, width * 5);
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = width;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(fromX, fromY);
-    ctx.lineTo(toX, toY);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(toX, toY);
-    ctx.lineTo(toX - headLength * Math.cos(angle - Math.PI / 6), toY - headLength * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(toX - headLength * Math.cos(angle + Math.PI / 6), toY - headLength * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-
-  const rememberScreenshotHistory = (dataUrl?: string) => {
-    const current = dataUrl || screenshotCanvasRef.current?.toDataURL("image/png") || screenshotImage;
-    if (!current) return;
-    setScreenshotHistory((history) => [...history.slice(-17), current]);
-  };
-
-  const renderScreenshotCanvas = async (source = screenshotImage, crop?: ScreenshotRect | null) => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas || !source) return;
-
-    const image = await loadScreenshotImage(source);
-    canvas.width = Math.max(1, image.width);
-    canvas.height = Math.max(1, image.height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-    if (crop && crop.width > 6 && crop.height > 6) {
-      drawScreenshotSelectionOverlay(ctx, canvas, crop);
-    }
-  };
-
-  useEffect(() => {
-    if (!screenshotEditorOpen || !screenshotImage) return;
-    void renderScreenshotCanvas();
-  }, [screenshotEditorOpen, screenshotImage]);
-
-  const waitForNextPaint = () =>
-    new Promise<void>((resolve) => {
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-    });
-
   const captureAppDomSnapshotDataUrl = async () => {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
@@ -8018,7 +7906,7 @@ export default function App() {
     const clone = document.documentElement.cloneNode(true) as HTMLElement;
 
     clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-    clone.querySelectorAll("script, .screenshot-window-snipper, .screenshot-editor-canvas").forEach((node) => node.remove());
+    clone.querySelectorAll("script, .shot-editor").forEach((node) => node.remove());
 
     const clonedBody = clone.querySelector("body") as HTMLElement | null;
     if (clonedBody) {
@@ -8065,7 +7953,6 @@ export default function App() {
       throw new Error(t("Screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus(t("Choose the Elelany window if the system asks for screen permission."));
     let stream: MediaStream | null = null;
 
     try {
@@ -8108,7 +7995,6 @@ export default function App() {
       throw new Error(t("Full-screen screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus(t("Choose Entire Screen to snip outside the Elelany window."));
     let stream: MediaStream | null = null;
 
     try {
@@ -8175,26 +8061,6 @@ export default function App() {
   };
   void captureVisibleWindowDataUrl;
 
-  const cropScreenshotDataUrl = async (source: string, crop: ScreenshotRect, sourceCssWidth: number, sourceCssHeight: number) => {
-    const image = await loadScreenshotImage(source);
-    const scaleX = image.width / Math.max(1, sourceCssWidth);
-    const scaleY = image.height / Math.max(1, sourceCssHeight);
-    const sourceX = Math.max(0, Math.round(crop.x * scaleX));
-    const sourceY = Math.max(0, Math.round(crop.y * scaleY));
-    const sourceWidth = Math.max(1, Math.round(crop.width * scaleX));
-    const sourceHeight = Math.max(1, Math.round(crop.height * scaleY));
-
-    const outputCanvas = document.createElement("canvas");
-    outputCanvas.width = Math.min(sourceWidth, Math.max(1, image.width - sourceX));
-    outputCanvas.height = Math.min(sourceHeight, Math.max(1, image.height - sourceY));
-    const outputCtx = outputCanvas.getContext("2d");
-    if (!outputCtx) throw new Error(t("Could not crop screenshot."));
-    outputCtx.imageSmoothingEnabled = true;
-    outputCtx.imageSmoothingQuality = "high";
-    outputCtx.drawImage(image, sourceX, sourceY, outputCanvas.width, outputCanvas.height, 0, 0, outputCanvas.width, outputCanvas.height);
-    return outputCanvas.toDataURL("image/png");
-  };
-
   const openScreenshotCapture = async () => {
     if (!activeConversation) {
       setMessageActionStatus(t("Select a chat first before adding a screenshot."));
@@ -8203,15 +8069,8 @@ export default function App() {
 
     setOpenPicker(null);
     setRichTextPicker(null);
-    setScreenshotEditorOpen(false);
     setScreenshotImage("");
-    setScreenshotBaseImage("");
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotSnipRect(null);
     setScreenshotSnipSourceImage("");
-    setScreenshotSnippingActive(false);
     editingPhotoRef.current = false;
 
     const nativeSnippingWindow = window as unknown as {
@@ -8222,16 +8081,10 @@ export default function App() {
 
     if (!nativeScreenSnip) {
       try {
-        setScreenshotStatus(t("Choose a screen or window, then drag-select the area to capture."));
-        const fallbackImage = await captureWholeScreenDataUrl();
-        setScreenshotSnipSourceImage(fallbackImage);
-        setScreenshotSnipRect(null);
-        setScreenshotSnippingActive(true);
-        setScreenshotStatus(t("Drag to select the screenshot area."));
+        setScreenshotSnipSourceImage(await captureWholeScreenDataUrl());
       } catch (error) {
         console.error(error);
         const message = error instanceof Error ? error.message : t("Screenshot capture could not start in this browser preview.");
-        setScreenshotStatus("");
         setMessageActionStatus(message);
         window.setTimeout(() => setMessageActionStatus(""), 5200);
       }
@@ -8239,345 +8092,23 @@ export default function App() {
     }
 
     try {
-      setScreenshotStatus(t("Select any area of your screen. Press Esc to cancel."));
       const result = await nativeScreenSnip();
       const selectedImage = typeof result === "string" ? result : result?.dataUrl;
 
-      if (!selectedImage?.startsWith("data:image/")) {
-        setScreenshotStatus(t("Screenshot cancelled."));
-        window.setTimeout(() => setScreenshotStatus(""), 2200);
-        return;
-      }
-
-      setScreenshotImage(selectedImage);
-      setScreenshotBaseImage(selectedImage);
-      setScreenshotHistory([]);
-      setScreenshotCrop(null);
-      setScreenshotTool("pen");
-      setScreenshotEditorOpen(true);
-      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
+      if (selectedImage?.startsWith("data:image/")) setScreenshotImage(selectedImage);
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : t("Could not start native screen snipping.");
-      setScreenshotStatus("");
       setMessageActionStatus(message);
       window.setTimeout(() => setMessageActionStatus(""), 5200);
     }
   };
 
-  const getScreenshotSnipPoint = (event: React.PointerEvent<HTMLElement>) => {
-    const stage = screenshotSnipStageRef.current;
-    const bounds = stage?.getBoundingClientRect();
-
-    if (!bounds) {
-      return { x: Math.min(Math.max(event.clientX, 0), window.innerWidth), y: Math.min(Math.max(event.clientY, 0), window.innerHeight) };
-    }
-
-    return {
-      x: Math.min(Math.max(event.clientX - bounds.left, 0), bounds.width),
-      y: Math.min(Math.max(event.clientY - bounds.top, 0), bounds.height),
-    };
-  };
-
-  const finishScreenshotWindowSnip = async (selection: ScreenshotRect) => {
-    if (selection.width < 10 || selection.height < 10) {
-      setScreenshotSnipRect(null);
-      setScreenshotStatus(t("Drag a larger area to take a screenshot."));
-      return;
-    }
-
-    const stageBounds = screenshotSnipStageRef.current?.getBoundingClientRect();
-    const sourceImage = screenshotSnipSourceImage;
-    const sourceCssWidth = stageBounds?.width || window.innerWidth;
-    const sourceCssHeight = stageBounds?.height || window.innerHeight;
-
-    setScreenshotSnippingActive(false);
-    setScreenshotSnipRect(null);
-    setScreenshotSnipSourceImage("");
-    setScreenshotStatus(t("Preparing selected screenshot area…"));
-    await waitForNextPaint();
-
-    try {
-      if (!sourceImage) throw new Error(t("No screen image was captured. Try the screenshot button again."));
-      const selectedImage = await cropScreenshotDataUrl(sourceImage, selection, sourceCssWidth, sourceCssHeight);
-      setScreenshotImage(selectedImage);
-      setScreenshotBaseImage(selectedImage);
-      setScreenshotHistory([]);
-      setScreenshotCrop(null);
-      setScreenshotTool("pen");
-      setScreenshotEditorOpen(true);
-      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
-    } catch (error) {
-      console.error(error);
-      setScreenshotEditorOpen(false);
-      const message = error instanceof Error ? error.message : t("Could not capture the selected area.");
-      setMessageActionStatus(message);
-      window.setTimeout(() => setMessageActionStatus(""), 3600);
-    }
-  };
-
-  const handleScreenshotSnipPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!screenshotSnippingActive) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const point = getScreenshotSnipPoint(event);
-    screenshotSnipPointerRef.current = { active: true, startX: point.x, startY: point.y };
-    setScreenshotSnipRect({ x: point.x, y: point.y, width: 0, height: 0 });
-  };
-
-  const handleScreenshotSnipPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = screenshotSnipPointerRef.current;
-    if (!screenshotSnippingActive || !state?.active) return;
-    event.preventDefault();
-    const point = getScreenshotSnipPoint(event);
-    setScreenshotSnipRect(normalizeScreenshotRect(state.startX, state.startY, point.x, point.y));
-  };
-
-  const handleScreenshotSnipPointerUp = async (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = screenshotSnipPointerRef.current;
-    if (!screenshotSnippingActive || !state?.active) return;
-    event.preventDefault();
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    const point = getScreenshotSnipPoint(event);
-    screenshotSnipPointerRef.current = null;
-    await finishScreenshotWindowSnip(normalizeScreenshotRect(state.startX, state.startY, point.x, point.y));
-  };
-
-  const cancelScreenshotSnip = () => {
-    screenshotSnipPointerRef.current = null;
-    setScreenshotSnippingActive(false);
-    setScreenshotSnipRect(null);
-    setScreenshotSnipSourceImage("");
-    setScreenshotStatus("");
-  };
-
-  useEffect(() => {
-    if (!screenshotSnippingActive) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancelScreenshotSnip();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [screenshotSnippingActive]);
-
-  const getScreenshotCanvasPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.min(Math.max(((event.clientX - rect.left) / rect.width) * canvas.width, 0), canvas.width),
-      y: Math.min(Math.max(((event.clientY - rect.top) / rect.height) * canvas.height, 0), canvas.height),
-    };
-  };
-
-  const applyScreenshotCropFromRect = async (crop: ScreenshotRect, options: { makeBaseImage?: boolean; resetHistory?: boolean } = {}) => {
-    const { makeBaseImage = true, resetHistory = true } = options;
-    if (!screenshotImage || crop.width < 8 || crop.height < 8) {
-      setScreenshotStatus(t("Drag with your mouse first to choose an area."));
-      return;
-    }
-
-    const image = await loadScreenshotImage(screenshotImage);
-    const canvas = screenshotCanvasRef.current;
-    const scaleX = canvas ? image.width / canvas.width : 1;
-    const scaleY = canvas ? image.height / canvas.height : 1;
-    const sourceX = Math.max(0, Math.round(crop.x * scaleX));
-    const sourceY = Math.max(0, Math.round(crop.y * scaleY));
-    const sourceWidth = Math.max(1, Math.round(crop.width * scaleX));
-    const sourceHeight = Math.max(1, Math.round(crop.height * scaleY));
-
-    const outputCanvas = document.createElement("canvas");
-    outputCanvas.width = sourceWidth;
-    outputCanvas.height = sourceHeight;
-    const outputCtx = outputCanvas.getContext("2d");
-    if (!outputCtx) return;
-
-    outputCtx.imageSmoothingEnabled = true;
-    outputCtx.imageSmoothingQuality = "high";
-    outputCtx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
-
-    const nextImage = outputCanvas.toDataURL("image/png");
-    setScreenshotImage(nextImage);
-    if (makeBaseImage) setScreenshotBaseImage(nextImage);
-    if (resetHistory) setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotStatus(t("Selected area is ready. Use the Paint-style tools, then paste it into the composer."));
-  };
-
-  const handleScreenshotPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!screenshotImage) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const canvas = screenshotCanvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    const point = getScreenshotCanvasPoint(event);
-
-    if (!canvas || !ctx) return;
-
-    if (screenshotTool === "text") {
-      const text = window.prompt(t("Text to add on the screenshot:"));
-      if (!text?.trim()) return;
-      rememberScreenshotHistory(canvas.toDataURL("image/png"));
-      ctx.save();
-      ctx.font = `800 ${Math.max(18, screenshotBrushSize * 5)}px Lato, Arial, sans-serif`;
-      ctx.lineWidth = Math.max(3, screenshotBrushSize);
-      ctx.strokeStyle = "rgba(255,255,255,0.92)";
-      ctx.fillStyle = screenshotPaintColor;
-      ctx.strokeText(text.trim(), point.x, point.y);
-      ctx.fillText(text.trim(), point.x, point.y);
-      ctx.restore();
-      setScreenshotImage(canvas.toDataURL("image/png"));
-      setScreenshotStatus(t("Text added. You can keep editing or paste it into the composer."));
-      return;
-    }
-
-    const shouldRemember = !["select", "crop"].includes(screenshotTool);
-    if (shouldRemember) rememberScreenshotHistory(canvas.toDataURL("image/png"));
-
-    screenshotPointerRef.current = {
-      active: true,
-      mode: screenshotTool,
-      startX: point.x,
-      startY: point.y,
-      lastX: point.x,
-      lastY: point.y,
-      baseImageData: ctx.getImageData(0, 0, canvas.width, canvas.height),
-    };
-
-    if (screenshotTool === "select" || screenshotTool === "crop") {
-      setScreenshotCrop({ x: point.x, y: point.y, width: 0, height: 0 });
-    }
-  };
-
-  const handleScreenshotPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const state = screenshotPointerRef.current;
-    const canvas = screenshotCanvasRef.current;
-    if (!state?.active || !canvas) return;
-    const point = getScreenshotCanvasPoint(event);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    if (state.mode === "select" || state.mode === "crop") {
-      const nextCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      setScreenshotCrop(nextCrop);
-      if (state.baseImageData) ctx.putImageData(state.baseImageData, 0, 0);
-      drawScreenshotSelectionOverlay(ctx, canvas, nextCrop);
-      return;
-    }
-
-    if (["line", "rectangle", "arrow"].includes(state.mode)) {
-      if (state.baseImageData) ctx.putImageData(state.baseImageData, 0, 0);
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = screenshotBrushSize;
-      ctx.strokeStyle = screenshotPaintColor;
-
-      if (state.mode === "line") {
-        ctx.beginPath();
-        ctx.moveTo(state.startX, state.startY);
-        ctx.lineTo(point.x, point.y);
-        ctx.stroke();
-      }
-
-      if (state.mode === "rectangle") {
-        const rect = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-        ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
-      }
-
-      ctx.restore();
-
-      if (state.mode === "arrow") {
-        drawScreenshotArrow(ctx, state.startX, state.startY, point.x, point.y, screenshotPaintColor, screenshotBrushSize);
-      }
-
-      return;
-    }
-
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = state.mode === "highlight" ? Math.max(14, screenshotBrushSize * 4) : state.mode === "eraser" ? Math.max(14, screenshotBrushSize * 5) : screenshotBrushSize;
-    ctx.strokeStyle = state.mode === "highlight" ? "rgba(251,191,36,0.5)" : state.mode === "eraser" ? "#ffffff" : screenshotPaintColor;
-    ctx.beginPath();
-    ctx.moveTo(state.lastX, state.lastY);
-    ctx.lineTo(point.x, point.y);
-    ctx.stroke();
-    ctx.restore();
-
-    state.lastX = point.x;
-    state.lastY = point.y;
-  };
-
-  const handleScreenshotPointerUp = async (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const state = screenshotPointerRef.current;
-    const canvas = screenshotCanvasRef.current;
-    if (!state?.active || !canvas) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    screenshotPointerRef.current = null;
-
-    if (state.mode === "select") {
-      const point = getScreenshotCanvasPoint(event);
-      const finalCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      await applyScreenshotCropFromRect(finalCrop, { makeBaseImage: true, resetHistory: true });
-      return;
-    }
-
-    if (state.mode === "crop") {
-      const point = getScreenshotCanvasPoint(event);
-      const finalCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      setScreenshotCrop(finalCrop);
-      setScreenshotStatus(t("Crop area selected. Click Apply crop, or keep editing without applying it."));
-      return;
-    }
-
-    setScreenshotImage(canvas.toDataURL("image/png"));
-    setScreenshotStatus(t("Edit applied. You can keep editing or paste it into the composer."));
-  };
-
-  const applyScreenshotCrop = async () => {
-    if (!screenshotCrop || screenshotCrop.width < 8 || screenshotCrop.height < 8) {
-      setScreenshotStatus(t("Drag on the screenshot first to choose a crop area."));
-      return;
-    }
-
-    rememberScreenshotHistory();
-    await applyScreenshotCropFromRect(screenshotCrop, { makeBaseImage: false, resetHistory: false });
-  };
-
-  const undoScreenshotEdit = () => {
-    setScreenshotHistory((history) => {
-      const previous = history[history.length - 1];
-      if (!previous) return history;
-      setScreenshotImage(previous);
-      setScreenshotStatus(t("Last edit undone."));
-      return history.slice(0, -1);
-    });
-    setScreenshotCrop(null);
-  };
-
-  const clearScreenshotEdits = () => {
-    if (!screenshotBaseImage) return;
-    rememberScreenshotHistory();
-    setScreenshotImage(screenshotBaseImage);
-    setScreenshotCrop(null);
-    setScreenshotStatus(t("Edits cleared. The selected screenshot area is back to its original state."));
-  };
-
-  const pasteScreenshotToComposer = () => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas || !screenshotImage) return;
-    // Photos stay JPEG: as PNG they would be many times larger.
+  const pasteScreenshotToComposer = (dataUrl: string) => {
     const isPhoto = editingPhotoRef.current;
-    const dataUrl = isPhoto ? canvas.toDataURL("image/jpeg", 0.88) : canvas.toDataURL("image/png");
     const fileName = `${isPhoto ? "photo" : "screenshot"}-${new Date().toISOString().replace(/[:.]/g, "-")}.${isPhoto ? "jpg" : "png"}`;
     insertHtmlIntoEditor(buildScreenshotComposerHtml(dataUrl, fileName));
-    setScreenshotEditorOpen(false);
     setScreenshotImage("");
-    setScreenshotBaseImage("");
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotStatus("");
     setAttachmentStatus(isPhoto ? t("Photo added to composer. Click Send when ready.") : t("Screenshot added to composer. Click Send when ready."));
     window.setTimeout(() => setAttachmentStatus(""), 2400);
   };
@@ -10143,12 +9674,6 @@ export default function App() {
     });
     editingPhotoRef.current = true;
     setScreenshotImage(source);
-    setScreenshotBaseImage(source);
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotEditorOpen(true);
-    setScreenshotStatus(t("Draw on the photo, then paste it into the composer to send it."));
   };
 
   const pendingUploadsForActiveConversation = useMemo(
@@ -11157,12 +10682,6 @@ export default function App() {
             background-color: color-mix(in srgb, var(--accent-50) 76%, rgb(var(--surface))) !important;
             border-color: color-mix(in srgb, var(--accent-200) 86%, rgb(var(--surface))) !important;
           }
-        }
-
-        .elelany-lato .screenshot-editor-canvas {
-          touch-action: none;
-          cursor: crosshair;
-          image-rendering: auto;
         }
 
         .elelany-lato img[data-twemoji="true"],
@@ -13237,7 +12756,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
+                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotImage ? "rich-editor-active" : ""}`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
@@ -13246,7 +12765,7 @@ export default function App() {
                         void openScreenshotCapture();
                       }}
                       aria-label={t("Screenshot")}
-                      title={nativeScreenSnipAvailable ? t("Screenshot") : t("Screenshot")}
+                      title={t("Screenshot")}
                     >
                       <RichScreenshotIcon />
                     </button>
@@ -13960,222 +13479,25 @@ export default function App() {
           />
         ) : null}
 
-        {screenshotSnippingActive ? (
-          <div className="screenshot-window-snipper fixed inset-0 z-[95] select-none overflow-hidden bg-slate-950/90">
-            <div className="pointer-events-none absolute left-1/2 top-5 z-20 -translate-x-1/2 rounded-2xl border border-orange-100 bg-white/95 px-5 py-3 text-center shadow-2xl backdrop-blur">
-              <div className="text-[15px] font-black text-slate-900">{t("Drag to select screenshot area")}</div>
-              <div className="mt-0.5 text-[12px] font-semibold text-slate-500">{t("You can select anywhere from the captured screen preview. Release to open Paint editor. Press Esc to cancel.")}</div>
-            </div>
-            <button
-              type="button"
-              className="absolute right-5 top-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/95 text-slate-500 shadow-xl transition hover:bg-orange-50 hover:text-slate-900"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={cancelScreenshotSnip}
-              aria-label={t("Cancel screenshot selection")}
-            >
-              ✕
-            </button>
-            <div className="absolute inset-0 flex items-center justify-center p-3">
-              {screenshotSnipSourceImage ? (
-                <div
-                  ref={screenshotSnipStageRef}
-                  className="relative inline-block cursor-crosshair overflow-hidden rounded-[18px] border border-white/25 bg-slate-900 shadow-2xl"
-                  onPointerDown={handleScreenshotSnipPointerDown}
-                  onPointerMove={handleScreenshotSnipPointerMove}
-                  onPointerUp={handleScreenshotSnipPointerUp}
-                  onPointerCancel={handleScreenshotSnipPointerUp}
-                >
-                  <img
-                    src={screenshotSnipSourceImage}
-                    alt={t("Captured screen preview")}
-                    draggable={false}
-                    className="block max-h-[calc(100vh-24px)] max-w-[calc(100vw-24px)] select-none object-contain"
-                  />
-                  {screenshotSnipRect && screenshotSnipRect.width > 0 && screenshotSnipRect.height > 0 ? (
-                    <div
-                      className="pointer-events-none absolute rounded-[14px] border-2 border-orange-300 bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]"
-                      style={{
-                        left: screenshotSnipRect.x,
-                        top: screenshotSnipRect.y,
-                        width: screenshotSnipRect.width,
-                        height: screenshotSnipRect.height,
-                      }}
-                    >
-                      <div className="absolute -top-8 left-0 rounded-full bg-orange-300 px-3 py-1 text-[12px] font-black text-white shadow-lg">
-                        {Math.round(screenshotSnipRect.width)} × {Math.round(screenshotSnipRect.height)}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="rounded-3xl border border-orange-100 bg-white/95 px-6 py-5 text-center shadow-2xl">
-                  <div className="text-[15px] font-black text-slate-900">{t("Preparing screenshot preview…")}</div>
-                  <div className="mt-1 text-[13px] font-semibold text-slate-500">{t("Choose Entire Screen if the system asks for permission.")}</div>
-                </div>
-              )}
-            </div>
-          </div>
+        {screenshotSnipSourceImage ? (
+          <ScreenshotAreaPicker
+            source={screenshotSnipSourceImage}
+            onPick={(picture) => {
+              setScreenshotSnipSourceImage("");
+              setScreenshotImage(picture);
+            }}
+            onCancel={() => setScreenshotSnipSourceImage("")}
+          />
         ) : null}
 
-        {screenshotEditorOpen ? (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm max-md:p-0">
-            <div className="flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[30px] max-md:h-full max-md:max-h-none max-md:rounded-none border border-orange-100 bg-white shadow-2xl">
-              <div className="flex items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 px-5 py-4 max-md:shrink-0 max-md:pt-[max(16px,env(safe-area-inset-top))]">
-                <div>
-                  <div className="text-[18px] font-black text-slate-900">{editingPhotoRef.current ? t("Draw on photo") : t("Screenshot Paint editor")}</div>
-                  <div className="mt-0.5 text-[13px] font-medium text-slate-500 max-md:hidden">
-                    {t("Draw, mark, crop, add text, erase, undo, then paste into the composer.")}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-orange-100 bg-white text-slate-500 shadow-sm transition hover:bg-orange-50 hover:text-slate-900"
-                  onClick={() => {
-                    setScreenshotEditorOpen(false);
-                    setScreenshotImage("");
-                    setScreenshotBaseImage("");
-                    setScreenshotHistory([]);
-                    setScreenshotCrop(null);
-                  }}
-                  aria-label={t("Close screenshot editor")}
-                >
-                  ✕
-                </button>
-              </div>
-
-              {screenshotTool !== "select" ? (
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3 max-md:shrink-0">
-                  {/* On a phone the tools are one row that scrolls sideways. */}
-                  <div className="contents max-md:flex max-md:w-full max-md:gap-2 max-md:overflow-x-auto max-md:[&>*]:shrink-0">
-                  {([
-                    ["pen", "Pen"],
-                    ["highlight", "Highlighter"],
-                    ["line", "Line"],
-                    ["rectangle", "Rectangle"],
-                    ["arrow", "Arrow"],
-                    ["text", "Text"],
-                    ["eraser", "Eraser"],
-                    ["crop", "Crop"],
-                  ] as Array<[ScreenshotEditorTool, TextKey]>).map(([tool, label]) => (
-                    <button
-                      key={tool}
-                      type="button"
-                      className={`rounded-2xl border px-3 py-2 text-[13px] font-bold transition ${screenshotTool === tool ? "border-orange-200 bg-orange-50 text-orange-700 shadow-sm" : "border-slate-100 bg-white text-slate-600 hover:bg-slate-50"}`}
-                      onClick={() => {
-                        setScreenshotTool(tool);
-                        setScreenshotCrop(null);
-                        setScreenshotStatus(tool === "text" ? t("Click on the screenshot where you want to place text.") : tool === "crop" ? t("Drag over the area you want to keep, then click Apply crop.") : t("Ready."));
-                        void renderScreenshotCanvas();
-                      }}
-                    >
-                      {t(label)}
-                    </button>
-                  ))}
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotCrop}
-                    onClick={applyScreenshotCrop}
-                  >
-                    {t("Apply crop")}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotHistory.length}
-                    onClick={undoScreenshotEdit}
-                  >
-                    {t("Undo")}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotBaseImage}
-                    onClick={clearScreenshotEdits}
-                  >
-                    {t("Clear edits")}
-                  </button>
-                  </div>
-
-                  <div className="ml-auto flex flex-wrap items-center gap-2 rounded-2xl max-md:ml-0 max-md:gap-1.5 border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">{t("Color")}</span>
-                    {SCREENSHOT_PAINT_COLORS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={`h-6 w-6 rounded-full border shadow-sm transition ${screenshotPaintColor === color ? "scale-110 border-orange-300 ring-2 ring-orange-100" : "border-white hover:scale-105"}`}
-                        style={{ backgroundColor: color, "--swatch-color": color } as React.CSSProperties}
-                        onClick={() => setScreenshotPaintColor(color)}
-                        aria-label={t("Paint color {color}", { color })}
-                      />
-                    ))}
-                  </div>
-
-                  <label className="flex min-w-[190px] items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-3 py-2 text-[13px] font-bold text-slate-600">
-                    {t("Size")}
-                    <input
-                      type="range"
-                      min="2"
-                      max="18"
-                      step="1"
-                      value={screenshotBrushSize}
-                      onChange={(event) => setScreenshotBrushSize(Number(event.target.value))}
-                      className="w-24 accent-orange-400"
-                    />
-                    <span className="w-6 text-right text-[12px] text-slate-500">{screenshotBrushSize}</span>
-                  </label>
-                </div>
-              ) : null}
-
-              <div className="min-h-[300px] flex-1 overflow-auto bg-slate-100/70 p-4 max-md:min-h-0">
-                <div className="flex min-h-[300px] items-center justify-center rounded-[24px] border border-dashed border-slate-200 bg-white/70 p-3">
-                  {screenshotImage ? (
-                    <canvas
-                      ref={screenshotCanvasRef}
-                      className="screenshot-editor-canvas max-h-[68vh] max-w-full rounded-2xl bg-white shadow-lg"
-                      style={{ cursor: screenshotTool === "text" ? "text" : screenshotTool === "eraser" ? "cell" : "crosshair" }}
-                      onPointerDown={handleScreenshotPointerDown}
-                      onPointerMove={handleScreenshotPointerMove}
-                      onPointerUp={handleScreenshotPointerUp}
-                      onPointerCancel={handleScreenshotPointerUp}
-                    />
-                  ) : (
-                    <div className="max-w-md rounded-3xl bg-white p-6 text-center shadow-sm">
-                      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-600"><RichScreenshotIcon /></div>
-                      <div className="text-[16px] font-bold text-slate-800">{t("Preparing screenshot")}</div>
-                      <div className="mt-1 text-[13px] text-slate-500">{t("Select an area from the Elelany window first.")}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 max-md:shrink-0 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
-                <div className="text-[13px] font-medium text-slate-500">{screenshotStatus || t("Ready.")}</div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  {editingPhotoRef.current ? null : (
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-bold text-slate-600 transition hover:bg-slate-50"
-                    onClick={openScreenshotCapture}
-                  >
-                    {t("Retake")}
-                  </button>
-                  )}
-                  <button
-                    type="button"
-                    className="rounded-2xl bg-orange-300 px-4 py-2 text-[14px] font-bold text-white transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-                    disabled={!screenshotImage || screenshotTool === "select"}
-                    onClick={pasteScreenshotToComposer}
-                  >
-                    {t("Paste to composer")}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+        {screenshotImage ? (
+          <ScreenshotEditor
+            source={screenshotImage}
+            isPhoto={editingPhotoRef.current}
+            onClose={() => setScreenshotImage("")}
+            onRetake={() => void openScreenshotCapture()}
+            onDone={pasteScreenshotToComposer}
+          />
         ) : null}
 
         {forwardingMessage ? (

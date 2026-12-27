@@ -612,7 +612,7 @@ function answerScreenRequests(session) {
 // ---------------------------------------------------------------------
 
 ipcMain.handle("snip:get-image", () => pendingSnipImage);
-ipcMain.handle("snip:get-hint", () => [say("Drag to select an area"), say("Esc to cancel")]);
+ipcMain.handle("snip:get-words", () => ({ hint: say("Drag to select an area"), all: say("Whole screen"), cancel: say("Cancel") }));
 
 function showSnipOverlay(display, imageDataUrl) {
   return new Promise((resolve) => {
