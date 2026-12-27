@@ -66,7 +66,7 @@
     searchcontacts: () => [...document.querySelectorAll('input[aria-label="Search contacts"]')].find((e) => e.offsetParent),
     addcontact: () => button((label, text) => text === "Add contact +" || text === "Close ✕"),
     theiremail: () => [...document.querySelectorAll('input[placeholder="Their email address"]')].find((e) => e.offsetParent),
-    contactsbox: () => find.searchcontacts()?.closest(".overflow-y-auto"),
+    contactsbox: () => find.searchcontacts()?.parentElement.nextElementSibling,
     newpassword: () => document.querySelector('input[placeholder^="New password"]'),
     settingsbox: () => find.newpassword()?.closest(".overflow-y-auto"),
     signout: () => button((label, text) => text === "Sign out"),
