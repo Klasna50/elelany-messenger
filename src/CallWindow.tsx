@@ -590,7 +590,7 @@ export function CallWindow({
       ref={root}
       tabIndex={-1}
       data-call-window={ringing ? "ringing" : small ? "small" : "large"}
-      className={`fixed inset-0 z-50 select-none overflow-hidden text-white outline-none ${large ? "bg-[#0f191e]" : "pointer-events-none"} ${large && buttonsHidden ? "cursor-none" : ""}`}
+      className={`always-light-colors fixed inset-0 z-50 select-none overflow-hidden text-white outline-none ${large ? "bg-[#0f191e]" : "pointer-events-none"} ${large && buttonsHidden ? "cursor-none" : ""}`}
       onPointerMove={(event) => (event.movementX || event.movementY) && wake()}
       onPointerDown={(event) => {
         wake();
