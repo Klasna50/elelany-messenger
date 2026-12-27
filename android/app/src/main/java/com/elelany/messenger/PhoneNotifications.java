@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -59,7 +60,10 @@ public class PhoneNotifications extends Plugin {
 
     // What the page calls
 
-    /** Asks for permission the first time. Answers whether notifications are allowed, and with this phone's address. */
+    /**
+     * Asks for permission the first time. Answers whether notifications are allowed, with this phone's address, and whether
+     * it is one of Xiaomi's: those hide most notifications of a new app until somebody changes that, see XiaomiSwitches.tsx.
+     */
     @PluginMethod
     public void start(PluginCall call) {
         saved(getContext())
@@ -79,7 +83,7 @@ public class PhoneNotifications extends Plugin {
     @PermissionCallback
     private void answerStart(PluginCall call) {
         boolean allowed = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
-        JSObject answer = new JSObject().put("allowed", allowed);
+        JSObject answer = new JSObject().put("allowed", allowed).put("xiaomi", "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER));
         if (!allowed) {
             call.resolve(answer);
             return;
@@ -141,10 +145,14 @@ public class PhoneNotifications extends Plugin {
         call.resolve();
     }
 
+    /** The phone's page about this app's notifications, or with "app" the one about everything else. */
     @PluginMethod
     public void openSettings(PluginCall call) {
+        String name = getContext().getPackageName();
         getActivity().startActivity(
-            new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
+            Boolean.TRUE.equals(call.getBoolean("app"))
+                ? new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", name, null))
+                : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, name)
         );
         call.resolve();
     }

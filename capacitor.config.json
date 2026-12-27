@@ -12,7 +12,8 @@
     },
     "SystemBars": {
       "style": "DEFAULT",
-      "initialViewportFitValueHint": "cover"
+      "initialViewportFitValueHint": "cover",
+      "insetsHandling": "css"
     }
   }
 }

@@ -19,12 +19,13 @@ export type PhoneNews = {
 };
 
 type PhoneNotificationsPlugin = {
-  /** Asks for permission the first time. `phone` is this phone's address at Apple or Google. */
-  start(options: { server: string; serverKey: string }): Promise<{ allowed: boolean; phone?: string }>;
+  /** Asks for permission the first time. `phone` is this phone's address at Apple or Google, `xiaomi` who made it. */
+  start(options: { server: string; serverKey: string }): Promise<{ allowed: boolean; phone?: string; xiaomi?: boolean }>;
   stop(): Promise<void>;
   setScreen(screen: PhoneScreen): Promise<void>;
   setUnread(unread: { count: number; chats: string[]; asOf: number }): Promise<void>;
-  openSettings(): Promise<void>;
+  /** The phone's page about this app's notifications. On Android `app` opens the one about everything else. */
+  openSettings(options?: { app: boolean }): Promise<void>;
   addListener(event: "tapped" | "arrived", listener: (news: PhoneNews) => void): Promise<PluginListenerHandle>;
 };
 
@@ -93,11 +94,13 @@ export function stopPhoneNotifications() {
 }
 
 export const openNotificationSettings = () => void plugin.openSettings();
+export const openAppSettings = () => void plugin.openSettings({ app: true });
 
 /**
  * Signs this phone up for notifications and keeps them in step with the app.
- * Answers whether they reach the phone, null while that is not known. Does
- * nothing on the website and on computers.
+ * Answers whether they reach the phone, null while that is not known, and
+ * whether it is one of Xiaomi's, which hide most of them at first. Does nothing
+ * on the website and on computers.
  */
 export function usePhoneNotifications({
   userId,
@@ -119,6 +122,7 @@ export function usePhoneNotifications({
   onArrived: (news: PhoneNews) => void;
 }) {
   const [state, setState] = useState<PhoneNotificationsState | null>(null);
+  const [onXiaomi, setOnXiaomi] = useState(false);
   const [visits, setVisits] = useState(0);
   const misses = useRef(0);
   const inFrontSince = useRef(0);
@@ -167,8 +171,9 @@ export function usePhoneNotifications({
     };
     plugin
       .start({ server: import.meta.env.VITE_SUPABASE_URL, serverKey: import.meta.env.VITE_SUPABASE_ANON_KEY })
-      .then(({ allowed, phone }) => {
+      .then(({ allowed, phone, xiaomi = false }) => {
         if (!current) return;
+        setOnXiaomi(xiaomi);
         if (!allowed) return setState("off");
         if (!phone) return tryLater();
         const details = `${userId} ${phone} ${lists}`;
@@ -203,5 +208,5 @@ export function usePhoneNotifications({
     void plugin.setUnread(unread);
   }, [ready, unread.asOf, unread.count, unreadChats]);
 
-  return state;
+  return { state, onXiaomi };
 }
