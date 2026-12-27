@@ -400,7 +400,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 ## 2026-12-27 — emojis to react with (v1.1.67)
 
 - FAULT: the chat went to its end whenever a picture in it had loaded, and the emojis of the reaction panel are pictures too. So opening the panel at a message a little further up made both jump out of sight. `handleMediaLoad` leaves out `data-reaction-panel` and `data-reactions` now.
-- A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. The pencil of one's own messages stands in the row of emojis there (Klasna missed it, 2026-12-27). Anything else with a `button` or link under the finger keeps its own tap.
+- A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. The pencil of one's own messages stands in the row of emojis there (Klasna missed it, 2026-12-27). The "…" menu has "Edit" as well there, not on computers (Klasna's wish), and is kept inside the list at the top too. Anything else with a `button` or link under the finger keeps its own tap.
 - `src/reactionPanel.ts` measures where the panel fits. Before, it ran out of the list at short messages of one's own on computers. The "…" menu of such a message is moved to the left the same way. (Still open: on phones up to 376 px wide a photo or file is wider than the list, so the chat can be pulled sideways a little.)
 - Emoji pictures come from cdn.jsdelivr.net. If they cannot be loaded, the device's own emoji is drawn (`ownEmojiPicture`); before, there was an empty button.
 
