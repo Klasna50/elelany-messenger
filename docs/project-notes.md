@@ -336,7 +336,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - CONTACT INFO is only what people enter themselves under "Edit profile" (about, phone, email). The address somebody signs in with is never shown. It has a table of its own, `contact_details`, because every signed-in account can read `profiles`; only people who share a chat or a group can read this one. Run `supabase/contact-details.sql` once on the live database. Until then the fields stay hidden and everything else works.
 - The profile closes by itself when a call begins or a notification is tapped. Otherwise it took the tap on "Accept" for one outside of it.
 
-## 2026-12-27 — nine languages (not released yet)
+## 2026-12-27 — nine languages (v1.1.62)
 
 - Settings, first section "Language": English, German, Dutch, Turkish, Spanish, Italian, Korean, Japanese, Chinese (simplified), each under its own name. The app stays English until somebody chooses. The choice is kept per device (localStorage `elelany-language`), not in the account.
 - `src/language.ts` holds everything. The English words in the code are the keys: `t("Sign out")`, `t("{count} members", { count })`. `tAny` is for words that come from elsewhere, such as an error of the server. A language file is only loaded when chosen.
