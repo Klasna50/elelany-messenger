@@ -114,6 +114,7 @@ final class ContactsWalk: XCTestCase {
         sees("the Contacts page opens", "Contacts")
         shot("02-contacts")
         let bar = page()?.places["messages"] ?? [110, 815]
+        reach("mira", in: "contactsbox", by: 80)
         press("mira")
         sees("a tap opens the profile", "Profile of Mira")
         shot("03-profile")
@@ -127,6 +128,7 @@ final class ContactsWalk: XCTestCase {
         write("mi")
         aboveKeyboard("Search contacts")
         shot("04-search")
+        reach("mira", in: "contactsbox", by: 80)
         press("mira")
         sees("a tap on somebody found opens the profile", "Profile of Mira")
         shot("05-profile-after-search")
@@ -189,6 +191,7 @@ final class ContactsWalk: XCTestCase {
         press("close", rest: 2)
 
         press("contacts")
+        reach("mira", in: "contactsbox", by: 80)
         press("mira")
         press("write", rest: 4)
         sees("Message opens the chat", "chat")

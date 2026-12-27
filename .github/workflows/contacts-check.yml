@@ -9,6 +9,13 @@ on:
       phones:
         description: "android or iphone"
         default: iphone
+      iphones:
+        description: "The iPhones"
+        default: |
+          [{ "machine": "macos-15", "phone": "iPhone (16 Pro|17|17 Pro)", "code": "HEAD" },
+           { "machine": "macos-15", "phone": "SE", "code": "HEAD" },
+           { "machine": "macos-26", "phone": "iPhone (16 Pro|17|17 Pro)", "code": "HEAD" },
+           { "machine": "xcode-27", "phone": "iPhone (16 Pro|17|17 Pro|18|18 Pro)", "code": "HEAD" }]
 
 permissions:
   contents: read
@@ -77,11 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { machine: macos-15, phone: "iPhone (16 Pro|17|17 Pro)", code: HEAD }
-          - { machine: macos-15, phone: SE, code: HEAD }
-          - { machine: macos-26, phone: "iPhone (16 Pro|17|17 Pro)", code: HEAD }
-          - { machine: xcode-27, phone: "iPhone (16 Pro|17|17 Pro|18|18 Pro)", code: HEAD }
+        include: ${{ fromJSON(inputs.iphones) }}
     steps:
       - uses: actions/checkout@v4
         with:
