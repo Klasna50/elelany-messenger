@@ -11796,8 +11796,8 @@ export default function App() {
 
             {contactProfile}
             {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
-                <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+                <div ref={settingsWindowRef} className="flex max-h-[min(86vh,100%)] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
                 {/* Header is a real flex row outside the scroll area, so scrolled
                     content can never show through or under it. */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
