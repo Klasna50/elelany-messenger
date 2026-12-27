@@ -8,6 +8,7 @@
   flex-direction: column;
   background: #15171c;
   color: #e7e9ee;
+  color-scheme: dark;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -76,6 +77,11 @@
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* In dark mode the accent color is a light one. */
+[data-theme="dark"] .shot-done {
+  color: #15171c;
 }
 
 /* Always the same height: the picture must not jump when the tool changes. */
