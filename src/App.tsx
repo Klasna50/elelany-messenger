@@ -27,6 +27,7 @@ import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
+import MacNotificationsHint from "./MacNotificationsHint";
 import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
@@ -12262,6 +12263,8 @@ export default function App() {
           </div>
 
           </div>
+
+          <MacNotificationsHint />
 
           <PhoneTabBar
             tab={phoneTab}

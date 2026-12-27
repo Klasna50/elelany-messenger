@@ -647,6 +647,7 @@ const words: Words = {
   "{count} members": "{count} üye",
   "On for messages, reactions and calls.": "Mesajlar, ifadeler ve aramalar için açık.",
   "Off. You can allow them in the phone's settings.": "Kapalı. Telefonun ayarlarından izin verebilirsiniz.",
+  "New messages will appear like this.": "Yeni mesajlar böyle görünecek.",
   "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "Mesajlar, tepkiler ve aramalar için. Simgedeki sayı için de Mac'inizin ayarlarından izin verilmelidir.",
   "Reacted {emoji} to: {message}": "{emoji} ile tepki verdi: {message}",
   "They cannot reach this phone right now.": "Şu anda bu telefona ulaşamıyorlar.",

@@ -480,7 +480,9 @@ function clearNotification(id) {
   if (shown) shown.notification.close();
 }
 
-ipcMain.on("elelany:notify", (_event, { id, title, subtitle, body, silent, news } = {}) => {
+ipcMain.on("elelany:notify", (_event, notification) => showNotification(notification));
+
+function showNotification({ id, title, subtitle, body, silent, news } = {}) {
   if (process.platform !== "darwin" || !id || !title) return;
   clearNotification(id);
   const notification = new Notification({
@@ -492,11 +494,11 @@ ipcMain.on("elelany:notify", (_event, { id, title, subtitle, body, silent, news 
   notification.on("click", () => {
     clearNotification(id);
     revealMainWindow();
-    mainWindow.webContents.send("elelany:notification-tapped", news);
+    if (news) mainWindow.webContents.send("elelany:notification-tapped", news);
   });
   shownNotifications.set(id, { notification, chat: news && news.chat });
   notification.show();
-});
+}
 
 ipcMain.on("elelany:clear-notifications", (_event, which) => {
   for (const [id, { chat }] of [...shownNotifications]) {
@@ -505,7 +507,11 @@ ipcMain.on("elelany:clear-notifications", (_event, which) => {
   }
 });
 
+// The Mac's page lists an app only once it has shown something, and that is also
+// what makes the Mac ask whether it may. If it may already, this is the proof.
 ipcMain.on("elelany:open-notification-settings", () => {
+  if (process.platform !== "darwin") return;
+  showNotification({ id: "sample", title: "Elelany", body: say("New messages will appear like this.") });
   void shell.openExternal("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.elelany.messenger");
 });
 

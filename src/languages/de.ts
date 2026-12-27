@@ -645,6 +645,7 @@ const words = {
   "{count} members": "{count} Mitglieder",
   "On for messages, reactions and calls.": "An für Nachrichten, Reaktionen und Anrufe.",
   "Off. You can allow them in the phone's settings.": "Aus. Du kannst sie in den Einstellungen des Telefons erlauben.",
+  "New messages will appear like this.": "Neue Nachrichten erscheinen so.",
   "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "Für Nachrichten, Reaktionen und Anrufe. Die Einstellungen deines Macs müssen sie erlauben, auch für die Zahl am Symbol.",
   "Reacted {emoji} to: {message}": "Hat mit {emoji} reagiert auf: {message}",
   "They cannot reach this phone right now.": "Sie können dieses Telefon gerade nicht erreichen.",

@@ -647,6 +647,7 @@ const words: Words = {
   "{count} members": "{count} leden",
   "On for messages, reactions and calls.": "Aan voor berichten, reacties en oproepen.",
   "Off. You can allow them in the phone's settings.": "Uit. Je kunt ze toestaan in de instellingen van de telefoon.",
+  "New messages will appear like this.": "Nieuwe berichten verschijnen zo.",
   "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "Voor berichten, reacties en oproepen. De instellingen van je Mac moeten ze toestaan, ook voor het getal op het pictogram.",
   "Reacted {emoji} to: {message}": "Reageerde met {emoji} op: {message}",
   "They cannot reach this phone right now.": "Ze kunnen deze telefoon nu niet bereiken.",
