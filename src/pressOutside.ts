@@ -12,6 +12,16 @@ function ignoreTap(event: PointerEvent) {
   target.addEventListener("touchcancel", onEnd);
 }
 
+/** How to leave the windows and menus that are open now, the newest last. */
+const openNow: Array<() => void> = [];
+
+/** For Android's back button. Says whether there was anything to leave. */
+export function leaveNewest() {
+  const leave = openNow[openNow.length - 1];
+  leave?.();
+  return Boolean(leave);
+}
+
 /**
  * Calls `leave` at the next press outside of what is open. It listens for the press
  * itself because an iPhone reports clicks only on buttons, links and the like.
@@ -23,23 +33,26 @@ export function usePressOutside(active: boolean, isInside: (target: Element) => 
 
   useEffect(() => {
     if (!active) return;
+    const leaveThis = () => latest.current.leave();
+    if (!alsoTaps) openNow.push(leaveThis);
     let pressed: PointerEvent | undefined;
 
     const onPress = (event: PointerEvent) => {
       pressed = latest.current.isInside(event.target as Element) ? undefined : event;
       if (!pressed || alsoTaps) return;
       if (event.pointerType !== "mouse") ignoreTap(event);
-      latest.current.leave();
+      leaveThis();
     };
     const onRelease = (event: PointerEvent) => {
       if (!pressed || Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) > 10) return;
       // Only once the tap has done its work: until then its target must not move.
-      window.setTimeout(() => latest.current.leave(), 60);
+      window.setTimeout(leaveThis, 60);
     };
 
     document.addEventListener("pointerdown", onPress, true);
     if (alsoTaps) document.addEventListener("pointerup", onRelease, true);
     return () => {
+      if (!alsoTaps) openNow.splice(openNow.indexOf(leaveThis), 1);
       document.removeEventListener("pointerdown", onPress, true);
       document.removeEventListener("pointerup", onRelease, true);
     };
