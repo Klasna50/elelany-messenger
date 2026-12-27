@@ -114,7 +114,7 @@ export function showVideoPreview(card: Element, name: string): void {
   card.setAttribute("style", `width:${size.width}px;`);
   const picture = document.createElement("img");
   if (poster) picture.setAttribute("src", poster);
-  picture.setAttribute("alt", poster ? `Video: ${name}` : "");
+  picture.setAttribute("alt", poster ? name : "");
   picture.setAttribute("width", String(size.width));
   picture.setAttribute("height", String(size.height));
   // Without a size from the sender the box stays as it is, or the chat would jump once the picture is there.

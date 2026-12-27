@@ -336,7 +336,19 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - CONTACT INFO is only what people enter themselves under "Edit profile" (about, phone, email). The address somebody signs in with is never shown. It has a table of its own, `contact_details`, because every signed-in account can read `profiles`; only people who share a chat or a group can read this one. Run `supabase/contact-details.sql` once on the live database. Until then the fields stay hidden and everything else works.
 - The profile closes by itself when a call begins or a notification is tapped. Otherwise it took the tap on "Accept" for one outside of it.
 
-## 2026-12-27 — chat names and video previews
+## 2026-12-27 — nine languages (v1.1.62)
+
+- Settings, first section "Language": English, German, Dutch, Turkish, Spanish, Italian, Korean, Japanese, Chinese (simplified), each under its own name. The app stays English until somebody chooses. The choice is kept per device (localStorage `elelany-language`), not in the account.
+- `src/language.ts` holds everything. The English words in the code are the keys: `t("Sign out")`, `t("{count} members", { count })`. `tAny` is for words that come from elsewhere, such as an error of the server. A language file is only loaded when chosen.
+- **New words:** wrap them in `t(…)` and add them to all eight files in `src/languages/`. `npm run build` stops when one is missing. Lists outside components keep the English words, typed `TextKey`, and are translated where they are shown; a `t(…)` outside a component would stay in the language the app started with.
+- Components in `memo`, and texts in `useMemo`, need `useLanguage()` to change at once.
+- What people write is never translated. Words the app itself writes into a message ("Answering …", "Forwarded", "Sticker", "Photo") are **saved in English** as before, so every reader gets them in their own language and older versions still understand them (`translateSavedHtml`, `translateSavedPreview`).
+- The desktop app's menus are outside the page: the page sends its words with `setWords` (electron/preload.cjs), `say(…)` in electron/main.cjs uses them. Until the page is loaded they are English.
+- Enter and Escape in the name fields wait while a Japanese, Korean or Chinese keyboard is still composing (`isComposing`).
+- Still English: notifications on phones (the server writes them and does not know the reader's language), the phones' own questions for camera, microphone and photos, and the names of stickers and animated emojis.
+- The translations are by Claude and have not been read by native speakers.
+
+## 2026-12-27 — chat names and video previews (v1.1.63)
 - CHAT NAMES, asked for by Klasna ("a little bigger and bold"): always bold, 17 px in the chat list (was 15, and bold only when unread or open) and 20 px above the open chat (was 16). An unread chat still stands out by its bold preview and its number.
 - VIDEOS SHOW A PICTURE with a play sign and their length, like in WhatsApp (`src/videoPreview.ts`). The sender's device takes it one second into the video and uploads it as `preview.jpg` beside the video. Its address, the video's size and length travel as `data-video-...` on the usual file card. Older versions drop these and show the card as before.
 - For videos without one (sent earlier, or by an older version) the receiving device takes the picture itself, one video after the other and only near the visible part of the chat. The box keeps 280 x 210 there, or the chat would jump. If a device cannot play the video, the box stays dark and shows the file's name.

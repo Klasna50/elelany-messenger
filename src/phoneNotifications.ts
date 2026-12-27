@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { useEffect, useRef, useState } from "react";
+import type { TextKey } from "./language";
 import { isPhoneApp } from "./platform";
 import { supabase } from "./supabaseClient";
 
@@ -33,7 +34,7 @@ type PhoneScreen = { chat: string; chatList: boolean; calls: boolean };
 type PhoneNotificationsState = "on" | "off" | "unreachable";
 
 /** For the settings. */
-export const notificationsText: Record<PhoneNotificationsState, string> = {
+export const notificationsText: Record<PhoneNotificationsState, TextKey> = {
   on: "On for messages, reactions and calls.",
   off: "Off. You can allow them in the phone's settings.",
   unreachable:

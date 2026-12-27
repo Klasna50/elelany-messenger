@@ -23,6 +23,23 @@ let tray = null;
 let pendingSnipImage = null;
 app.isQuitting = false;
 
+// The menus in the language chosen in the settings. The window sends its words
+// (src/languages/); the English ones are the keys, and none means English.
+let words = {};
+
+function say(text, values = {}) {
+  return (words[text] || text).replace(/\{(\w+)\}/g, (gap, name) => String(values[name] ?? gap));
+}
+
+ipcMain.on("elelany:set-words", (_event, next) => {
+  words = Object.fromEntries(Object.entries(next || {}).filter(([, value]) => typeof value === "string"));
+  if (process.platform === "darwin") buildAppMenu();
+  if (tray) {
+    setTrayMenu();
+    setTrayToolTip();
+  }
+});
+
 // ---------------------------------------------------------------------
 // Remember the window size/position across launches (and app updates).
 // The state file lives in userData, which survives an update, so the app
@@ -316,22 +333,22 @@ function createMainWindow() {
           });
         }
       } else {
-        template.push({ label: "No suggestions", enabled: false });
+        template.push({ label: say("No suggestions"), enabled: false });
       }
       template.push({ type: "separator" });
       template.push({
-        label: "Add to dictionary",
+        label: say("Add to dictionary"),
         click: () => mainWindow.webContents.session.addWordToSpellCheckerDictionary(misspelledWord),
       });
       template.push({ type: "separator" });
     }
 
     template.push(
-      { label: "Cut", role: "cut", enabled: editFlags.canCut },
-      { label: "Copy", role: "copy", enabled: editFlags.canCopy },
-      { label: "Paste", role: "paste", enabled: editFlags.canPaste },
+      { label: say("Cut"), role: "cut", enabled: editFlags.canCut },
+      { label: say("Copy"), role: "copy", enabled: editFlags.canCopy },
+      { label: say("Paste"), role: "paste", enabled: editFlags.canPaste },
       { type: "separator" },
-      { label: "Select All", role: "selectAll", enabled: editFlags.canSelectAll }
+      { label: words["Select all"] || "Select All", role: "selectAll", enabled: editFlags.canSelectAll }
     );
 
     Menu.buildFromTemplate(template).popup({ window: mainWindow });
@@ -372,16 +389,20 @@ function createTray() {
 
   const image = nativeImage.createFromPath(path.join(__dirname, "tray.png"));
   tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image);
-  tray.setToolTip("Elelany");
+  setTrayToolTip();
+  setTrayMenu();
 
-  const showApp = () => revealMainWindow();
+  tray.on("click", revealMainWindow);
+  tray.on("double-click", revealMainWindow);
+}
 
+function setTrayMenu() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Open Elelany", click: showApp },
+      { label: say("Open Elelany"), click: () => revealMainWindow() },
       { type: "separator" },
       {
-        label: "Quit Elelany",
+        label: say("Quit Elelany"),
         click: () => {
           app.isQuitting = true;
           app.quit();
@@ -389,9 +410,12 @@ function createTray() {
       },
     ])
   );
+}
 
-  tray.on("click", showApp);
-  tray.on("double-click", showApp);
+let unreadCount = 0;
+
+function setTrayToolTip() {
+  tray.setToolTip(unreadCount > 0 ? say("Elelany — {count} unread", { count: unreadCount }) : "Elelany");
 }
 
 // ---------------------------------------------------------------------
@@ -405,6 +429,7 @@ function createTray() {
 function setUnreadBadge(payload) {
   const data = payload && typeof payload === "object" ? payload : { count: payload };
   const count = Math.max(0, Math.floor(Number(data.count) || 0));
+  unreadCount = count;
 
   // macOS/Linux: native dock/launcher badge. Works in every state, including
   // while the window is hidden.
@@ -422,7 +447,7 @@ function setUnreadBadge(payload) {
       const img = nativeImage.createFromDataURL(data.overlayDataUrl);
       if (!img.isEmpty()) overlay = img;
     }
-    mainWindow.setOverlayIcon(overlay, count > 0 ? `${count} unread message${count === 1 ? "" : "s"}` : "");
+    mainWindow.setOverlayIcon(overlay, count > 0 ? say("Elelany — {count} unread", { count }) : "");
   }
 
   // The taskbar button vanishes when the window is hidden on Windows, so the
@@ -435,7 +460,7 @@ function setUnreadBadge(payload) {
       const base = nativeImage.createFromPath(path.join(__dirname, "tray.png"));
       if (!base.isEmpty()) tray.setImage(base);
     }
-    tray.setToolTip(count > 0 ? `Elelany — ${count} unread` : "Elelany");
+    setTrayToolTip();
   }
 }
 
@@ -456,6 +481,7 @@ ipcMain.handle("elelany:capture-window", async () => {
 // ---------------------------------------------------------------------
 
 ipcMain.handle("snip:get-image", () => pendingSnipImage);
+ipcMain.handle("snip:get-hint", () => [say("Drag to select an area"), say("Esc to cancel")]);
 
 function showSnipOverlay(display, imageDataUrl) {
   return new Promise((resolve) => {
@@ -621,12 +647,12 @@ function initAutoUpdater() {
 
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: "info",
-      buttons: ["Restart now", "Later"],
+      buttons: [say("Restart now"), say("Later")],
       defaultId: 0,
       cancelId: 1,
-      title: "Update ready",
-      message: `Elelany ${info.version} is ready to install.`,
-      detail: "Restart to finish updating. Otherwise it installs next time you quit.",
+      title: say("Update ready"),
+      message: say("Elelany {version} is ready to install.", { version: info.version }),
+      detail: say("Restart to finish updating. Otherwise it installs next time you quit."),
     });
 
     if (response === 0) {
@@ -755,6 +781,34 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+// Electron names these itself, in English. In another language they need words.
+const ROLE_WORDS = {
+  about: "About Elelany",
+  services: "Services",
+  hide: "Hide Elelany",
+  hideOthers: "Hide Others",
+  unhide: "Show All",
+  quit: "Quit Elelany",
+  close: "Close window",
+  undo: "Undo",
+  redo: "Redo",
+  cut: "Cut",
+  copy: "Copy",
+  paste: "Paste",
+  selectAll: "Select all",
+  reload: "Reload",
+  forceReload: "Force reload",
+  resetZoom: "Actual size",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  togglefullscreen: "Full screen",
+  toggleDevTools: "Developer tools",
+  minimize: "Minimize",
+  zoom: "Zoom",
+};
+
+const item = (role) => ({ role, label: words[ROLE_WORDS[role]] });
+
 function buildAppMenu() {
   const isMac = process.platform === "darwin";
 
@@ -764,63 +818,63 @@ function buildAppMenu() {
           {
             label: app.name,
             submenu: [
-              { role: "about" },
+              item("about"),
               {
-                label: "Check for Updates…",
+                label: say("Check for Updates…"),
                 click: () => autoUpdater.checkForUpdatesAndNotify().catch(() => undefined),
               },
               { type: "separator" },
-              { role: "services" },
+              item("services"),
               { type: "separator" },
-              { role: "hide" },
-              { role: "hideOthers" },
-              { role: "unhide" },
+              item("hide"),
+              item("hideOthers"),
+              item("unhide"),
               { type: "separator" },
-              { role: "quit" },
+              item("quit"),
             ],
           },
         ]
       : []),
     {
-      label: "File",
+      label: say("File"),
       submenu: isMac
-        ? [{ role: "close" }]
+        ? [item("close")]
         : [
             {
-              label: "Check for Updates…",
+              label: say("Check for Updates…"),
               click: () => autoUpdater.checkForUpdatesAndNotify().catch(() => undefined),
             },
             { type: "separator" },
-            { role: "quit" },
+            item("quit"),
           ],
     },
     {
-      label: "Edit",
+      label: say("Edit"),
       submenu: [
-        { role: "undo" },
-        { role: "redo" },
+        item("undo"),
+        item("redo"),
         { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
+        item("cut"),
+        item("copy"),
+        item("paste"),
+        item("selectAll"),
       ],
     },
     {
-      label: "View",
+      label: say("View"),
       submenu: [
-        { role: "reload" },
-        { role: "forceReload" },
+        item("reload"),
+        item("forceReload"),
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        item("resetZoom"),
+        item("zoomIn"),
+        item("zoomOut"),
         { type: "separator" },
-        { role: "togglefullscreen" },
-        { role: "toggleDevTools" },
+        item("togglefullscreen"),
+        item("toggleDevTools"),
       ],
     },
-    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
+    { label: say("Window"), submenu: [item("minimize"), item("zoom"), item("close")] },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

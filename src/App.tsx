@@ -3,6 +3,8 @@ import { App as PhoneApp } from "@capacitor/app";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
+import { dateText, membersText, t, tAny, useLanguage, type TextKey } from "./language";
+import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
@@ -47,7 +49,7 @@ type ChatListItem = {
   members: Profile[];
   lastMessage: MessageRow | null;
   displayName: string;
-  displayStatus: string;
+  memberCount: number;
   avatar: string;
   avatarUrl: string | null;
   isGroup: boolean;
@@ -67,7 +69,7 @@ type ChatRow = {
 
 type ChatSortOption = "recent" | "unread" | "az" | "groups" | "private";
 
-const CHAT_SORT_OPTIONS: Array<{ value: ChatSortOption; short: string; label: string }> = [
+const CHAT_SORT_OPTIONS: Array<{ value: ChatSortOption; short: TextKey; label: TextKey }> = [
   { value: "recent", short: "Recent", label: "Recent" },
   { value: "unread", short: "Unread", label: "Unread first" },
   { value: "az", short: "A–Z", label: "A–Z" },
@@ -141,7 +143,7 @@ type AccentTheme = "emerald" | "sky" | "violet" | "rose" | "amber" | "slate" | "
 type UiTextSize = "compact" | "normal" | "large";
 type AccentEffect = "plain" | "sunset" | "aurora" | "orchid" | "ocean" | "peach-glow" | "rose-milk" | "lavender-dream" | "mint-cream" | "golden-sand" | "sky-soft" | "coffee-cream" | "night-pearl" | "cherry-soft" | "mediterranean" | "spring-meadow" | "berry-cream" | "twilight" | "citrus" | "cotton-candy";
 
-const ACCENT_THEMES: Array<{ id: AccentTheme; label: string; swatch: string }> = [
+const ACCENT_THEMES: Array<{ id: AccentTheme; label: TextKey; swatch: string }> = [
   { id: "sky", label: "Sky", swatch: "#38bdf8" },
   { id: "emerald", label: "Emerald", swatch: "#34d399" },
   { id: "violet", label: "Violet", swatch: "#8b5cf6" },
@@ -175,13 +177,13 @@ const ACCENT_THEMES: Array<{ id: AccentTheme; label: string; swatch: string }> =
   { id: "burgundy", label: "Burgundy", swatch: "#9f1239" },
 ];
 
-const TEXT_SIZE_OPTIONS: Array<{ id: UiTextSize; label: string; helper: string }> = [
+const TEXT_SIZE_OPTIONS: Array<{ id: UiTextSize; label: TextKey; helper: TextKey }> = [
   { id: "compact", label: "Compact", helper: "Smaller UI text" },
   { id: "normal", label: "Normal", helper: "Current comfortable size" },
   { id: "large", label: "Large", helper: "Larger and easier to read" },
 ];
 
-const ACCENT_EFFECTS: Array<{ id: AccentEffect; label: string; helper: string; swatch: string; vars?: React.CSSProperties }> = [
+const ACCENT_EFFECTS: Array<{ id: AccentEffect; label: TextKey; helper: TextKey; swatch: string; vars?: React.CSSProperties }> = [
   { id: "plain", label: "Plain", helper: "Use the selected theme color", swatch: "var(--accent-400)" },
   { id: "sunset", label: "Sunset", helper: "Orange to purple glow", swatch: "linear-gradient(135deg, #fff7ed, #fed7aa, #ede9fe)", vars: { "--app-gradient-a": "#fff7ed", "--app-gradient-b": "#fed7aa", "--app-gradient-c": "#ede9fe" } as React.CSSProperties },
   { id: "aurora", label: "Aurora", helper: "Mint to sky softness", swatch: "linear-gradient(135deg, #ecfdf5, #ccfbf1, #dbeafe)", vars: { "--app-gradient-a": "#ecfdf5", "--app-gradient-b": "#ccfbf1", "--app-gradient-c": "#dbeafe" } as React.CSSProperties },
@@ -222,13 +224,13 @@ type ScreenshotPointerState = {
 
 const SCREENSHOT_PAINT_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#0ea5e9", "#6366f1", "#a855f7", "#ec4899", "#0f172a", "#ffffff"];
 
-const RICH_TEXT_ICON_SIZE_OPTIONS: Array<{ id: RichTextIconSize; label: string; helper: string }> = [
+const RICH_TEXT_ICON_SIZE_OPTIONS: Array<{ id: RichTextIconSize; label: TextKey; helper: TextKey }> = [
   { id: "small", label: "Small", helper: "Compact toolbar icons" },
   { id: "normal", label: "Normal", helper: "Balanced default size" },
   { id: "large", label: "Large", helper: "Bigger editor icons" },
 ];
 
-const RICH_TEXT_TOOLBAR_MODE_OPTIONS: Array<{ id: RichTextToolbarMode; label: string; helper: string }> = [
+const RICH_TEXT_TOOLBAR_MODE_OPTIONS: Array<{ id: RichTextToolbarMode; label: TextKey; helper: TextKey }> = [
   { id: "hidden", label: "Hide all", helper: "Only show the menu button" },
   { id: "text", label: "View text editor", helper: "Bold, lists, colors, highlight and size" },
   { id: "emoji", label: "View emoji set only", helper: "Sticker, animated emoji and emoji buttons" },
@@ -247,7 +249,7 @@ const UNREAD_BADGE_COLOR_VALUES: Record<UnreadBadgeColor, string> = {
   black: "#0f172a",
   green: "#16a34a",
 };
-const UNREAD_BADGE_COLOR_OPTIONS: Array<{ id: UnreadBadgeColor; label: string }> = [
+const UNREAD_BADGE_COLOR_OPTIONS: Array<{ id: UnreadBadgeColor; label: TextKey }> = [
   { id: "default", label: "Theme default" },
   { id: "red", label: "Red" },
   { id: "black", label: "Black" },
@@ -279,7 +281,7 @@ const RICH_TEXT_OVERLAY_COLORS = [
   "#e2e8f0",
 ];
 
-const RICH_TEXT_COLOR_LABELS: Record<string, string> = {
+const RICH_TEXT_COLOR_LABELS: Record<string, TextKey> = {
   "#0f172a": "Ink",
   "#475569": "Slate",
   "#dc2626": "Rose red",
@@ -302,10 +304,11 @@ const RICH_TEXT_COLOR_LABELS: Record<string, string> = {
 };
 
 function richTextColorLabel(color: string): string {
-  return RICH_TEXT_COLOR_LABELS[color.toLowerCase()] || color;
+  const label = RICH_TEXT_COLOR_LABELS[color.toLowerCase()];
+  return label ? t(label) : color;
 }
 
-const RICH_TEXT_SIZE_OPTIONS: Array<{ label: string; value: string; helper: string }> = [
+const RICH_TEXT_SIZE_OPTIONS: Array<{ label: string; value: string; helper: TextKey }> = [
   { label: "S", value: "14px", helper: "Small" },
   { label: "M", value: "18px", helper: "Normal" },
   { label: "L", value: "22px", helper: "Large" },
@@ -748,7 +751,7 @@ function AvatarCircle({
     <div className={`relative flex shrink-0 items-center justify-center overflow-visible rounded-full bg-slate-50 font-semibold text-slate-600 ${sizeClass}`}>
       <div className="h-full w-full overflow-hidden rounded-full">
         {imageUrl ? (
-          <img src={imageUrl} alt={label || "Avatar"} className="h-full w-full object-cover" />
+          <img src={imageUrl} alt={label || t("Avatar")} className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center">{initials(label)}</div>
         )}
@@ -758,8 +761,8 @@ function AvatarCircle({
         <span
           className={`absolute bottom-0 right-0 rounded-full border-2 border-white shadow-sm ${dotClass}`}
           style={{ backgroundColor: online ? "#22c55e" : "#cbd5e1" }}
-          title={online ? "Online" : "Offline"}
-          aria-label={online ? "Online" : "Offline"}
+          title={online ? t("Online") : t("Offline")}
+          aria-label={online ? t("Online") : t("Offline")}
         />
       ) : null}
     </div>
@@ -816,7 +819,7 @@ const FULL_EMOJIS = [
 
 type EmojiSection = {
   id: string;
-  label: string;
+  label: TextKey;
   emojis: string[];
 };
 
@@ -1165,15 +1168,48 @@ function shortenText(value: string, maxLength = 160): string {
   return `${clean.slice(0, maxLength).trim()}…`;
 }
 
-function getMessagePreviewText(message: MessageRow): string {
+// Some words of the app itself are saved within messages, always in English, so
+// that everybody can read them in their own language. This is where that happens.
+// The names and texts in there belong to people and stay as they are.
+const translateSavedName = (name: string) => (name === "You" || name === "User" ? t(name) : name);
+const translateSavedPreview = (text: string) =>
+  text === "Animated emoji" || text === "Sticker" || text === "Attachment" || text === "Photo" ? t(text) : text;
+
+function translateSavedHtml(html: string): string {
+  if (!/data-message-context=|data-forwarded-message=/i.test(html)) return html;
+  return html
+    .replace(
+      /(<div\b[^>]*data-message-context=[^>]*>(?:<img\b[^>]*>)?<div\b[^>]*><div\b[^>]*>)(Answering|Quoted) ([^<]*)(<\/div><div\b[^>]*>)([^<]*)/i,
+      (_all, start: string, kind: string, name: string, between: string, preview: string) =>
+        start +
+        t(kind === "Answering" ? "Answering {name}" : "Quoted {name}", { name: translateSavedName(name) }) +
+        between +
+        translateSavedPreview(preview)
+    )
+    .replace(/(<div\b[^>]*data-forwarded-message=[^>]*>↪ )Forwarded(?=<\/div>)/gi, (_all, start: string) => start + t("Forwarded"));
+}
+
+function wordForMessage(html: string) {
+  if (html.includes("data-animated-emoji=")) return "Animated emoji";
+  if (html.includes("data-sticker")) return "Sticker";
+  if (html.includes("data-attachment")) return "Attachment";
+  return "Message";
+}
+
+/** What a message says, in one line and in English, for saving it with an answer to it. */
+function getMessagePreviewToSave(message: MessageRow): string {
   const fileName = attachedFileName(message.body_html || "");
   if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(message.body_html || textToHtml(message.body_text)).trim() || message.body_text || "";
+  return raw ? shortenText(raw, 180) : wordForMessage(message.body_html || "");
+}
+
+function getMessagePreviewText(message: MessageRow): string {
+  const fileName = attachedFileName(message.body_html || "");
+  if (fileName) return `📎 ${shortenText(fileName, 180)}`;
+  const raw = htmlToText(translateSavedHtml(message.body_html || textToHtml(message.body_text))).trim() || message.body_text || "";
   if (raw) return shortenText(raw, 180);
-  if ((message.body_html || "").includes("data-animated-emoji=")) return "Animated emoji";
-  if ((message.body_html || "").includes("data-sticker")) return "Sticker";
-  if ((message.body_html || "").includes("data-attachment")) return "Attachment";
-  return "Message";
+  return t(wordForMessage(message.body_html || ""));
 }
 
 // Like getMessagePreviewText but KEEPS line breaks, capped to the first two
@@ -1183,7 +1219,7 @@ function getMessagePreviewText(message: MessageRow): string {
 function getMessagePreviewMultiline(message: MessageRow): string {
   const fileName = attachedFileName(message.body_html || "");
   if (fileName) return `📎 ${shortenText(fileName, 180)}`;
-  const raw = htmlToText(message.body_html || textToHtml(message.body_text)).trim();
+  const raw = htmlToText(translateSavedHtml(message.body_html || textToHtml(message.body_text))).trim();
   if (raw) {
     // Tidy spaces/tabs and blank-line runs, but preserve single line breaks.
     const cleaned = raw.replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n").trim();
@@ -1193,10 +1229,7 @@ function getMessagePreviewMultiline(message: MessageRow): string {
     if (lines.length > 2 || cleaned.length > preview.length) preview += "…";
     return preview;
   }
-  if ((message.body_html || "").includes("data-animated-emoji=")) return "Animated emoji";
-  if ((message.body_html || "").includes("data-sticker")) return "Sticker";
-  if ((message.body_html || "").includes("data-attachment")) return "Attachment";
-  return "Message";
+  return t(wordForMessage(message.body_html || ""));
 }
 
 // Pull a picture out of a message (attachment photo, screenshot, sticker or
@@ -1453,10 +1486,6 @@ function canDeleteSentMessage(message: MessageRow, currentUserId: string): boole
   return message.sender_id === currentUserId;
 }
 
-function formatWindowMinutes(ms: number): string {
-  return `${Math.round(ms / 60000)} minutes`;
-}
-
 function formatFileSize(bytes?: number): string {
   if (!bytes || Number.isNaN(bytes)) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -1533,7 +1562,7 @@ function buildPendingAttachmentHtml({
   const safeSize = escapeHtml(formatFileSize(fileSize));
   const safeType = escapeHtml(fileType || "file");
   const typeLabel = [safeType.split("/")[0].toUpperCase(), safeSize].filter(Boolean).join(" • ");
-  const statusText = error || (status === "error" ? "Upload failed" : "Uploading...");
+  const statusText = error || (status === "error" ? t("Upload failed") : t("Uploading..."));
   const statusColor = status === "error" ? "#dc2626" : "#0f766e";
   const statusIcon = status === "error" ? "⚠" : "⏳";
 
@@ -1602,12 +1631,9 @@ function saveStringList(key: string, items: string[]) {
 
 function formatDateTime(value: string): string {
   const date = new Date(value);
-  const dd = String(date.getDate()).padStart(2, "0");
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const yyyy = date.getFullYear();
   const hh = String(date.getHours()).padStart(2, "0");
   const min = String(date.getMinutes()).padStart(2, "0");
-  return `${dd}.${mm}.${yyyy}, ${hh}:${min}`;
+  return `${dateText(date)}, ${hh}:${min}`;
 }
 
 function initials(name: string | null | undefined): string {
@@ -1618,6 +1644,8 @@ function initials(name: string | null | undefined): string {
     .map((part) => part[0]?.toUpperCase())
     .join("") || "U";
 }
+
+const statusOf = (item: ChatListItem) => (item.isGroup ? membersText(item.memberCount) : t("Private conversation"));
 
 function chatListSignature(items: ChatListItem[]): string {
   return items
@@ -1642,7 +1670,7 @@ function getFriendlyErrorMessage(error: unknown): string {
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string") return message;
   }
-  return "Unknown error";
+  return t("Unknown error");
 }
 
 
@@ -1732,7 +1760,7 @@ function SplashScreen() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
       <div className="flex flex-col items-center gap-4">
         <div className="flex h-16 w-16 animate-pulse items-center justify-center rounded-3xl bg-orange-300 text-[28px] font-bold text-white shadow-lg">E</div>
-        <div className="text-[15px] font-medium text-slate-400">Loading Elelany…</div>
+        <div className="text-[15px] font-medium text-slate-400">{t("Loading Elelany…")}</div>
       </div>
     </div>
   );
@@ -1918,7 +1946,7 @@ function AuthScreen() {
     setStatus("");
 
     if (!email.trim() || !password.trim()) {
-      setStatus("Please enter email and password.");
+      setStatus(t("Please enter email and password."));
       return;
     }
 
@@ -1934,19 +1962,19 @@ function AuthScreen() {
       });
 
       if (!error && remember) saveRememberedEmail(email);
-      setStatus(error ? error.message : "Account created. Check your email if confirmation is enabled.");
+      setStatus(error ? tAny(error.message) : t("Account created. Check your email if confirmation is enabled."));
       return;
     }
 
     const error = await signIn(email.trim(), password);
-    setStatus(error ? error.message : "");
+    setStatus(error ? tAny(error.message) : "");
   };
 
   const sendPasswordReset = async () => {
     setStatus("");
 
     if (!email.trim()) {
-      setStatus("Type your email address above, then click 'Forgot password?' again.");
+      setStatus(t("Type your email address above, then click 'Forgot password?' again."));
       return;
     }
 
@@ -1956,8 +1984,8 @@ function AuthScreen() {
 
     setStatus(
       error
-        ? error.message
-        : "Reset link sent. Open the email, choose a new password, then sign in here with it. (Check spam if you don't see it.)"
+        ? tAny(error.message)
+        : t("Reset link sent. Open the email, choose a new password, then sign in here with it. (Check spam if you don't see it.)")
     );
   };
 
@@ -1967,18 +1995,18 @@ function AuthScreen() {
         <div className="mb-6">
           <div className="mb-2 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[19px] font-bold text-orange-600">E</div>
           <h1 className="text-[25px] font-semibold text-slate-900">Elelany Messenger</h1>
-          <p className="mt-1 text-slate-500">Private 1-to-1 chat starter</p>
+          <p className="mt-1 text-slate-500">{t("Private 1-to-1 chat starter")}</p>
         </div>
 
         <div className="mb-4 flex rounded-2xl bg-orange-50 p-1">
-          <button className={`flex-1 rounded-xl px-3 py-2 ${mode === "sign-in" ? "bg-white text-orange-700 shadow-sm" : "text-slate-500"}`} onClick={() => setMode("sign-in")}>Sign in</button>
-          <button className={`flex-1 rounded-xl px-3 py-2 ${mode === "sign-up" ? "bg-white text-orange-700 shadow-sm" : "text-slate-500"}`} onClick={() => setMode("sign-up")}>Sign up</button>
+          <button className={`flex-1 rounded-xl px-3 py-2 ${mode === "sign-in" ? "bg-white text-orange-700 shadow-sm" : "text-slate-500"}`} onClick={() => setMode("sign-in")}>{t("Sign in")}</button>
+          <button className={`flex-1 rounded-xl px-3 py-2 ${mode === "sign-up" ? "bg-white text-orange-700 shadow-sm" : "text-slate-500"}`} onClick={() => setMode("sign-up")}>{t("Sign up")}</button>
         </div>
 
         {mode === "sign-up" ? (
           <input
             className="mb-3 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-orange-200"
-            placeholder="Display name"
+            placeholder={t("Display name")}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
@@ -1986,7 +2014,7 @@ function AuthScreen() {
 
         <input
           className="mb-3 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-orange-200"
-          placeholder="Email"
+          placeholder={t("Email")}
           type="email"
           name="email"
           autoComplete="username"
@@ -1996,7 +2024,7 @@ function AuthScreen() {
 
         <input
           className="mb-3 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-orange-200"
-          placeholder="Password"
+          placeholder={t("Password")}
           type="password"
           name="password"
           autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
@@ -2018,8 +2046,8 @@ function AuthScreen() {
             }}
           />
           <span>
-            Remember my email on this device
-            <span className="block text-[12px] text-slate-400">You stay signed in until you sign out. Your password is never saved here.</span>
+            {t("Remember my email on this device")}
+            <span className="block text-[12px] text-slate-400">{t("You stay signed in until you sign out. Your password is never saved here.")}</span>
           </span>
         </label>
 
@@ -2027,7 +2055,7 @@ function AuthScreen() {
           className="w-full rounded-2xl bg-orange-300 px-4 py-3 font-semibold text-white hover:bg-orange-400 disabled:opacity-60"
           onClick={submit}
         >
-          {mode === "sign-in" ? "Sign in" : "Create account"}
+          {mode === "sign-in" ? t("Sign in") : t("Create account")}
         </button>
 
         {mode === "sign-in" ? (
@@ -2036,7 +2064,7 @@ function AuthScreen() {
             className="mt-3 w-full text-center text-[14px] font-medium text-slate-500 underline-offset-2 hover:text-orange-600 hover:underline"
             onClick={sendPasswordReset}
           >
-            Forgot password?
+            {t("Forgot password?")}
           </button>
         ) : null}
 
@@ -2188,13 +2216,14 @@ function MessageBubble({
   };
 
   const mine = message.sender_id === currentUserId;
-  const senderName = message.profiles?.display_name || "User";
+  const language = useLanguage();
+  const senderName = message.profiles?.display_name || t("User");
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const messageHtml = useMemo(
-    () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml)))),
-    [rawMessageHtml, videoPreviewVersion]
+    () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))))),
+    [rawMessageHtml, language, videoPreviewVersion]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
@@ -2293,7 +2322,7 @@ function MessageBubble({
         {reactions.length ? (
           <div className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
             {reactions.map((reaction) => {
-              const reactorName = reaction.user_id === currentUserId ? "Me" : reaction.profiles?.display_name || "User";
+              const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
               const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
 
               return (
@@ -2305,8 +2334,8 @@ function MessageBubble({
                     if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
                     else if (onTouchScreen()) toggleTapped(reaction.user_id);
                   }}
-                  aria-label={reaction.user_id === currentUserId ? "Remove your reaction" : `Reacted by ${reactorName}`}
-                  title={reaction.user_id === currentUserId ? undefined : `Reacted by ${reactorName}`}
+                  aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
+                  title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
                 >
                   <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
 
@@ -2335,8 +2364,8 @@ function MessageBubble({
                 // bottom edge; with reactions it stays put so it can't collide with them.
                 className={`inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
                 style={{ color: seenIconColor }}
-                title={seenComplete ? "Seen by all" : seenByOther ? "Seen" : "Sent"}
-                aria-label={seenComplete ? "Seen by all" : seenByOther ? "Seen" : "Sent"}
+                title={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
+                aria-label={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
               >
                 <svg viewBox="0 0 18 12" className="h-[14px] w-[20px]" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M1.4 6.9 4.4 9.9 10.9 2.5" />
@@ -2354,14 +2383,14 @@ function MessageBubble({
                 </span>
               ) : null}
 
-              {editedAt ? <span className="text-[12px] text-slate-400">Edited</span> : null}
+              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
 
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">Failed</span> : null}
+              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           ) : (
             <>
-              {editedAt ? <span className="text-[12px] text-slate-400">Edited</span> : null}
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">Failed</span> : null}
+              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           )}
 
@@ -2374,8 +2403,8 @@ function MessageBubble({
                   setPickerOpen((value) => !value);
                 }}
                 className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700"
-                aria-label="Add reaction"
-                title="Reaction"
+                aria-label={t("Add reaction")}
+                title={t("Reaction")}
               >
                 <EmojiModernIcon />
               </button>
@@ -2408,8 +2437,8 @@ function MessageBubble({
                       type="button"
                       className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
-                      title="Choose your quick reactions"
-                      aria-label="Choose your quick reactions"
+                      title={t("Choose your quick reactions")}
+                      aria-label={t("Choose your quick reactions")}
                     >
                       +
                     </button>
@@ -2419,7 +2448,7 @@ function MessageBubble({
                     <div className="mt-2 border-t border-emerald-50 pt-2">
                       <div className="mb-1.5 flex items-center justify-between">
                         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                          Your quick reactions
+                          {t("Your quick reactions")}
                         </span>
                         <span className="text-[11px] font-semibold text-slate-400">{reactionEmojis.length}/{REACTION_EMOJIS_MAX}</span>
                       </div>
@@ -2436,7 +2465,7 @@ function MessageBubble({
                               disabled={full}
                               onClick={() => onToggleReactionEmoji(emoji)}
                               className={`inline-flex h-[28px] w-[28px] items-center justify-center rounded-lg transition ${selected ? "bg-emerald-100 ring-1 ring-emerald-300" : full ? "opacity-30" : "hover:bg-slate-100"}`}
-                              title={selected ? "Remove from quick reactions" : full ? "Remove one first" : "Add to quick reactions"}
+                              title={selected ? t("Remove from quick reactions") : full ? t("Remove one first") : t("Add to quick reactions")}
                             >
                               <TwemojiImage emoji={emoji} className="h-[17px] w-[17px] shrink-0" />
                             </button>
@@ -2446,8 +2475,8 @@ function MessageBubble({
 
                       <div className="mt-1.5 text-[11px] text-slate-400">
                         {reactionEmojis.length >= REACTION_EMOJIS_MAX
-                          ? `Full (${REACTION_EMOJIS_MAX}). Tap a highlighted one to remove it.`
-                          : `Tap to add up to ${REACTION_EMOJIS_MAX - reactionEmojis.length} more. These stay on this device.`}
+                          ? t("Full ({count}). Tap a highlighted one to remove it.", { count: REACTION_EMOJIS_MAX })
+                          : t("Tap to add up to {count} more. These stay on this device.", { count: REACTION_EMOJIS_MAX - reactionEmojis.length })}
                       </div>
                     </div>
                   ) : null}
@@ -2463,8 +2492,8 @@ function MessageBubble({
                     onStartEdit(message);
                   }}
                   className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700"
-                  aria-label="Edit message"
-                  title="Edit message"
+                  aria-label={t("Edit message")}
+                  title={t("Edit message")}
                 >
                   <MessageEditMiniIcon />
                 </button>
@@ -2477,8 +2506,8 @@ function MessageBubble({
                   setActionsOpen((value) => !value);
                 }}
                 className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[17px] font-bold leading-none transition hover:bg-emerald-50 hover:text-slate-700"
-                aria-label="More message actions"
-                title="More"
+                aria-label={t("More message actions")}
+                title={t("More")}
               >
                 ⋯
               </button>
@@ -2494,7 +2523,7 @@ function MessageBubble({
                     }}
                     className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
                   >
-                    <span>Answer</span>
+                    <span>{t("Answer")}</span>
                     <span>↩</span>
                   </button>
                   <button
@@ -2506,7 +2535,7 @@ function MessageBubble({
                     }}
                     className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
                   >
-                    <span>Quote</span>
+                    <span>{t("Quote")}</span>
                     <span>❝</span>
                   </button>
                   <button
@@ -2518,7 +2547,7 @@ function MessageBubble({
                     }}
                     className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
                   >
-                    <span>Forward</span>
+                    <span>{t("Forward")}</span>
                     <span>↪</span>
                   </button>
                   <button
@@ -2530,7 +2559,7 @@ function MessageBubble({
                     }}
                     className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
                   >
-                    <span>Copy Message</span>
+                    <span>{t("Copy Message")}</span>
                     <span>⧉</span>
                   </button>
                   {deletable ? (
@@ -2543,7 +2572,7 @@ function MessageBubble({
                       }}
                       className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-rose-500 transition hover:bg-rose-50"
                     >
-                      <span>Delete</span>
+                      <span>{t("Delete")}</span>
                       <span className="inline-flex items-center"><MessageTrashMiniIcon /></span>
                     </button>
                   ) : null}
@@ -2580,7 +2609,7 @@ function MessageBubble({
               }}
               className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
             >
-              <span>Copy</span>
+              <span>{t("Copy")}</span>
               <span>⧉</span>
             </button>
           ) : (
@@ -2590,7 +2619,7 @@ function MessageBubble({
                 onClick={() => { setContextMenu(null); onAnswer(message); }}
                 className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
               >
-                <span>Answer</span>
+                <span>{t("Answer")}</span>
                 <span>↩</span>
               </button>
               <button
@@ -2598,7 +2627,7 @@ function MessageBubble({
                 onClick={() => { setContextMenu(null); onQuote(message); }}
                 className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
               >
-                <span>Quote</span>
+                <span>{t("Quote")}</span>
                 <span>❝</span>
               </button>
               <button
@@ -2606,7 +2635,7 @@ function MessageBubble({
                 onClick={() => { setContextMenu(null); onForward(message); }}
                 className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
               >
-                <span>Forward</span>
+                <span>{t("Forward")}</span>
                 <span>↪</span>
               </button>
               <button
@@ -2614,7 +2643,7 @@ function MessageBubble({
                 onClick={() => { setContextMenu(null); void copyMessageToClipboard(); }}
                 className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
               >
-                <span>Copy Message</span>
+                <span>{t("Copy Message")}</span>
                 <span>⧉</span>
               </button>
               {editable ? (
@@ -2623,7 +2652,7 @@ function MessageBubble({
                   onClick={() => { setContextMenu(null); onStartEdit(message); }}
                   className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
                 >
-                  <span>Edit</span>
+                  <span>{t("Edit")}</span>
                   <span>✎</span>
                 </button>
               ) : null}
@@ -2633,7 +2662,7 @@ function MessageBubble({
                   onClick={() => { setContextMenu(null); onDelete(message); }}
                   className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-rose-500 transition hover:bg-rose-50"
                 >
-                  <span>Delete</span>
+                  <span>{t("Delete")}</span>
                   <span>🗑</span>
                 </button>
               ) : null}
@@ -2646,6 +2675,7 @@ function MessageBubble({
 }
 
 export default function App() {
+  const language = useLanguage();
   const [session, setSession] = useState<Session | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
@@ -3013,26 +3043,26 @@ export default function App() {
   const isActiveGroupOwner = activeIsGroup && Boolean(currentUserId && activeGroupOwnerId === currentUserId);
   const activeGroupOwnerName =
     activeGroupOwnerId === currentUserId
-      ? "You"
-      : activeMembers.find((member) => member.id === activeGroupOwnerId)?.display_name || "Group owner";
+      ? t("You")
+      : activeMembers.find((member) => member.id === activeGroupOwnerId)?.display_name || t("Group owner");
   const activeTitle = activeConversation
     ? activeIsGroup
-      ? activeConversation.title || "Group chat"
-      : activeOtherUser?.display_name || "Private chat"
-    : "Select a chat";
+      ? activeConversation.title || t("Group chat")
+      : activeOtherUser?.display_name || t("Private chat")
+    : t("Select a chat");
   // Typing is shown at the bottom-left of the message flow (see the sticky
   // indicator there), not in this header line — so the header no longer flips
   // between "Online" and "is typing...".
   const activeStatus = activeConversation
     ? activeIsGroup
-      ? `${activeMembers.length || 1} members`
+      ? membersText(activeMembers.length || 1)
       : isUserOnline(activeOtherUser?.id)
-        ? "Online"
-        : "Offline"
-    : "Choose a user or group from the left";
+        ? t("Online")
+        : t("Offline")
+    : t("Choose a user or group from the left");
   const typingIndicatorLabel =
     activeConversation && otherUserTyping
-      ? `${typingUserName || (activeIsGroup ? "Someone" : activeOtherUser?.display_name || "User")} is typing...`
+      ? t("{name} is typing...", { name: typingUserName || (activeIsGroup ? t("Someone") : activeOtherUser?.display_name || t("User")) })
       : "";
   const activeAvatarUrl = activeIsGroup ? getConversationAvatarUrl(activeConversation) : getAvatarUrl(activeOtherUser);
 
@@ -3212,34 +3242,34 @@ export default function App() {
       src: animatedEmojiUrl(item),
       search: `${item.emoji || ""} ${item.label || ""} ${(item.tags || []).join(" ")}`,
     });
-    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: "Recently used", items }] : []);
-    const favorites = (items: PickerItem[], what: string): PickerSection => ({ id: "favorites", label: "Favorites", items, hint: `Press and hold ${what} to keep it here.` });
+    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: t("Recently used"), items }] : []);
+    const favorites = (items: PickerItem[], hint: string): PickerSection => ({ id: "favorites", label: t("Favorites"), items, hint });
 
     const animatedSections = Array.from(new Set(animatedEmojiItems.map(getAnimatedEmojiCategory))).map((category): PickerSection => {
       const items = animatedEmojiItems.filter((item) => getAnimatedEmojiCategory(item) === category);
-      return { id: category, label: category, icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedItem) };
+      return { id: category, label: tAny(category), icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedItem) };
     });
 
     return {
       emojis: [
         ...recent(pickerRecents.emojis.map(emojiItem)),
-        ...getEmojiSections().map(({ id, label, emojis }) => ({ id, label, icon: emojis[0], items: emojis.map(emojiItem) })),
+        ...getEmojiSections().map(({ id, label, emojis }) => ({ id, label: t(label), icon: emojis[0], items: emojis.map(emojiItem) })),
       ],
       stickers: [
         ...recent(pickerRecents.stickers.map(stickerItem)),
-        favorites(favoriteStickers.map(stickerItem), "a sticker"),
-        { id: "builtin", label: "Built-in", icon: "🌸", items: builtInStickers.map(stickerItem) },
+        favorites(favoriteStickers.map(stickerItem), t("Press and hold a sticker to keep it here.")),
+        { id: "builtin", label: t("Built-in"), icon: "🌸", items: builtInStickers.map(stickerItem) },
         ...customStickerPacks.map(({ id, name, stickers }) => ({ id, label: name, icon: stickers[0]?.src, items: stickers.map(stickerItem) })),
       ],
       animated: animatedSections.length
         ? [
             ...recent(pickerRecents.animated.map(animatedItem)),
-            favorites(animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedItem), "an animated emoji"),
+            favorites(animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedItem), t("Press and hold an animated emoji to keep it here.")),
             ...animatedSections,
           ]
-        : [{ id: "none", label: "Animated emojis", items: [], hint: "The animated emojis could not be loaded." }],
+        : [{ id: "none", label: t("Animated emojis"), items: [], hint: t("The animated emojis could not be loaded.") }],
     };
-  }, [pickerRecents, favoriteStickers, builtInStickers, customStickerPacks, animatedEmojiItems, animatedEmojiFavorites]);
+  }, [pickerRecents, favoriteStickers, builtInStickers, customStickerPacks, animatedEmojiItems, animatedEmojiFavorites, language]);
 
   const registerRecentEmoji = (emoji: string) => {
     setRecentEmojiValues((current) => [emoji, ...current.filter((item) => item !== emoji)].slice(0, 36));
@@ -3259,7 +3289,7 @@ export default function App() {
       // place where they can set a new one.
       if (event === "PASSWORD_RECOVERY") {
         setSettingsOpen(true);
-        setPasswordStatus("Choose a new password below to finish resetting it.");
+        setPasswordStatus(t("Choose a new password below to finish resetting it."));
       }
 
       if (event === "SIGNED_OUT") stopPhoneNotifications();
@@ -3469,12 +3499,12 @@ export default function App() {
       .catch(() => undefined);
 
     const unsubscribe = desktop.onUpdateStatus?.((payload) => {
-      if (payload.status === "checking") setUpdateStatusText("Checking for updates…");
-      else if (payload.status === "available") setUpdateStatusText(`Update ${payload.version} found. Downloading…`);
-      else if (payload.status === "downloading") setUpdateStatusText(`Downloading… ${payload.percent ?? 0}%`);
-      else if (payload.status === "ready") setUpdateStatusText(`Version ${payload.version} is ready. Restart to install.`);
-      else if (payload.status === "up-to-date") setUpdateStatusText("You are on the latest version.");
-      else if (payload.status === "error") setUpdateStatusText(payload.message || "Could not check for updates.");
+      if (payload.status === "checking") setUpdateStatusText(t("Checking for updates…"));
+      else if (payload.status === "available") setUpdateStatusText(t("Update {version} found. Downloading…", { version: payload.version ?? "" }));
+      else if (payload.status === "downloading") setUpdateStatusText(t("Downloading… {percent}%", { percent: payload.percent ?? 0 }));
+      else if (payload.status === "ready") setUpdateStatusText(t("Version {version} is ready. Restart to install.", { version: payload.version ?? "" }));
+      else if (payload.status === "up-to-date") setUpdateStatusText(t("You are on the latest version."));
+      else if (payload.status === "error") setUpdateStatusText(payload.message || t("Could not check for updates."));
     });
 
     return () => unsubscribe?.();
@@ -3499,12 +3529,12 @@ export default function App() {
     setPasswordStatus("");
 
     if (newPassword.length < 6) {
-      setPasswordStatus("Password must be at least 6 characters.");
+      setPasswordStatus(t("Password must be at least 6 characters."));
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setPasswordStatus("Passwords do not match.");
+      setPasswordStatus(t("Passwords do not match."));
       return;
     }
 
@@ -3528,13 +3558,13 @@ export default function App() {
     ).elelany;
 
     if (!desktop?.checkForUpdates) {
-      setUpdateStatusText("Updates apply to the desktop app only.");
+      setUpdateStatusText(t("Updates apply to the desktop app only."));
       return;
     }
 
-    setUpdateStatusText("Checking for updates…");
+    setUpdateStatusText(t("Checking for updates…"));
     const result = await desktop.checkForUpdates();
-    if (result?.status === "error") setUpdateStatusText(result.message || "Could not check for updates.");
+    if (result?.status === "error") setUpdateStatusText(result.message || t("Could not check for updates."));
   };
 
   // Android's back button: close what is open, then the chat, then leave the app.
@@ -3815,49 +3845,49 @@ export default function App() {
 
     const email = inviteEmail.trim();
     if (!email) {
-      setInviteStatus("Enter an email address first.");
+      setInviteStatus(t("Enter an email address first."));
       return;
     }
 
-    setInviteStatus("Sending request…");
+    setInviteStatus(t("Sending request…"));
 
     const { data, error } = await supabase.rpc("send_contact_request", { target_email: email });
 
     if (error) {
       setInviteStatus(
         error.code === "42883" || error.code === "PGRST202"
-          ? "Contact requests are not set up on the server yet."
-          : error.message || "Could not send the request."
+          ? t("Contact requests are not set up on the server yet.")
+          : error.message || t("Could not send the request.")
       );
       return;
     }
 
     const result = (data || {}) as { status?: string; display_name?: string | null };
-    const who = result.display_name || "That person";
+    const who = result.display_name || t("That person");
 
     switch (result.status) {
       case "sent":
         setInviteEmail("");
-        setInviteStatus(`Request sent to ${who}. You'll see the chat once they accept.`);
+        setInviteStatus(t("Request sent to {name}. You'll see the chat once they accept.", { name: who }));
         void fetchContactRequests();
         break;
       case "already_sent":
-        setInviteStatus(`You already have a request waiting with ${who}.`);
+        setInviteStatus(t("You already have a request waiting with {name}.", { name: who }));
         break;
       case "incoming_pending":
-        setInviteStatus(`${who} already sent you a request — accept it above.`);
+        setInviteStatus(t("{name} already sent you a request — accept it above.", { name: who }));
         break;
       case "already_contacts":
-        setInviteStatus(`You and ${who} already have a chat.`);
+        setInviteStatus(t("You and {name} already have a chat.", { name: who }));
         break;
       case "self":
-        setInviteStatus("That's your own email address.");
+        setInviteStatus(t("That's your own email address."));
         break;
       case "no_account":
-        setInviteStatus("No Elelany account uses that email. Use \"Email invite\" to invite them.");
+        setInviteStatus(t('No Elelany account uses that email. Use "Email invite" to invite them.'));
         break;
       default:
-        setInviteStatus("Could not send the request.");
+        setInviteStatus(t("Could not send the request."));
     }
   };
 
@@ -3880,7 +3910,7 @@ export default function App() {
     // broken button. Say what went wrong instead.
     if (error) {
       console.error("respond_to_contact_request failed", error);
-      setContactRequestError(error.message || "Could not answer the request. Please try again.");
+      setContactRequestError(error.message || t("Could not answer the request. Please try again."));
       void fetchContactRequests();
       return;
     }
@@ -3900,11 +3930,11 @@ export default function App() {
     } else if (result.status === "ignored") {
       setContactRequestError("");
     } else if (result.status === "already_answered") {
-      setContactRequestError("That request was already answered.");
+      setContactRequestError(t("That request was already answered."));
     } else if (result.status === "not_found" || result.status === "not_yours") {
-      setContactRequestError("That request is no longer available.");
+      setContactRequestError(t("That request is no longer available."));
     } else {
-      setContactRequestError("Could not answer the request. Please try again.");
+      setContactRequestError(t("Could not answer the request. Please try again."));
     }
 
     void fetchContactRequests();
@@ -4085,12 +4115,8 @@ export default function App() {
         const isGroup = conversation.type === "group";
 
         const displayName = isGroup
-          ? conversation.title || "Group chat"
-          : otherUser?.display_name || "Private chat";
-
-        const displayStatus = isGroup
-          ? `${memberProfiles.length || typedMembers.length || 1} members`
-          : "Private conversation";
+          ? conversation.title || t("Group chat")
+          : otherUser?.display_name || t("Private chat");
 
         return {
           conversation,
@@ -4098,7 +4124,7 @@ export default function App() {
           members: memberProfiles,
           lastMessage,
           displayName,
-          displayStatus,
+          memberCount: memberProfiles.length || typedMembers.length || 1,
           avatar: initials(displayName),
           avatarUrl: isGroup ? getConversationAvatarUrl(conversation) : getAvatarUrl(otherUser),
           isGroup,
@@ -4560,7 +4586,7 @@ export default function App() {
   const deleteChatFromList = async (item: ChatListItem) => {
     if (!session) return;
 
-    const confirmed = window.confirm(`Delete "${item.displayName}" from your chat list?`);
+    const confirmed = window.confirm(t('Delete "{name}" from your chat list?', { name: item.displayName }));
     if (!confirmed) return;
 
     setChatActionMenuId(null);
@@ -4596,7 +4622,7 @@ export default function App() {
 
       if (error) {
         console.error(error);
-        setMessageActionStatus(error.message || "Could not delete this group.");
+        setMessageActionStatus(error.message || t("Could not delete this group."));
         return;
       }
     } else {
@@ -4608,7 +4634,7 @@ export default function App() {
 
       if (error) {
         console.error(error);
-        setMessageActionStatus(error.message || "Could not delete this chat.");
+        setMessageActionStatus(error.message || t("Could not delete this chat."));
         return;
       }
     }
@@ -4689,7 +4715,7 @@ export default function App() {
           conversation_id: message.conversation_id,
           message_id: message.id,
           actor_id: reaction.user_id,
-          actor_name: actorProfile?.display_name || "User",
+          actor_name: actorProfile?.display_name || t("User"),
           actor_avatar_url: getAvatarUrl(actorProfile as ProfileWithAvatar | null),
           emoji: reaction.emoji,
           message_preview: getMessagePreviewText(message),
@@ -4710,13 +4736,14 @@ export default function App() {
   }, [activityFeed, activityViewedAt]);
 
   const formatActivityText = (item: ActivityFeedItem) => {
-    return `${item.actor_name} reacted ${item.emoji} ${item.is_group ? "in" : "to your message in"} ${item.conversation_title}`;
+    const values = { name: item.actor_name, emoji: item.emoji, chat: item.conversation_title };
+    return item.is_group ? t("{name} reacted {emoji} in {chat}", values) : t("{name} reacted {emoji} to your message in {chat}", values);
   };
 
   const openActivityItem = async (item: ActivityFeedItem) => {
     const chat = conversations.find((conversation) => conversation.conversation.id === item.conversation_id);
     if (!chat) {
-      setMessageActionStatus("Could not open this activity because the chat is not available in your chat list.");
+      setMessageActionStatus(t("Could not open this activity because the chat is not available in your chat list."));
       return;
     }
 
@@ -4811,7 +4838,7 @@ export default function App() {
 
     if (!targetStillLoaded) {
       pendingActivityFocusRef.current = null;
-      setMessageActionStatus("This message could not be loaded. It may have been deleted.");
+      setMessageActionStatus(t("This message could not be loaded. It may have been deleted."));
       window.setTimeout(() => setMessageActionStatus(""), 3200);
       return;
     }
@@ -5319,7 +5346,7 @@ export default function App() {
       arrived();
 
       if (!focused) {
-        setMessageActionStatus("Could not focus this activity message. It may have been deleted or is still loading.");
+        setMessageActionStatus(t("Could not focus this activity message. It may have been deleted or is still loading."));
         window.setTimeout(() => setMessageActionStatus(""), 3200);
       }
     };
@@ -5685,20 +5712,20 @@ export default function App() {
     if (!summary || summary.seen_count < 1) return undefined;
 
     if (summary.total_other_members > 0 && summary.seen_count >= summary.total_other_members) {
-      return "Seen by all";
+      return t("Seen by all");
     }
 
     if (summary.seen_names.length === 1) {
-      return `Seen by ${summary.seen_names[0]}`;
+      return t("Seen by {names}", { names: summary.seen_names[0] });
     }
 
     if (summary.seen_names.length <= 2) {
-      return `Seen by ${summary.seen_names.join(", ")}`;
+      return t("Seen by {names}", { names: summary.seen_names.join(", ") });
     }
 
     const visibleNames = summary.seen_names.slice(0, 2).join(", ");
     const remainingCount = summary.seen_names.length - 2;
-    return `Seen by ${visibleNames} +${remainingCount}`;
+    return t("Seen by {names}", { names: `${visibleNames} +${remainingCount}` });
   };
 
   const hasMessageBeenSeenByOther = (message: MessageRow) => {
@@ -6358,7 +6385,7 @@ export default function App() {
 
       try {
         const response = await fetch(ANIMATED_EMOJI_MANIFEST_URL);
-        if (!response.ok) throw new Error("Could not load animated emojis.");
+        if (!response.ok) throw new Error(t("Could not load animated emojis."));
         const data = (await response.json()) as AnimatedEmojiItem[];
         if (!isCancelled) {
           setAnimatedEmojiItems(Array.isArray(data) ? data.map(enrichAnimatedEmoji).sort((a, b) => animatedEmojiPlace(a) - animatedEmojiPlace(b)) : []);
@@ -7013,7 +7040,7 @@ export default function App() {
   };
 
   // In "Edit profile" while that is open, which would cover half of it under the name.
-  const profileStatus = profileNameSaving ? "Saving name..." : avatarUploading ? "Uploading avatar..." : profileNameStatus || avatarStatus;
+  const profileStatus = profileNameSaving ? t("Saving name...") : avatarUploading ? t("Uploading avatar...") : profileNameStatus || avatarStatus;
 
   const startEditingProfileName = () => {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
@@ -7036,7 +7063,7 @@ export default function App() {
     const nextName = profileNameDraft.trim();
 
     if (!nextName) {
-      setProfileNameStatus("Name cannot be empty.");
+      setProfileNameStatus(t("Name cannot be empty."));
       return;
     }
 
@@ -7067,7 +7094,7 @@ export default function App() {
     setCurrentProfile((data || null) as ProfileWithAvatar | null);
     setProfileNameDraft(((data as ProfileWithAvatar | null)?.display_name || nextName));
     setProfileNameEditing(false);
-    setProfileNameStatus("Profile updated.");
+    setProfileNameStatus(t("Profile updated."));
 
     await fetchContacts();
     await fetchConversations();
@@ -7110,11 +7137,11 @@ export default function App() {
 
     if (error) {
       console.error("addMemberToGroup failed", error);
-      setGroupAddStatus(error.message || `Could not add ${contact.display_name || "that person"}.`);
+      setGroupAddStatus(error.message || t("Could not add {name}.", { name: contact.display_name || t("that person") }));
       return;
     }
 
-    setGroupAddStatus(`${contact.display_name || "Contact"} added to the group.`);
+    setGroupAddStatus(t("{name} added to the group.", { name: contact.display_name || t("Contact") }));
 
     // Show them in the member strip straight away, then reconcile.
     setActiveMembers((current) =>
@@ -7129,7 +7156,7 @@ export default function App() {
     if (!isActiveGroupOwner || member.id === session.user.id) return;
     if (groupAddBusyId) return;
 
-    if (!window.confirm(`Remove ${member.display_name || "this person"} from the group?`)) return;
+    if (!window.confirm(t("Remove {name} from the group?", { name: member.display_name || t("this person") }))) return;
 
     setGroupAddBusyId(member.id);
     setGroupAddStatus("");
@@ -7144,11 +7171,11 @@ export default function App() {
 
     if (error) {
       console.error("removeMemberFromGroup failed", error);
-      setGroupAddStatus(error.message || "Could not remove that person.");
+      setGroupAddStatus(error.message || t("Could not remove that person."));
       return;
     }
 
-    setGroupAddStatus(`${member.display_name || "Contact"} removed from the group.`);
+    setGroupAddStatus(t("{name} removed from the group.", { name: member.display_name || t("Contact") }));
     setActiveMembers((current) => current.filter((item) => item.id !== member.id));
 
     await fetchConversations();
@@ -7160,7 +7187,7 @@ export default function App() {
     const nextName = groupNameDraft.trim();
 
     if (!nextName) {
-      setGroupEditStatus("Group name cannot be empty.");
+      setGroupEditStatus(t("Group name cannot be empty."));
       return;
     }
 
@@ -7184,7 +7211,7 @@ export default function App() {
     const updatedConversation = data as Conversation;
     setActiveConversation(updatedConversation);
     setGroupNameDraft(updatedConversation.title || nextName);
-    setGroupEditStatus("Group name updated.");
+    setGroupEditStatus(t("Group name updated."));
     setGroupEditOpen(false);
 
     await fetchConversations();
@@ -7211,11 +7238,11 @@ export default function App() {
     if (!session || !activeConversation || !activeIsGroup) return;
 
     if (isActiveGroupOwner) {
-      setGroupEditStatus("You are the group owner. Delete the group instead of leaving it.");
+      setGroupEditStatus(t("You are the group owner. Delete the group instead of leaving it."));
       return;
     }
 
-    const confirmed = window.confirm(`Leave "${activeConversation.title || "this group"}"?`);
+    const confirmed = window.confirm(t('Leave "{name}"?', { name: activeConversation.title || t("this group") }));
     if (!confirmed) return;
 
     setGroupEditSaving(true);
@@ -7229,7 +7256,7 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      setGroupEditStatus(error.message || "Could not leave this group.");
+      setGroupEditStatus(error.message || t("Could not leave this group."));
       setGroupEditSaving(false);
       return;
     }
@@ -7242,16 +7269,16 @@ export default function App() {
     if (!session || !activeConversation || !activeIsGroup) return;
 
     if (!activeGroupHasOwner) {
-      setGroupEditStatus("This group has no owner saved yet. Please add owner_id in Supabase for old groups.");
+      setGroupEditStatus(t("This group has no owner saved yet. Please add owner_id in Supabase for old groups."));
       return;
     }
 
     if (!isActiveGroupOwner) {
-      setGroupEditStatus("Only the group owner can delete this group.");
+      setGroupEditStatus(t("Only the group owner can delete this group."));
       return;
     }
 
-    const confirmed = window.confirm(`Delete "${activeConversation.title || "this group"}" for everyone? This cannot be undone.`);
+    const confirmed = window.confirm(t('Delete "{name}" for everyone? This cannot be undone.', { name: activeConversation.title || t("this group") }));
     if (!confirmed) return;
 
     setGroupEditSaving(true);
@@ -7266,7 +7293,7 @@ export default function App() {
 
     if (messageListError) {
       console.error(messageListError);
-      setGroupEditStatus(messageListError.message || "Could not prepare group deletion.");
+      setGroupEditStatus(messageListError.message || t("Could not prepare group deletion."));
       setGroupEditSaving(false);
       return;
     }
@@ -7288,7 +7315,7 @@ export default function App() {
 
     if (messagesDeleteError) {
       console.error(messagesDeleteError);
-      setGroupEditStatus(messagesDeleteError.message || "Could not delete group messages.");
+      setGroupEditStatus(messagesDeleteError.message || t("Could not delete group messages."));
       setGroupEditSaving(false);
       return;
     }
@@ -7300,7 +7327,7 @@ export default function App() {
 
     if (membersDeleteError) {
       console.error(membersDeleteError);
-      setGroupEditStatus(membersDeleteError.message || "Could not delete group members.");
+      setGroupEditStatus(membersDeleteError.message || t("Could not delete group members."));
       setGroupEditSaving(false);
       return;
     }
@@ -7313,7 +7340,7 @@ export default function App() {
 
     if (groupDeleteError) {
       console.error(groupDeleteError);
-      setGroupEditStatus(groupDeleteError.message || "Could not delete this group.");
+      setGroupEditStatus(groupDeleteError.message || t("Could not delete this group."));
       setGroupEditSaving(false);
       return;
     }
@@ -7329,7 +7356,7 @@ export default function App() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setGroupEditStatus("Please choose an image file.");
+      setGroupEditStatus(t("Please choose an image file."));
       event.target.value = "";
       return;
     }
@@ -7377,7 +7404,7 @@ export default function App() {
     }
 
     setActiveConversation(data as Conversation);
-    setGroupEditStatus("Group avatar updated.");
+    setGroupEditStatus(t("Group avatar updated."));
 
     await fetchConversations();
 
@@ -7392,7 +7419,7 @@ export default function App() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setAvatarStatus("Please choose an image file.");
+      setAvatarStatus(t("Please choose an image file."));
       event.target.value = "";
       return;
     }
@@ -7438,7 +7465,7 @@ export default function App() {
     }
 
     setCurrentProfile((prev) => prev ? { ...prev, avatar_url: avatarUrl } : prev);
-    setAvatarStatus("Avatar updated.");
+    setAvatarStatus(t("Avatar updated."));
 
     await fetchContacts();
     await fetchConversations();
@@ -7460,12 +7487,12 @@ export default function App() {
 
     const title = groupTitle.trim();
     if (!title) {
-      setGroupStatus("Please enter a group name.");
+      setGroupStatus(t("Please enter a group name."));
       return;
     }
 
     if (selectedGroupMemberIds.length < 1) {
-      setGroupStatus("Please select at least one member.");
+      setGroupStatus(t("Please select at least one member."));
       return;
     }
 
@@ -7485,7 +7512,7 @@ export default function App() {
 
     if (createError || !conversation) {
       console.error(createError);
-      setGroupStatus(createError?.message || "Could not create group.");
+      setGroupStatus(createError?.message || t("Could not create group."));
       return;
     }
 
@@ -7525,7 +7552,7 @@ export default function App() {
       members: selectedMembers,
       lastMessage: null,
       displayName: (conversation as Conversation).title || title,
-      displayStatus: `${selectedMembers.length + 1} members`,
+      memberCount: selectedMembers.length + 1,
       avatar: initials((conversation as Conversation).title || title),
       avatarUrl: getConversationAvatarUrl(conversation as Conversation),
       isGroup: true,
@@ -7651,9 +7678,9 @@ export default function App() {
       if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
         updatePendingUpload(pending.id, {
           status: "error",
-          error: `Too large. Max ${formatFileSize(MAX_ATTACHMENT_SIZE_BYTES)}.`,
+          error: t("Too large. Max {size}.", { size: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES) }),
         });
-        problems.push(`${file.name} is larger than ${formatFileSize(MAX_ATTACHMENT_SIZE_BYTES)}.`);
+        problems.push(t("{file} is larger than {size}.", { file: file.name, size: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES) }));
         continue;
       }
 
@@ -7670,7 +7697,7 @@ export default function App() {
         console.error(uploadError);
         updatePendingUpload(pending.id, {
           status: "error",
-          error: uploadError.message || "Upload failed.",
+          error: uploadError.message || t("Upload failed."),
         });
         problems.push(`${file.name}: ${uploadError.message}`);
         continue;
@@ -7703,7 +7730,7 @@ export default function App() {
         console.error(insertError);
         updatePendingUpload(pending.id, {
           status: "error",
-          error: insertError.message || "Send failed.",
+          error: insertError.message || t("Send failed."),
         });
         problems.push(`${file.name}: ${insertError.message}`);
         continue;
@@ -7748,7 +7775,7 @@ export default function App() {
     return new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error("Could not load screenshot image."));
+      img.onerror = () => reject(new Error(t("Could not load screenshot image.")));
       img.src = source;
     });
   };
@@ -7876,7 +7903,7 @@ export default function App() {
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
       const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Could not prepare app-window screenshot.");
+      if (!ctx) throw new Error(t("Could not prepare app-window screenshot."));
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.scale(scale, scale);
@@ -7889,10 +7916,10 @@ export default function App() {
 
   const captureScreenFallbackDataUrl = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error("Screenshot capture is not available in this environment.");
+      throw new Error(t("Screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus("Choose the Elelany window if the system asks for screen permission.");
+    setScreenshotStatus(t("Choose the Elelany window if the system asks for screen permission."));
     let stream: MediaStream | null = null;
 
     try {
@@ -7922,7 +7949,7 @@ export default function App() {
       canvas.width = video.videoWidth || Math.round(window.innerWidth * Math.max(1, window.devicePixelRatio || 1));
       canvas.height = video.videoHeight || Math.round(window.innerHeight * Math.max(1, window.devicePixelRatio || 1));
       const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Could not prepare screenshot canvas.");
+      if (!ctx) throw new Error(t("Could not prepare screenshot canvas."));
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL("image/png");
     } finally {
@@ -7932,10 +7959,10 @@ export default function App() {
 
   const captureWholeScreenDataUrl = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error("Full-screen screenshot capture is not available in this environment.");
+      throw new Error(t("Full-screen screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus("Choose Entire Screen to snip outside the Elelany window.");
+    setScreenshotStatus(t("Choose Entire Screen to snip outside the Elelany window."));
     let stream: MediaStream | null = null;
 
     try {
@@ -7969,7 +7996,7 @@ export default function App() {
       canvas.width = Math.max(1, video.videoWidth || Math.round(window.screen.width * Math.max(1, window.devicePixelRatio || 1)));
       canvas.height = Math.max(1, video.videoHeight || Math.round(window.screen.height * Math.max(1, window.devicePixelRatio || 1)));
       const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Could not prepare full-screen screenshot canvas.");
+      if (!ctx) throw new Error(t("Could not prepare full-screen screenshot canvas."));
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -8015,7 +8042,7 @@ export default function App() {
     outputCanvas.width = Math.min(sourceWidth, Math.max(1, image.width - sourceX));
     outputCanvas.height = Math.min(sourceHeight, Math.max(1, image.height - sourceY));
     const outputCtx = outputCanvas.getContext("2d");
-    if (!outputCtx) throw new Error("Could not crop screenshot.");
+    if (!outputCtx) throw new Error(t("Could not crop screenshot."));
     outputCtx.imageSmoothingEnabled = true;
     outputCtx.imageSmoothingQuality = "high";
     outputCtx.drawImage(image, sourceX, sourceY, outputCanvas.width, outputCanvas.height, 0, 0, outputCanvas.width, outputCanvas.height);
@@ -8024,7 +8051,7 @@ export default function App() {
 
   const openScreenshotCapture = async () => {
     if (!activeConversation) {
-      setMessageActionStatus("Select a chat first before adding a screenshot.");
+      setMessageActionStatus(t("Select a chat first before adding a screenshot."));
       return;
     }
 
@@ -8049,15 +8076,15 @@ export default function App() {
 
     if (!nativeScreenSnip) {
       try {
-        setScreenshotStatus("Choose a screen or window, then drag-select the area to capture.");
+        setScreenshotStatus(t("Choose a screen or window, then drag-select the area to capture."));
         const fallbackImage = await captureWholeScreenDataUrl();
         setScreenshotSnipSourceImage(fallbackImage);
         setScreenshotSnipRect(null);
         setScreenshotSnippingActive(true);
-        setScreenshotStatus("Drag to select the screenshot area.");
+        setScreenshotStatus(t("Drag to select the screenshot area."));
       } catch (error) {
         console.error(error);
-        const message = error instanceof Error ? error.message : "Screenshot capture could not start in this browser preview.";
+        const message = error instanceof Error ? error.message : t("Screenshot capture could not start in this browser preview.");
         setScreenshotStatus("");
         setMessageActionStatus(message);
         window.setTimeout(() => setMessageActionStatus(""), 5200);
@@ -8066,12 +8093,12 @@ export default function App() {
     }
 
     try {
-      setScreenshotStatus("Select any area of your screen. Press Esc to cancel.");
+      setScreenshotStatus(t("Select any area of your screen. Press Esc to cancel."));
       const result = await nativeScreenSnip();
       const selectedImage = typeof result === "string" ? result : result?.dataUrl;
 
       if (!selectedImage?.startsWith("data:image/")) {
-        setScreenshotStatus("Screenshot cancelled.");
+        setScreenshotStatus(t("Screenshot cancelled."));
         window.setTimeout(() => setScreenshotStatus(""), 2200);
         return;
       }
@@ -8082,10 +8109,10 @@ export default function App() {
       setScreenshotCrop(null);
       setScreenshotTool("pen");
       setScreenshotEditorOpen(true);
-      setScreenshotStatus("Selected area captured. Use the Paint-style tools, then paste it into the composer.");
+      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
     } catch (error) {
       console.error(error);
-      const message = error instanceof Error ? error.message : "Could not start native screen snipping.";
+      const message = error instanceof Error ? error.message : t("Could not start native screen snipping.");
       setScreenshotStatus("");
       setMessageActionStatus(message);
       window.setTimeout(() => setMessageActionStatus(""), 5200);
@@ -8109,7 +8136,7 @@ export default function App() {
   const finishScreenshotWindowSnip = async (selection: ScreenshotRect) => {
     if (selection.width < 10 || selection.height < 10) {
       setScreenshotSnipRect(null);
-      setScreenshotStatus("Drag a larger area to take a screenshot.");
+      setScreenshotStatus(t("Drag a larger area to take a screenshot."));
       return;
     }
 
@@ -8121,11 +8148,11 @@ export default function App() {
     setScreenshotSnippingActive(false);
     setScreenshotSnipRect(null);
     setScreenshotSnipSourceImage("");
-    setScreenshotStatus("Preparing selected screenshot area…");
+    setScreenshotStatus(t("Preparing selected screenshot area…"));
     await waitForNextPaint();
 
     try {
-      if (!sourceImage) throw new Error("No screen image was captured. Try the screenshot button again.");
+      if (!sourceImage) throw new Error(t("No screen image was captured. Try the screenshot button again."));
       const selectedImage = await cropScreenshotDataUrl(sourceImage, selection, sourceCssWidth, sourceCssHeight);
       setScreenshotImage(selectedImage);
       setScreenshotBaseImage(selectedImage);
@@ -8133,11 +8160,11 @@ export default function App() {
       setScreenshotCrop(null);
       setScreenshotTool("pen");
       setScreenshotEditorOpen(true);
-      setScreenshotStatus("Selected area captured. Use the Paint-style tools, then paste it into the composer.");
+      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
     } catch (error) {
       console.error(error);
       setScreenshotEditorOpen(false);
-      const message = error instanceof Error ? error.message : "Could not capture the selected area.";
+      const message = error instanceof Error ? error.message : t("Could not capture the selected area.");
       setMessageActionStatus(message);
       window.setTimeout(() => setMessageActionStatus(""), 3600);
     }
@@ -8200,7 +8227,7 @@ export default function App() {
   const applyScreenshotCropFromRect = async (crop: ScreenshotRect, options: { makeBaseImage?: boolean; resetHistory?: boolean } = {}) => {
     const { makeBaseImage = true, resetHistory = true } = options;
     if (!screenshotImage || crop.width < 8 || crop.height < 8) {
-      setScreenshotStatus("Drag with your mouse first to choose an area.");
+      setScreenshotStatus(t("Drag with your mouse first to choose an area."));
       return;
     }
 
@@ -8229,7 +8256,7 @@ export default function App() {
     if (resetHistory) setScreenshotHistory([]);
     setScreenshotCrop(null);
     setScreenshotTool("pen");
-    setScreenshotStatus("Selected area is ready. Use the Paint-style tools, then paste it into the composer.");
+    setScreenshotStatus(t("Selected area is ready. Use the Paint-style tools, then paste it into the composer."));
   };
 
   const handleScreenshotPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -8242,7 +8269,7 @@ export default function App() {
     if (!canvas || !ctx) return;
 
     if (screenshotTool === "text") {
-      const text = window.prompt("Text to add on the screenshot:");
+      const text = window.prompt(t("Text to add on the screenshot:"));
       if (!text?.trim()) return;
       rememberScreenshotHistory(canvas.toDataURL("image/png"));
       ctx.save();
@@ -8254,7 +8281,7 @@ export default function App() {
       ctx.fillText(text.trim(), point.x, point.y);
       ctx.restore();
       setScreenshotImage(canvas.toDataURL("image/png"));
-      setScreenshotStatus("Text added. You can keep editing or paste it into the composer.");
+      setScreenshotStatus(t("Text added. You can keep editing or paste it into the composer."));
       return;
     }
 
@@ -8354,17 +8381,17 @@ export default function App() {
       const point = getScreenshotCanvasPoint(event);
       const finalCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
       setScreenshotCrop(finalCrop);
-      setScreenshotStatus("Crop area selected. Click Apply crop, or keep editing without applying it.");
+      setScreenshotStatus(t("Crop area selected. Click Apply crop, or keep editing without applying it."));
       return;
     }
 
     setScreenshotImage(canvas.toDataURL("image/png"));
-    setScreenshotStatus("Edit applied. You can keep editing or paste it into the composer.");
+    setScreenshotStatus(t("Edit applied. You can keep editing or paste it into the composer."));
   };
 
   const applyScreenshotCrop = async () => {
     if (!screenshotCrop || screenshotCrop.width < 8 || screenshotCrop.height < 8) {
-      setScreenshotStatus("Drag on the screenshot first to choose a crop area.");
+      setScreenshotStatus(t("Drag on the screenshot first to choose a crop area."));
       return;
     }
 
@@ -8377,7 +8404,7 @@ export default function App() {
       const previous = history[history.length - 1];
       if (!previous) return history;
       setScreenshotImage(previous);
-      setScreenshotStatus("Last edit undone.");
+      setScreenshotStatus(t("Last edit undone."));
       return history.slice(0, -1);
     });
     setScreenshotCrop(null);
@@ -8388,7 +8415,7 @@ export default function App() {
     rememberScreenshotHistory();
     setScreenshotImage(screenshotBaseImage);
     setScreenshotCrop(null);
-    setScreenshotStatus("Edits cleared. The selected screenshot area is back to its original state.");
+    setScreenshotStatus(t("Edits cleared. The selected screenshot area is back to its original state."));
   };
 
   const pasteScreenshotToComposer = () => {
@@ -8405,7 +8432,7 @@ export default function App() {
     setScreenshotHistory([]);
     setScreenshotCrop(null);
     setScreenshotStatus("");
-    setAttachmentStatus(`${isPhoto ? "Photo" : "Screenshot"} added to composer. Click Send when ready.`);
+    setAttachmentStatus(isPhoto ? t("Photo added to composer. Click Send when ready.") : t("Screenshot added to composer. Click Send when ready."));
     window.setTimeout(() => setAttachmentStatus(""), 2400);
   };
 
@@ -8425,7 +8452,7 @@ export default function App() {
       const blob = await response.blob();
 
       if (blob.size > MAX_ATTACHMENT_SIZE_BYTES) {
-        throw new Error(`Screenshot is larger than ${formatFileSize(MAX_ATTACHMENT_SIZE_BYTES)}.`);
+        throw new Error(t("Screenshot is larger than {size}.", { size: formatFileSize(MAX_ATTACHMENT_SIZE_BYTES) }));
       }
 
       const filePath = `${conversationId}/${userId}/${Date.now()}-${crypto.randomUUID()}/${sanitizeStorageFileName(fileName)}`;
@@ -8465,12 +8492,12 @@ export default function App() {
 
     if (rawHtml.includes("data-screenshot-composer")) {
       try {
-        setAttachmentStatus("Preparing screenshot...");
+        setAttachmentStatus(t("Preparing screenshot..."));
         rawHtml = await uploadComposerScreenshots(rawHtml, activeConversationId, session.user.id);
         setAttachmentStatus("");
       } catch (error) {
         console.error(error);
-        setAttachmentStatus(error instanceof Error ? error.message : "Could not prepare screenshot.");
+        setAttachmentStatus(error instanceof Error ? error.message : t("Could not prepare screenshot."));
         return;
       }
     }
@@ -8498,7 +8525,7 @@ export default function App() {
 
     if (editingMessage) {
       if (!canEditSentMessage(editingMessage, session.user.id)) {
-        setMessageActionStatus("Only your own text messages can be edited.");
+        setMessageActionStatus(t("Only your own text messages can be edited."));
         return;
       }
 
@@ -8514,7 +8541,7 @@ export default function App() {
 
       if (error) {
         console.error(error);
-        setMessageActionStatus(error.message || "Could not edit this message.");
+        setMessageActionStatus(error.message || t("Could not edit this message."));
         return;
       }
 
@@ -8614,7 +8641,7 @@ export default function App() {
       markLocalPendingMessageFailed(
         activeConversationId,
         tempId,
-        (sendError as { message?: string } | null)?.message || "Could not send this message."
+        (sendError as { message?: string } | null)?.message || t("Could not send this message.")
       );
       return;
     }
@@ -8643,7 +8670,7 @@ export default function App() {
 
   const startEditingMessage = (message: MessageRow) => {
     if (!session || !canEditSentMessage(message, session.user.id)) {
-      setMessageActionStatus("Only your own text messages can be edited.");
+      setMessageActionStatus(t("Only your own text messages can be edited."));
       return;
     }
 
@@ -8661,11 +8688,11 @@ export default function App() {
     if (!activeConversation || !session) return;
 
     if (!canDeleteSentMessage(message, session.user.id)) {
-      setMessageActionStatus(`Messages can only be deleted within ${formatWindowMinutes(DELETE_MESSAGE_WINDOW_MS)}.`);
+      setMessageActionStatus(t("Messages can only be deleted within {count} minutes.", { count: Math.round(DELETE_MESSAGE_WINDOW_MS / 60000) }));
       return;
     }
 
-    const confirmed = window.confirm("Delete this message for everyone?");
+    const confirmed = window.confirm(t("Delete this message for everyone?"));
     if (!confirmed) return;
 
     const conversationId = activeConversation.id;
@@ -8682,12 +8709,12 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      setMessageActionStatus(error.message || "Could not delete this message.");
+      setMessageActionStatus(error.message || t("Could not delete this message."));
       return;
     }
 
     if (!deletedRows || deletedRows.length === 0) {
-      setMessageActionStatus("This message could not be deleted.");
+      setMessageActionStatus(t("This message could not be deleted."));
       window.setTimeout(() => setMessageActionStatus(""), 2600);
       return;
     }
@@ -8724,18 +8751,18 @@ export default function App() {
   const handleStickerPackFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith("image/"));
     setNewStickerPackFiles(files);
-    setNewStickerPackStatus(files.length ? `${files.length} sticker file(s) selected.` : "No sticker images selected.");
+    setNewStickerPackStatus(files.length ? t("{count} sticker file(s) selected.", { count: files.length }) : t("No sticker images selected."));
   };
 
   const saveNewStickerPack = async () => {
     const packName = newStickerPackName.trim();
     if (!packName) {
-      setNewStickerPackStatus("Please enter a pack name.");
+      setNewStickerPackStatus(t("Please enter a pack name."));
       return;
     }
 
     if (!newStickerPackFiles.length) {
-      setNewStickerPackStatus("Please select sticker image files.");
+      setNewStickerPackStatus(t("Please select sticker image files."));
       return;
     }
 
@@ -8756,7 +8783,7 @@ export default function App() {
                   accent: DEFAULT_STICKER_THEME.accent,
                   bg: DEFAULT_STICKER_THEME.bg,
                 });
-              reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+              reader.onerror = () => reject(new Error(t("Could not read {file}", { file: file.name })));
               reader.readAsDataURL(file);
             })
         )
@@ -8768,9 +8795,9 @@ export default function App() {
       setNewStickerPackName("");
       setNewStickerPackFiles([]);
       if (stickerPackInputRef.current) stickerPackInputRef.current.value = "";
-      setNewStickerPackStatus(`Sticker pack "${packName}" created.`);
+      setNewStickerPackStatus(t('Sticker pack "{name}" created.', { name: packName }));
     } catch (error) {
-      setNewStickerPackStatus(error instanceof Error ? error.message : "Could not create sticker pack.");
+      setNewStickerPackStatus(error instanceof Error ? error.message : t("Could not create sticker pack."));
     }
   };
 
@@ -8859,7 +8886,7 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      markLocalPendingMessageFailed(activeConversationId, tempId, error.message || "Could not send this sticker.");
+      markLocalPendingMessageFailed(activeConversationId, tempId, error.message || t("Could not send this sticker."));
       return;
     }
 
@@ -8931,7 +8958,7 @@ export default function App() {
 
   const startComposerContext = (kind: "answer" | "quote", message: MessageRow) => {
     const thumbnailUrl = getMessageThumbnailUrl(message);
-    const preview = getMessagePreviewText(message);
+    const preview = getMessagePreviewToSave(message);
 
     setEditingMessage(null);
     setComposerContext({
@@ -8971,12 +8998,12 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      setMessageActionStatus(error.message || "Could not forward this message.");
+      setMessageActionStatus(error.message || t("Could not forward this message."));
       return;
     }
 
     setForwardingMessage(null);
-    setMessageActionStatus("Message forwarded.");
+    setMessageActionStatus(t("Message forwarded."));
     await fetchConversations();
 
     if (activeConversationIdRef.current === targetConversationId) {
@@ -9102,7 +9129,7 @@ export default function App() {
 
     if (error) {
       console.error("sendCallSignal failed", error);
-      if (activeCallId === callIdRef.current) setCallError(error.message || "Could not send call signal.");
+      if (activeCallId === callIdRef.current) setCallError(error.message || t("Could not send call signal."));
     }
   };
 
@@ -9110,7 +9137,7 @@ export default function App() {
     if (localStreamRef.current) return localStreamRef.current;
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("This browser does not support microphone/camera calls.");
+      throw new Error(t("This browser does not support microphone/camera calls."));
     }
 
     const endedCalls = endedCallsRef.current;
@@ -9121,7 +9148,7 @@ export default function App() {
 
     if (endedCalls !== endedCallsRef.current) {
       stream.getTracks().forEach((track) => track.stop());
-      throw new Error("The call has ended.");
+      throw new Error(t("The call has ended."));
     }
 
     localStreamRef.current = stream;
@@ -9173,7 +9200,7 @@ export default function App() {
 
       if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
         if (callStatusRef.current !== "idle") {
-          setCallError(pc.connectionState === "failed" ? "Call connection failed." : "");
+          setCallError(pc.connectionState === "failed" ? t("Call connection failed.") : "");
         }
       }
     };
@@ -9205,19 +9232,19 @@ export default function App() {
     if (!session || !conversation) return;
 
     if (callStatusRef.current !== "idle") {
-      setCallError("Another call is already active.");
+      setCallError(t("Another call is already active."));
       return;
     }
 
     const recipients = !chat ? getActiveCallRecipientIds() : chat.otherUser ? [chat.otherUser.id] : [];
 
     if (!recipients.length) {
-      setCallError("No available user to call.");
+      setCallError(t("No available user to call."));
       return;
     }
 
     if (conversation.type === "group") {
-      setCallError("Group calls need a multi-user call room. This first version supports private voice/video calls.");
+      setCallError(t("Group calls need a multi-user call room. This first version supports private voice/video calls."));
       return;
     }
 
@@ -9248,7 +9275,7 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      setCallError(error.message || "Could not start the call. Did you run the call SQL in Supabase?");
+      setCallError(error.message || t("Could not start the call. Did you run the call SQL in Supabase?"));
       setCallStatus("idle");
       callStatusRef.current = "idle";
       return;
@@ -9262,7 +9289,7 @@ export default function App() {
     } catch (mediaError) {
       if (endedCalls !== endedCallsRef.current) return;
       console.error(mediaError);
-      setCallError(mediaError instanceof Error ? mediaError.message : "Could not access microphone/camera.");
+      setCallError(mediaError instanceof Error ? mediaError.message : t("Could not access microphone/camera."));
       await markCallEnded(call.id);
       resetCallUi();
       return;
@@ -9313,7 +9340,7 @@ export default function App() {
     } catch (error) {
       if (endedCalls !== endedCallsRef.current) return;
       console.error(error);
-      setCallError(error instanceof Error ? error.message : "Could not accept the call.");
+      setCallError(error instanceof Error ? error.message : t("Could not accept the call."));
       await sendCallSignal("call-declined", { reason: "media-error" });
       resetCallUi();
     }
@@ -9341,7 +9368,7 @@ export default function App() {
     void sendCallSignal("call-ended");
     void markCallEnded(callId);
     stopCallTone();
-    closeCallSoon("No answer.");
+    closeCallSoon(t("No answer."));
   };
 
   const closeCallSoon = (reason: string, delayMs = 2000) => {
@@ -9377,7 +9404,7 @@ export default function App() {
       // Answered or declined on another device of this account.
       if (callStatusRef.current === "ringing") resetCallUi();
       // The server gave up in the name of this app, which had been out of reach.
-      else if (payload.reason === "no-answer") closeCallSoon("No answer.");
+      else if (payload.reason === "no-answer") closeCallSoon(t("No answer."));
       return;
     }
     if (signal.recipient_id && signal.recipient_id !== session.user.id) return;
@@ -9406,7 +9433,7 @@ export default function App() {
 
       callPeerIdRef.current = signal.sender_id;
       setCallActiveContext(signal.call_id, incomingConversation, incomingMode);
-      setCallRemoteName(String(payload.callerName || "User"));
+      setCallRemoteName(String(payload.callerName || t("User")));
       setCallStatus("ringing");
       callStatusRef.current = "ringing";
       setCallError("");
@@ -9417,7 +9444,7 @@ export default function App() {
     if (signal.call_id !== callIdRef.current) return;
 
     if (signal.type === "call-declined") {
-      closeCallSoon("Call declined.", 900);
+      closeCallSoon(t("Call declined."), 900);
       return;
     }
 
@@ -9439,7 +9466,7 @@ export default function App() {
         await sendCallSignal("offer", { description: pc.localDescription });
       } catch (error) {
         console.error(error);
-        setCallError(error instanceof Error ? error.message : "Could not connect the call.");
+        setCallError(error instanceof Error ? error.message : t("Could not connect the call."));
         await endCall(true);
       }
 
@@ -9458,7 +9485,7 @@ export default function App() {
         callStatusRef.current = "in-call";
       } catch (error) {
         console.error(error);
-        setCallError(error instanceof Error ? error.message : "Could not answer the call.");
+        setCallError(error instanceof Error ? error.message : t("Could not answer the call."));
         await endCall(true);
       }
 
@@ -9475,7 +9502,7 @@ export default function App() {
         }
       } catch (error) {
         console.error(error);
-        setCallError(error instanceof Error ? error.message : "Could not finish connecting.");
+        setCallError(error instanceof Error ? error.message : t("Could not finish connecting."));
       }
 
       return;
@@ -9547,7 +9574,7 @@ export default function App() {
     if (error) {
       console.error(error);
       setReactions(previousReactions);
-      setMessageActionStatus(error.message || "Could not remove reaction.");
+      setMessageActionStatus(error.message || t("Could not remove reaction."));
       window.setTimeout(() => setMessageActionStatus(""), 2200);
       return;
     }
@@ -9723,7 +9750,7 @@ export default function App() {
     setScreenshotCrop(null);
     setScreenshotTool("pen");
     setScreenshotEditorOpen(true);
-    setScreenshotStatus("Draw on the photo, then paste it into the composer to send it.");
+    setScreenshotStatus(t("Draw on the photo, then paste it into the composer to send it."));
   };
 
   const pendingUploadsForActiveConversation = useMemo(
@@ -9916,24 +9943,24 @@ export default function App() {
     const email = inviteEmail.trim();
 
     if (!email) {
-      setInviteStatus("Enter an email address first.");
+      setInviteStatus(t("Enter an email address first."));
       return;
     }
 
     const appLink = publicAppUrl;
     const inviterName = currentProfile?.display_name || session?.user.email?.split("@")[0] || "me";
-    const subject = "Join me on Elelany";
+    const subject = t("Join me on Elelany");
     const body = [
-      `Hi,`,
+      t("Hi,"),
       ``,
-      `${inviterName} invited you to chat on Elelany Messenger.`,
-      `Open Elelany here: ${appLink}`,
+      t("{name} invited you to chat on Elelany Messenger.", { name: inviterName }),
+      t("Open Elelany here: {link}", { link: appLink }),
       ``,
-      `After you sign in, please message me there.`,
+      t("After you sign in, please message me there."),
     ].join("\n");
 
     window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    setInviteStatus("Invite email opened in your mail app.");
+    setInviteStatus(t("Invite email opened in your mail app."));
   };
 
   const activeChatItem = useMemo(
@@ -9969,12 +9996,12 @@ export default function App() {
 
   const addContactCard = (
     <div className="mb-3 rounded-2xl border border-slate-200 bg-white/80 p-3">
-      <div className="mb-2 text-[13px] font-semibold text-slate-600">Add a contact</div>
+      <div className="mb-2 text-[13px] font-semibold text-slate-600">{t("Add a contact")}</div>
       <div className="flex gap-2">
         <input
           type="email"
           className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
-          placeholder="Their email address"
+          placeholder={t("Their email address")}
           value={inviteEmail}
           onChange={(event) => {
             setInviteEmail(event.target.value);
@@ -9992,19 +10019,19 @@ export default function App() {
           className="shrink-0 rounded-xl bg-emerald-400 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-500"
           onClick={() => void sendContactRequest()}
         >
-          Send request
+          {t("Send request")}
         </button>
       </div>
 
       <div className="mt-2 flex items-center justify-between gap-2">
-        <div className="text-[12px] text-slate-500">They choose whether to accept.</div>
+        <div className="text-[12px] text-slate-500">{t("They choose whether to accept.")}</div>
         <button
           type="button"
           className="shrink-0 text-[12px] font-semibold text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-700"
           onClick={openInviteEmail}
-          title="For people who don't have an Elelany account yet"
+          title={t("For people who don't have an Elelany account yet")}
         >
-          Email invite
+          {t("Email invite")}
         </button>
       </div>
 
@@ -10012,12 +10039,12 @@ export default function App() {
 
       {outgoingContactRequests.length ? (
         <div className="mt-3 border-t border-slate-100 pt-2">
-          <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Waiting for a reply</div>
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{t("Waiting for a reply")}</div>
           {outgoingContactRequests.map((request) => (
             <div key={request.id} className="flex items-center gap-2 py-1">
               <AvatarCircle imageUrl={getAvatarUrl(request.recipient as ProfileWithAvatar | null)} label={request.recipient?.display_name} size="sm" />
               <div className="min-w-0 truncate text-[13px] font-medium text-slate-600">
-                {request.recipient?.display_name || "User"}
+                {request.recipient?.display_name || t("User")}
               </div>
             </div>
           ))}
@@ -10029,7 +10056,7 @@ export default function App() {
   const contactRequestsBand = incomingContactRequests.length ? (
     <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-3">
       <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-700">
-        {incomingContactRequests.length === 1 ? "Contact request" : `${incomingContactRequests.length} contact requests`}
+        {incomingContactRequests.length === 1 ? t("Contact request") : t("{count} contact requests", { count: incomingContactRequests.length })}
       </div>
 
       <div className="space-y-2">
@@ -10039,9 +10066,9 @@ export default function App() {
 
             <div className="min-w-0 flex-1">
               <div className="truncate text-[15px] font-semibold text-slate-900">
-                {request.requester?.display_name || "Someone"}
+                {request.requester?.display_name || t("Someone")}
               </div>
-              <div className="truncate text-[12px] text-slate-500">wants to connect with you</div>
+              <div className="leading-tight text-[12px] text-slate-500">{t("wants to connect with you")}</div>
             </div>
 
             <div className="flex shrink-0 gap-1.5">
@@ -10051,7 +10078,7 @@ export default function App() {
                 onClick={() => void respondToContactRequest(request, true)}
                 disabled={contactRequestBusyId === request.id}
               >
-                Accept
+                {t("Accept")}
               </button>
               <button
                 type="button"
@@ -10059,7 +10086,7 @@ export default function App() {
                 onClick={() => void respondToContactRequest(request, false)}
                 disabled={contactRequestBusyId === request.id}
               >
-                Ignore
+                {t("Ignore")}
               </button>
             </div>
           </div>
@@ -10113,24 +10140,24 @@ export default function App() {
 
   const stickerManager = stickerManagerOpen ? (
     <div className="mb-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
-      <div className="mb-2 text-[14px] font-semibold text-slate-700">Create custom sticker pack</div>
+      <div className="mb-2 text-[14px] font-semibold text-slate-700">{t("Create custom sticker pack")}</div>
       <div className="grid gap-2">
         <input
           value={newStickerPackName}
           onChange={(event) => setNewStickerPackName(event.target.value)}
-          placeholder="Sticker pack name"
+          placeholder={t("Sticker pack name")}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300 max-md:text-[16px]"
         />
         <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">Save pack</button>
+          <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">{t("Save pack")}</button>
           {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
         </div>
       </div>
 
       {customStickerPacks.length ? (
         <div className="mt-3 border-t border-slate-200 pt-3">
-          <div className="mb-2 text-[13px] font-semibold text-slate-700">Existing custom packs</div>
+          <div className="mb-2 text-[13px] font-semibold text-slate-700">{t("Existing custom packs")}</div>
           <div className="flex flex-wrap gap-2">
             {customStickerPacks.map((pack) => (
               <div key={pack.id} className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] shadow-sm">
@@ -11217,7 +11244,7 @@ export default function App() {
                   type="button"
                   className="relative rounded-full outline-none ring-0 transition hover:opacity-90"
                   onClick={() => avatarInputRef.current?.click()}
-                  title="Change profile photo"
+                  title={t("Change profile photo")}
                 >
                   <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
                 </button>
@@ -11233,7 +11260,7 @@ export default function App() {
 
                   <div className="mt-1 flex min-w-0 items-center gap-2">
                     <p className="truncate text-[17px] font-medium text-slate-600">
-                      {currentProfile?.display_name || session?.user.email?.split("@")[0] || "User"}
+                      {currentProfile?.display_name || session?.user.email?.split("@")[0] || t("User")}
                     </p>
                     <button
                       type="button"
@@ -11242,8 +11269,8 @@ export default function App() {
                         event.stopPropagation();
                         startEditingProfileName();
                       }}
-                      title="Edit profile name and avatar"
-                      aria-label="Edit profile name and avatar"
+                      title={t("Edit profile name and avatar")}
+                      aria-label={t("Edit profile name and avatar")}
                     >
                       ✎
                     </button>
@@ -11257,14 +11284,14 @@ export default function App() {
                       <div className="min-h-0 overflow-y-auto px-4 pt-4">
                         <div className="mb-3 flex items-center justify-between">
                           <div>
-                            <div className="text-[16px] font-bold text-slate-900">Edit profile</div>
-                            <div className="text-[13px] text-slate-500">Name, avatar and contact info</div>
+                            <div className="text-[16px] font-bold text-slate-900">{t("Edit profile")}</div>
+                            <div className="text-[13px] text-slate-500">{t("Name, avatar and contact info")}</div>
                           </div>
                           <button
                             type="button"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
                             onClick={cancelEditingProfileName}
-                            aria-label="Close profile editor"
+                            aria-label={t("Close profile editor")}
                           >
                             ✕
                           </button>
@@ -11277,16 +11304,17 @@ export default function App() {
                             className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 transition hover:bg-slate-200"
                             onClick={() => avatarInputRef.current?.click()}
                           >
-                            Change photo
+                            {t("Change photo")}
                           </button>
                         </div>
 
-                        <label className="mb-1 block text-[13px] font-semibold text-slate-500">Display name</label>
+                        <label className="mb-1 block text-[13px] font-semibold text-slate-500">{t("Display name")}</label>
                         <input
                           className="mb-3 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
                           value={profileNameDraft}
                           onChange={(event) => setProfileNameDraft(event.target.value)}
                           onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
                             if (event.key === "Enter") saveProfileName();
                             if (event.key === "Escape") cancelEditingProfileName();
                           }}
@@ -11296,12 +11324,12 @@ export default function App() {
 
                         {ownDetails ? (
                           <div className="mb-3 border-t border-slate-100 pt-3">
-                            <div className="text-[13px] font-semibold text-slate-500">Contact info (optional)</div>
-                            <p className="mb-2 text-[12px] text-slate-500">People you share a chat or group with can see what you enter here.</p>
+                            <div className="text-[13px] font-semibold text-slate-500">{t("Contact info (optional)")}</div>
+                            <p className="mb-2 text-[12px] text-slate-500">{t("People you share a chat or group with can see what you enter here.")}</p>
                             {([
-                              ["about", "About you", "text", 200],
-                              ["phone", "Phone number", "tel", 40],
-                              ["email", "Email address", "email", 254],
+                              ["about", t("About you"), "text", 200],
+                              ["phone", t("Phone number"), "tel", 40],
+                              ["email", t("Email address"), "email", 254],
                             ] as const).map(([field, label, type, maxLength]) => (
                               <input
                                 key={field}
@@ -11313,6 +11341,7 @@ export default function App() {
                                 value={ownDetails[field]}
                                 onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
                                 onKeyDown={(event) => {
+                                  if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
                                   if (event.key === "Enter") saveProfileName();
                                   if (event.key === "Escape") cancelEditingProfileName();
                                 }}
@@ -11329,7 +11358,7 @@ export default function App() {
                           className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 hover:bg-slate-200"
                           onClick={cancelEditingProfileName}
                         >
-                          Cancel
+                          {t("Cancel")}
                         </button>
                         <button
                           type="button"
@@ -11337,7 +11366,7 @@ export default function App() {
                           onClick={saveProfileName}
                           disabled={profileNameSaving}
                         >
-                          Save
+                          {t("Save")}
                         </button>
                       </div>
                     </div>
@@ -11349,7 +11378,7 @@ export default function App() {
 
               <div className="flex shrink-0 items-center gap-2">
                 <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
-                  Sign out
+                  {t("Sign out")}
                 </button>
               </div>
             </div>
@@ -11364,7 +11393,7 @@ export default function App() {
               <input
                 className="w-full rounded-2xl border border-slate-200 bg-white pl-3 pr-10 py-2 outline-none focus:border-orange-200"
                 placeholder=""
-                aria-label="Search chats"
+                aria-label={t("Search chats")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -11381,7 +11410,7 @@ export default function App() {
                   setGroupStatus("");
                 }}
               >
-                <span className="truncate">{newChatOpen ? "Close" : "Add contact"}</span>
+                <span className="truncate">{newChatOpen ? t("Close") : t("Add contact")}</span>
                 <span className="shrink-0 text-[18px] leading-none">{newChatOpen ? "✕" : "+"}</span>
               </button>
 
@@ -11393,7 +11422,7 @@ export default function App() {
                   setGroupStatus("");
                 }}
               >
-                <span className="truncate">{groupComposerOpen ? "Close" : "Create group"}</span>
+                <span className="truncate">{groupComposerOpen ? t("Close") : t("Create group")}</span>
                 <span className="shrink-0 text-[18px] leading-none">{groupComposerOpen ? "✕" : "+"}</span>
               </button>
             </div>
@@ -11402,12 +11431,12 @@ export default function App() {
               <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-3">
                 <input
                   className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-[15px] outline-none focus:border-orange-200"
-                  placeholder="Group name"
+                  placeholder={t("Group name")}
                   value={groupTitle}
                   onChange={(event) => setGroupTitle(event.target.value)}
                 />
 
-                <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">Members</div>
+                <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Members")}</div>
                 <div className="max-h-[170px] space-y-1 overflow-y-auto pr-1">
                   {contacts.length ? contacts.map((contact) => {
                     const selected = selectedGroupMemberIds.includes(contact.id);
@@ -11421,11 +11450,11 @@ export default function App() {
                       >
                         <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[13px] ${selected ? "border-emerald-400 bg-emerald-400 text-white" : "border-slate-300 text-transparent"}`}>✓</span>
                         <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} size="sm" online={isUserOnline(contact.id)} showPresence />
-                        <span className="min-w-0 truncate">{contact.display_name || "User"}</span>
+                        <span className="min-w-0 truncate">{contact.display_name || t("User")}</span>
                       </button>
                     );
                   }) : (
-                    <div className="rounded-xl bg-slate-50 p-3 text-[15px] text-slate-500">No contacts yet. Contacts appear after you already share a chat with someone.</div>
+                    <div className="rounded-xl bg-slate-50 p-3 text-[15px] text-slate-500">{t("No contacts yet. Contacts appear after you already share a chat with someone.")}</div>
                   )}
                 </div>
 
@@ -11436,7 +11465,7 @@ export default function App() {
                   className="mt-3 w-full rounded-xl bg-slate-800 px-3 py-2 text-[15px] font-semibold text-white transition hover:bg-slate-700"
                   onClick={createGroupChat}
                 >
-                  Create group
+                  {t("Create group")}
                 </button>
               </div>
             ) : null}
@@ -11445,13 +11474,13 @@ export default function App() {
           {newChatOpen ? (
             <div className={`border-b border-slate-200 p-4 ${messagesPageOnly}`}>
               <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="text-[13px] font-semibold uppercase tracking-[0.18em] text-slate-400">New message</div>
+                <div className="text-[13px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t("New message")}</div>
                 <button
                   type="button"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
                   onClick={() => setNewChatOpen(false)}
-                  aria-label="Close new message"
-                  title="Close"
+                  aria-label={t("Close new message")}
+                  title={t("Close")}
                 >
                   ✕
                 </button>
@@ -11469,14 +11498,14 @@ export default function App() {
                     >
                       <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} size="sm" online={isUserOnline(contact.id)} showPresence />
                       <div className="min-w-0">
-                        <div className="truncate text-[15px] font-semibold text-slate-900">{contact.display_name || "User"}</div>
-                        <div className="text-[13px] text-slate-500">Start a new private message</div>
+                        <div className="truncate text-[15px] font-semibold text-slate-900">{contact.display_name || t("User")}</div>
+                        <div className="text-[13px] text-slate-500">{t("Start a new private message")}</div>
                       </div>
                     </button>
                   ))
                 ) : (
                   <div className="rounded-2xl bg-white p-4 text-[15px] text-slate-500">
-                    No contacts available for a new chat.
+                    {t("No contacts available for a new chat.")}
                   </div>
                 )}
               </div>
@@ -11498,7 +11527,7 @@ export default function App() {
                 }}
                 className={`rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${listMode === "chats" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
               >
-                Chats
+                {t("Chats")}
               </button>
               <button
                 type="button"
@@ -11508,7 +11537,7 @@ export default function App() {
                 }}
                 className={`rounded-2xl px-1 py-2 text-[14px] font-semibold transition max-md:hidden ${listMode === "contacts" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
               >
-                Contacts
+                {t("Contacts")}
               </button>
               <button
                 type="button"
@@ -11519,7 +11548,7 @@ export default function App() {
                 }}
                 className={`relative rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${listMode === "activity" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
               >
-                Activity
+                {t("Activity")}
                 {activityUnreadCount > 0 ? (
                   <span className="absolute right-2 top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-400 px-1.5 text-[11px] font-bold text-white">
                     {activityUnreadCount > 99 ? "99+" : activityUnreadCount}
@@ -11533,9 +11562,9 @@ export default function App() {
                   type="button"
                   onClick={() => setChatSortMenuOpen((open) => !open)}
                   className={`w-full rounded-2xl px-3 py-2 text-[14px] font-semibold transition ${chatSortMenuOpen ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:bg-white/70"}`}
-                  title="Sort chats"
+                  title={t("Sort chats")}
                 >
-                  {CHAT_SORT_OPTIONS.find((option) => option.value === chatSortOption)?.short || "Recent"}
+                  {t(CHAT_SORT_OPTIONS.find((option) => option.value === chatSortOption)?.short || "Recent")}
                 </button>
                 {chatSortMenuOpen ? (
                   <div className="absolute right-0 top-full z-40 mt-1 w-[150px] overflow-hidden rounded-2xl border border-slate-100 bg-white p-1 shadow-xl">
@@ -11549,7 +11578,7 @@ export default function App() {
                         }}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[14px] font-medium transition ${chatSortOption === option.value ? "bg-slate-50 text-slate-900" : "text-slate-600 hover:bg-slate-50"}`}
                       >
-                        {option.label}
+                        {t(option.label)}
                         {chatSortOption === option.value ? <span className="text-[13px] text-emerald-500">✓</span> : null}
                       </button>
                     ))}
@@ -11589,7 +11618,7 @@ export default function App() {
                   ))
                 ) : (
                   <div className="rounded-2xl bg-white p-4 text-[15px] text-slate-500">
-                    No activity yet.
+                    {t("No activity yet.")}
                   </div>
                 )}
               </div>
@@ -11652,7 +11681,7 @@ export default function App() {
                               >
                                 {lastAnimatedEmojiPreview ? (
                                     <span className="inline-flex items-center gap-2">
-                                      {muted ? <span>Muted •</span> : null}
+                                      {muted ? <span>{t("Muted")} •</span> : null}
                                       <img
                                         src={lastAnimatedEmojiPreview.src}
                                         alt={lastAnimatedEmojiPreview.alt}
@@ -11662,7 +11691,7 @@ export default function App() {
                                     </span>
                                   ) : lastStickerPreview ? (
                                     <span className="inline-flex items-center gap-2">
-                                      {muted ? <span>Muted •</span> : null}
+                                      {muted ? <span>{t("Muted")} •</span> : null}
                                       {lastStickerPreview.src ? (
                                         <img
                                           src={lastStickerPreview.src}
@@ -11679,7 +11708,7 @@ export default function App() {
                                       className="block overflow-hidden whitespace-pre-line break-words"
                                       style={{ lineHeight: "1.4em", maxHeight: "2.8em" }}
                                     >
-                                      <TwemojiText value={`${muted ? "Muted • " : ""}${item.lastMessage ? getMessagePreviewMultiline(item.lastMessage) : item.displayStatus}`} />
+                                      <TwemojiText value={`${muted ? `${t("Muted")} • ` : ""}${item.lastMessage ? getMessagePreviewMultiline(item.lastMessage) : statusOf(item)}`} />
                                     </span>
                                   )}
                               </div>
@@ -11697,8 +11726,8 @@ export default function App() {
                             } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100 touch:opacity-100"}`}
                             onClick={() => setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id)}
                             data-chat-menu
-                            title="Chat options"
-                            aria-label="Chat options"
+                            title={t("Chat options")}
+                            aria-label={t("Chat options")}
                           >
                             ⋯
                           </button>
@@ -11720,7 +11749,7 @@ export default function App() {
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>{manuallyUnread ? "Mark as read" : "Mark as unread"}</span>
+                                <span>{manuallyUnread ? t("Mark as read") : t("Mark as unread")}</span>
                                 <span className="text-slate-400">{manuallyUnread ? <ChatMenuMiniIcon type="read" /> : <ChatMenuMiniIcon type="unread" />}</span>
                               </button>
 
@@ -11732,7 +11761,7 @@ export default function App() {
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>{favoriteConversationIds.includes(item.conversation.id) ? "Unfavorite" : "Favorite"}</span>
+                                <span>{favoriteConversationIds.includes(item.conversation.id) ? t("Unfavorite") : t("Favorite")}</span>
                                 <span className="text-slate-400"><ChatMenuMiniIcon type="star" /></span>
                               </button>
 
@@ -11744,7 +11773,7 @@ export default function App() {
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>{mutedConversationIds.includes(item.conversation.id) ? "Unmute" : "Mute"}</span>
+                                <span>{mutedConversationIds.includes(item.conversation.id) ? t("Unmute") : t("Mute")}</span>
                                 <span className="text-slate-400"><ChatMenuMiniIcon type="bell" /></span>
                               </button>
 
@@ -11756,7 +11785,7 @@ export default function App() {
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>Hide</span>
+                                <span>{t("Hide")}</span>
                                 <span className="text-slate-400"><ChatMenuMiniIcon type="eyeOff" /></span>
                               </button>
 
@@ -11768,7 +11797,7 @@ export default function App() {
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>Block</span>
+                                <span>{t("Block")}</span>
                                 <span className="text-slate-400"><ChatMenuMiniIcon type="ban" /></span>
                               </button>
 
@@ -11777,7 +11806,7 @@ export default function App() {
                                 className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium text-rose-500 transition hover:bg-rose-50"
                                 onClick={() => deleteChatFromList(item)}
                               >
-                                <span>Delete</span>
+                                <span>{t("Delete")}</span>
                                 <span className="text-rose-300"><ChatMenuMiniIcon type="trash" /></span>
                               </button>
                             </div>
@@ -11787,7 +11816,7 @@ export default function App() {
                     })
                   ) : (
                     <div className="rounded-2xl bg-white p-4 text-[15px] text-slate-500">
-                      No private chats yet.
+                      {t("No private chats yet.")}
                     </div>
                   )}
                 </div>
@@ -11810,7 +11839,7 @@ export default function App() {
           {phoneTab === "contacts" ? (
             <div className="flex min-h-0 flex-1 flex-col md:hidden">
               <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
-                <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">Contacts</h1>
+                <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">{t("Contacts")}</h1>
                 <button
                   type="button"
                   className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]"
@@ -11819,7 +11848,7 @@ export default function App() {
                     setInviteStatus("");
                   }}
                 >
-                  {newChatOpen ? "Close ✕" : "Add contact +"}
+                  {newChatOpen ? `${t("Close")} ✕` : `${t("Add contact")} +`}
                 </button>
               </div>
               {newChatOpen ? <div className="px-4">{addContactCard}</div> : null}
@@ -11827,8 +11856,8 @@ export default function App() {
               <div className="px-4 py-2">
                 <input
                   className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 outline-none focus:border-orange-200"
-                  placeholder="Search"
-                  aria-label="Search contacts"
+                  placeholder={t("Search")}
+                  aria-label={t("Search contacts")}
                   value={contactSearch}
                   onChange={(event) => setContactSearch(event.target.value)}
                 />
@@ -11850,8 +11879,8 @@ export default function App() {
                 setKoalaHovered(true);
               }}
               onMouseLeave={() => setKoalaHovered(false)}
-              title="Settings"
-              aria-label="Settings"
+              title={t("Settings")}
+              aria-label={t("Settings")}
             >
               {/* Only one koala is ever visible: the grayscale still frame is
                   hidden the moment the animation is ready to paint, so the
@@ -11894,22 +11923,24 @@ export default function App() {
                     content can never show through or under it. */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
                   <div>
-                    <div className="text-[17px] font-bold text-slate-900">Settings</div>
-                    <div className="text-[13px] text-slate-500">Customize your interface</div>
+                    <div className="text-[17px] font-bold text-slate-900">{t("Settings")}</div>
+                    <div className="text-[13px] text-slate-500">{t("Customize your interface")}</div>
                   </div>
                   <button
                     type="button"
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
                     onClick={() => setSettingsOpen(false)}
-                    aria-label="Close settings"
+                    aria-label={t("Close settings")}
                   >
                     ✕
                   </button>
                 </div>
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-5">
+                <LanguageSetting />
+
                 <div className="mb-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Theme color</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Theme color")}</div>
                   <div className="grid max-h-[190px] grid-cols-4 gap-2 overflow-y-auto pr-1">
                     {ACCENT_THEMES.map((theme) => (
                       <button
@@ -11917,17 +11948,17 @@ export default function App() {
                         type="button"
                         className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2 text-center transition ${accentTheme === theme.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
                         onClick={() => setAccentTheme(theme.id)}
-                        title={theme.label}
+                        title={t(theme.label)}
                       >
                         <span className="h-5 w-5 shrink-0 rounded-full" style={{ backgroundColor: theme.swatch }} />
-                        <span className="truncate text-[12px] font-semibold text-slate-600">{theme.label}</span>
+                        <span className="truncate text-[12px] font-semibold text-slate-600">{t(theme.label)}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="mb-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Color style</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Color style")}</div>
                   <div className="grid max-h-[238px] grid-cols-2 gap-2 overflow-y-auto pr-1">
                     {ACCENT_EFFECTS.map((effect) => (
                       <button
@@ -11935,12 +11966,12 @@ export default function App() {
                         type="button"
                         className={`flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${accentEffect === effect.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
                         onClick={() => setAccentEffect(effect.id)}
-                        title={effect.helper}
+                        title={t(effect.helper)}
                       >
                         <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: effect.swatch }} />
                         <span className="min-w-0">
-                          <span className="block text-[13px] font-bold text-slate-700">{effect.label}</span>
-                          <span className="block truncate text-[11px] text-slate-500">{effect.helper}</span>
+                          <span className="block truncate text-[13px] font-bold text-slate-700">{t(effect.label)}</span>
+                          <span className="block truncate text-[11px] text-slate-500">{t(effect.helper)}</span>
                         </span>
                       </button>
                     ))}
@@ -11948,7 +11979,7 @@ export default function App() {
                 </div>
 
                 <div>
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Text size</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Text size")}</div>
                   <div className="space-y-2">
                     {TEXT_SIZE_OPTIONS.map((option) => (
                       <button
@@ -11958,8 +11989,8 @@ export default function App() {
                         onClick={() => setUiTextSize(option.id)}
                       >
                         <span>
-                          <span className="block font-semibold text-slate-700">{option.label}</span>
-                          <span className="block text-[13px] text-slate-500">{option.helper}</span>
+                          <span className="block font-semibold text-slate-700">{t(option.label)}</span>
+                          <span className="block text-[13px] text-slate-500">{t(option.helper)}</span>
                         </span>
                         {uiTextSize === option.id ? <span className="font-bold text-emerald-500">✓</span> : null}
                       </button>
@@ -11968,7 +11999,7 @@ export default function App() {
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Rich text icons</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Rich text icons")}</div>
                   <div className="grid grid-cols-3 gap-2">
                     {RICH_TEXT_ICON_SIZE_OPTIONS.map((option) => (
                       <button
@@ -11976,9 +12007,9 @@ export default function App() {
                         type="button"
                         className={`rounded-xl border px-3 py-2 text-center transition ${richTextIconSize === option.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
                         onClick={() => setRichTextIconSize(option.id)}
-                        title={option.helper}
+                        title={t(option.helper)}
                       >
-                        <span className="block font-semibold text-slate-700">{option.label}</span>
+                        <span className="block font-semibold text-slate-700">{t(option.label)}</span>
                         <span className="block text-[11px] text-slate-500">{option.id === "small" ? "Aa" : option.id === "large" ? "Aa+" : "Aa"}</span>
                       </button>
                     ))}
@@ -11986,7 +12017,7 @@ export default function App() {
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Unread badge color</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Unread badge color")}</div>
                   <div className="grid grid-cols-4 gap-2">
                     {UNREAD_BADGE_COLOR_OPTIONS.map((option) => (
                       <button
@@ -11994,7 +12025,7 @@ export default function App() {
                         type="button"
                         className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2 text-center transition ${unreadBadgeColor === option.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
                         onClick={() => setUnreadBadgeColor(option.id)}
-                        title={option.label}
+                        title={t(option.label)}
                       >
                         <span
                           className="flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white"
@@ -12002,85 +12033,85 @@ export default function App() {
                         >
                           3
                         </span>
-                        <span className="truncate text-[11px] font-semibold text-slate-600">{option.label}</span>
+                        <span className="truncate text-[11px] font-semibold text-slate-600">{t(option.label)}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Hidden chats</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Hidden chats")}</div>
                   <div className="space-y-2">
                     {hiddenChats.length ? (
                       hiddenChats.map((item) => (
                         <div key={item.conversation.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
                           <div className="min-w-0">
                             <div className="truncate text-[14px] font-semibold text-slate-700">{item.displayName}</div>
-                            <div className="truncate text-[12px] text-slate-400">Hidden from chat list</div>
+                            <div className="truncate text-[12px] text-slate-400">{t("Hidden from chat list")}</div>
                           </div>
                           <button
                             type="button"
                             className="rounded-lg bg-slate-100 px-2 py-1 text-[12px] font-semibold text-slate-600 transition hover:bg-slate-200"
                             onClick={() => unhideChat(item.conversation.id)}
                           >
-                            Unhide
+                            {t("Unhide")}
                           </button>
                         </div>
                       ))
                     ) : (
-                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">No hidden chats.</div>
+                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">{t("No hidden chats.")}</div>
                     )}
                   </div>
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Blocked users</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Blocked users")}</div>
                   <div className="space-y-2">
                     {blockedUsers.length ? (
                       blockedUsers.map((item) => (
                         <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
                           <div className="min-w-0">
-                            <div className="truncate text-[14px] font-semibold text-slate-700">{item.profile?.display_name || "Blocked user"}</div>
-                            <div className="truncate text-[12px] text-slate-400">Blocked private chat</div>
+                            <div className="truncate text-[14px] font-semibold text-slate-700">{item.profile?.display_name || t("Blocked user")}</div>
+                            <div className="truncate text-[12px] text-slate-400">{t("Blocked private chat")}</div>
                           </div>
                           <button
                             type="button"
                             className="rounded-lg bg-slate-100 px-2 py-1 text-[12px] font-semibold text-slate-600 transition hover:bg-slate-200"
                             onClick={() => unblockUser(item.id)}
                           >
-                            Unblock
+                            {t("Unblock")}
                           </button>
                         </div>
                       ))
                     ) : (
-                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">No blocked users.</div>
+                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">{t("No blocked users.")}</div>
                     )}
                   </div>
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">Account</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Account")}</div>
 
                   <div className="mb-3 rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">Signed in as</div>
+                    <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{t("Signed in as")}</div>
                     <div className="truncate text-[14px] font-semibold text-slate-700">{session?.user.email}</div>
                     <div className="mt-1 text-[12px] text-slate-500">
-                      To change your name or photo, use the pencil button next to your name in the left panel.
+                      {t("To change your name or photo, use the pencil button next to your name in the left panel.")}
                     </div>
                   </div>
 
-                  <div className="text-[13px] font-semibold text-slate-600">Change password</div>
+                  <div className="text-[13px] font-semibold text-slate-600">{t("Change password")}</div>
                   <input
                     type="password"
                     className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                    placeholder="New password (at least 6 characters)"
+                    placeholder={t("New password (at least 6 characters)")}
                     value={newPassword}
                     onChange={(event) => setNewPassword(event.target.value)}
                   />
                   <input
                     type="password"
                     className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                    placeholder="Confirm new password"
+                    placeholder={t("Confirm new password")}
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
                     onKeyDown={(event) => {
@@ -12093,22 +12124,22 @@ export default function App() {
                     onClick={changePassword}
                     disabled={passwordSaving}
                   >
-                    {passwordSaving ? "Updating…" : "Update password"}
+                    {passwordSaving ? t("Updating…") : t("Update password")}
                   </button>
 
                   {passwordStatus ? (
                     <div className={`mt-2 text-[13px] font-medium ${passwordStatus === "Password updated." ? "text-emerald-600" : "text-rose-500"}`}>
-                      {passwordStatus}
+                      {tAny(passwordStatus)}
                     </div>
                   ) : null}
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">App</div>
+                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("App")}</div>
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="truncate text-[12px] text-slate-500">{isPhoneApp ? phoneUpdatesText : updateStatusText || "Updates install automatically."}</div>
+                      <div className="leading-snug text-[12px] text-slate-500">{isPhoneApp ? t(phoneUpdatesText) : updateStatusText || t("Updates install automatically.")}</div>
                     </div>
                     {isPhoneApp ? null : (
                       <button
@@ -12116,15 +12147,15 @@ export default function App() {
                         className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
                         onClick={checkForUpdatesFromSettings}
                       >
-                        Check for updates
+                        {t("Check for updates")}
                       </button>
                     )}
                   </div>
                   {notifications === null ? null : (
                     <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                       <div className="min-w-0">
-                        <div className="text-[14px] font-semibold text-slate-700">Notifications</div>
-                        <div className="text-[12px] text-slate-500">{notificationsText[notifications]}</div>
+                        <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
+                        <div className="text-[12px] text-slate-500">{t(notificationsText[notifications])}</div>
                       </div>
                       {notifications === "unreachable" ? null : (
                         <button
@@ -12132,7 +12163,7 @@ export default function App() {
                           className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
                           onClick={openNotificationSettings}
                         >
-                          {notifications === "on" ? "Change" : "Allow"}
+                          {notifications === "on" ? t("Change") : t("Allow")}
                         </button>
                       )}
                     </div>
@@ -12165,8 +12196,8 @@ export default function App() {
               sidebarResizeStartWidthRef.current = sidebarWidth;
               setIsResizingSidebar(true);
             }}
-            title="Drag to resize left panel"
-            aria-label="Drag to resize left panel"
+            title={t("Drag to resize left panel")}
+            aria-label={t("Drag to resize left panel")}
           />
         </aside>
 
@@ -12179,8 +12210,8 @@ export default function App() {
                   <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                 </svg>
               </div>
-              <div className="text-[17px] font-semibold text-slate-700">No chat open</div>
-              <div className="max-w-[280px] text-[14px] text-slate-400">Choose a conversation from the left to start messaging.</div>
+              <div className="text-[17px] font-semibold text-slate-700">{t("No chat open")}</div>
+              <div className="max-w-[280px] text-[14px] text-slate-400">{t("Choose a conversation from the left to start messaging.")}</div>
             </div>
           ) : null}
 
@@ -12192,8 +12223,8 @@ export default function App() {
                   type="button"
                   className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
                   onClick={showListPane}
-                  aria-label="Back to chats"
-                  title="Back to chats"
+                  aria-label={t("Back to chats")}
+                  title={t("Back to chats")}
                 >
                   <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M15 5 8 12l7 7" />
@@ -12206,7 +12237,7 @@ export default function App() {
                   onClick={() => {
                     if (activeIsGroup) groupAvatarInputRef.current?.click();
                   }}
-                  title={activeIsGroup ? "Change group avatar" : activeTitle}
+                  title={activeIsGroup ? t("Change group avatar") : activeTitle}
                 >
                   <AvatarCircle imageUrl={activeAvatarUrl} label={activeTitle} online={activeIsGroup ? undefined : isUserOnline(activeOtherUser?.id)} showPresence={!activeIsGroup && Boolean(activeConversation)} />
                 </button>
@@ -12228,7 +12259,7 @@ export default function App() {
                         className="shrink-0 rounded-lg bg-slate-100 px-1.5 py-0.5 text-[12px] font-semibold text-slate-500 hover:bg-slate-200"
                         onClick={groupEditOpen ? cancelEditingGroup : startEditingGroup}
                       >
-                        {groupEditOpen ? "Close" : "Edit group"}
+                        {groupEditOpen ? t("Close") : t("Edit group")}
                       </button>
                     ) : null}
                   </div>
@@ -12241,17 +12272,17 @@ export default function App() {
                       }}
                     >
                       <div className="truncate text-[17px] text-slate-500">
-                        {groupAvatarUploading ? "Uploading group avatar..." : groupEditSaving ? "Saving group..." : groupEditStatus || activeStatus}
+                        {groupAvatarUploading ? t("Uploading group avatar...") : groupEditSaving ? t("Saving group...") : groupEditStatus || activeStatus}
                       </div>
                       <div className={`absolute left-0 top-full z-40 mt-2 w-[300px] max-md:w-[250px] rounded-3xl border border-slate-100 bg-white p-3 text-left shadow-2xl group-hover/members:block ${groupMembersShown ? "" : "pointer-events-none hidden"}`}>
-                        <div className="mb-2 text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">Group members</div>
+                        <div className="mb-2 text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">{t("Group members")}</div>
                         <div className="max-h-[260px] space-y-2 overflow-y-auto pr-1">
                           {activeMembers.map((member) => (
                             <div key={member.id} className="flex items-center gap-3 rounded-2xl bg-slate-50/80 px-2.5 py-2">
                               <AvatarCircle imageUrl={getAvatarUrl(member as ProfileWithAvatar)} label={member.display_name} size="sm" online={isUserOnline(member.id)} showPresence />
                               <div className="min-w-0">
-                                <div className="truncate text-[14px] font-bold text-slate-700">{member.id === currentUserId ? "You" : member.display_name || "Member"}</div>
-                                <div className="truncate text-[12px] text-slate-400">{member.id === activeGroupOwnerId ? "Group owner" : isUserOnline(member.id) ? "Online" : "Member"}</div>
+                                <div className="truncate text-[14px] font-bold text-slate-700">{member.id === currentUserId ? t("You") : member.display_name || t("Member")}</div>
+                                <div className="truncate text-[12px] text-slate-400">{member.id === activeGroupOwnerId ? t("Group owner") : isUserOnline(member.id) ? t("Online") : t("Member")}</div>
                               </div>
                             </div>
                           ))}
@@ -12260,7 +12291,7 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="truncate text-[17px] text-slate-500">
-                      {groupAvatarUploading ? "Uploading group avatar..." : groupEditSaving ? "Saving group..." : groupEditStatus || activeStatus}
+                      {groupAvatarUploading ? t("Uploading group avatar...") : groupEditSaving ? t("Saving group...") : groupEditStatus || activeStatus}
                     </div>
                   )}
                 </div>
@@ -12277,8 +12308,8 @@ export default function App() {
                         setChatSearchQuery("");
                         setChatSearchResults([]);
                       }}
-                      title="Search in this chat"
-                      aria-label="Search in this chat"
+                      title={t("Search in this chat")}
+                      aria-label={t("Search in this chat")}
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
                         <circle cx="11" cy="11" r="6.25" />
@@ -12291,8 +12322,8 @@ export default function App() {
                       className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("voice")}
                       disabled={activeIsGroup || callStatus !== "idle"}
-                      title={activeIsGroup ? "Private voice calls are available first" : "Voice call"}
-                      aria-label="Voice call"
+                      title={activeIsGroup ? t("Private voice calls are available first") : t("Voice call")}
+                      aria-label={t("Voice call")}
                     >
                       <CallPhoneIcon />
                     </button>
@@ -12301,8 +12332,8 @@ export default function App() {
                       className={`${activeIsGroup ? "max-md:hidden" : ""} inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-200 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45`}
                       onClick={() => startCall("video")}
                       disabled={activeIsGroup || callStatus !== "idle"}
-                      title={activeIsGroup ? "Private video calls are available first" : "Video call"}
-                      aria-label="Video call"
+                      title={activeIsGroup ? t("Private video calls are available first") : t("Video call")}
+                      aria-label={t("Video call")}
                     >
                       <CallVideoIcon />
                     </button>
@@ -12319,7 +12350,7 @@ export default function App() {
                     autoFocus
                     ref={chatSearchInputRef}
                     className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                    placeholder="Search messages in this chat…"
+                    placeholder={t("Search messages in this chat…")}
                     value={chatSearchQuery}
                     onChange={(event) => setChatSearchQuery(event.target.value)}
                     onKeyDown={(event) => {
@@ -12330,7 +12361,7 @@ export default function App() {
                     type="button"
                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-white"
                     onClick={() => setChatSearchOpen(false)}
-                    aria-label="Close search"
+                    aria-label={t("Close search")}
                   >
                     ✕
                   </button>
@@ -12338,12 +12369,12 @@ export default function App() {
 
                 <div className="mt-2 text-[13px] font-medium text-slate-500">
                   {chatSearchLoading
-                    ? "Searching…"
+                    ? t("Searching…")
                     : chatSearchQuery.trim().length < 2
-                      ? "Type at least 2 characters"
+                      ? t("Type at least 2 characters")
                       : chatSearchResults.length
-                        ? `${chatSearchResults.length} result${chatSearchResults.length === 1 ? "" : "s"} — click to jump`
-                        : "No messages found."}
+                        ? chatSearchResults.length === 1 ? t("1 result — click to jump") : t("{count} results — click to jump", { count: chatSearchResults.length })
+                        : t("No messages found.")}
                 </div>
 
                 {chatSearchResults.length ? (
@@ -12361,13 +12392,13 @@ export default function App() {
                               ? getAvatarUrl(currentProfile)
                               : getAvatarUrl(result.profiles as ProfileWithAvatar)
                           }
-                          label={result.sender_id === currentUserId ? "You" : result.profiles?.display_name || "User"}
+                          label={result.sender_id === currentUserId ? t("You") : result.profiles?.display_name || t("User")}
                           size="sm"
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center justify-between gap-2">
                             <span className="truncate text-[13px] font-bold text-slate-700">
-                              {result.sender_id === currentUserId ? "You" : result.profiles?.display_name || "User"}
+                              {result.sender_id === currentUserId ? t("You") : result.profiles?.display_name || t("User")}
                             </span>
                             <span className="shrink-0 text-[12px] text-slate-400">{formatDateTime(result.created_at)}</span>
                           </span>
@@ -12384,14 +12415,15 @@ export default function App() {
 
             {activeIsGroup && groupEditOpen ? (
               <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">Edit group</div>
+                <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Edit group")}</div>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
                     className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                    placeholder="Group name"
+                    placeholder={t("Group name")}
                     value={groupNameDraft}
                     onChange={(event) => setGroupNameDraft(event.target.value)}
                     onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
                       if (event.key === "Enter") saveGroupName();
                       if (event.key === "Escape") cancelEditingGroup();
                     }}
@@ -12403,7 +12435,7 @@ export default function App() {
                     onClick={saveGroupName}
                     disabled={groupEditSaving}
                   >
-                    Save name
+                    {t("Save name")}
                   </button>
 
                   <button
@@ -12411,13 +12443,13 @@ export default function App() {
                     className="rounded-xl bg-white px-3 py-2 text-[15px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
                     onClick={() => groupAvatarInputRef.current?.click()}
                   >
-                    Change avatar
+                    {t("Change avatar")}
                   </button>
                 </div>
 
                 <div className="mt-3 rounded-2xl bg-white p-3">
                   <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-                    Members ({activeMembers.length})
+                    {t("Members")} ({activeMembers.length})
                   </div>
 
                   <div className="mb-3 max-h-[150px] space-y-1 overflow-y-auto pr-1">
@@ -12425,8 +12457,8 @@ export default function App() {
                       <div key={member.id} className="flex items-center gap-2 rounded-xl px-1 py-1">
                         <AvatarCircle imageUrl={getAvatarUrl(member)} label={member.display_name} size="sm" online={isUserOnline(member.id)} showPresence />
                         <div className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-700">
-                          {member.display_name || "User"}
-                          {member.id === session.user.id ? <span className="text-slate-400"> (you)</span> : null}
+                          {member.display_name || t("User")}
+                          {member.id === session.user.id ? <span className="text-slate-400"> {t("(you)")}</span> : null}
                         </div>
                         {isActiveGroupOwner && member.id !== session.user.id ? (
                           <button
@@ -12434,16 +12466,16 @@ export default function App() {
                             className="shrink-0 rounded-lg px-2 py-1 text-[12px] font-semibold text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:opacity-50"
                             onClick={() => void removeMemberFromGroup(member)}
                             disabled={groupAddBusyId === member.id}
-                            title="Remove from group"
+                            title={t("Remove from group")}
                           >
-                            Remove
+                            {t("Remove")}
                           </button>
                         ) : null}
                       </div>
                     ))}
                   </div>
 
-                  <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">Add a member</div>
+                  <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Add a member")}</div>
 
                   {addableGroupContacts.length ? (
                     <div className="max-h-[150px] space-y-1 overflow-y-auto pr-1">
@@ -12451,7 +12483,7 @@ export default function App() {
                         <div key={contact.id} className="flex items-center gap-2 rounded-xl px-1 py-1">
                           <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} size="sm" />
                           <div className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-700">
-                            {contact.display_name || "User"}
+                            {contact.display_name || t("User")}
                           </div>
                           <button
                             type="button"
@@ -12459,14 +12491,14 @@ export default function App() {
                             onClick={() => void addMemberToGroup(contact)}
                             disabled={groupAddBusyId === contact.id}
                           >
-                            Add
+                            {t("Add")}
                           </button>
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div className="text-[13px] text-slate-500">
-                      Everyone you know is already in this group. Add someone as a contact first, from New message.
+                      {t("Everyone you know is already in this group. Add someone as a contact first, from New message.")}
                     </div>
                   )}
 
@@ -12474,9 +12506,9 @@ export default function App() {
                 </div>
 
                 <div className="mt-3 rounded-2xl bg-white p-3">
-                  <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">Group access</div>
+                  <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Group access")}</div>
                   <div className="mb-3 text-[14px] text-slate-500">
-                    Owner: <span className="font-semibold text-slate-700">{activeGroupHasOwner ? activeGroupOwnerName : "Not set for this old group"}</span>
+                    {t("Owner:")} <span className="font-semibold text-slate-700">{activeGroupHasOwner ? activeGroupOwnerName : t("Not set for this old group")}</span>
                   </div>
 
                   <div className="flex flex-col gap-2 sm:flex-row">
@@ -12485,9 +12517,9 @@ export default function App() {
                       className="rounded-xl bg-white px-3 py-2 text-[15px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={leaveGroupChat}
                       disabled={groupEditSaving || isActiveGroupOwner}
-                      title={isActiveGroupOwner ? "Group owner should delete the group instead of leaving it." : "Leave this group"}
+                      title={isActiveGroupOwner ? t("Group owner should delete the group instead of leaving it.") : t("Leave this group")}
                     >
-                      Leave group
+                      {t("Leave group")}
                     </button>
 
                     <button
@@ -12495,9 +12527,9 @@ export default function App() {
                       className="rounded-xl bg-rose-500 px-3 py-2 text-[15px] font-semibold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:bg-slate-300"
                       onClick={deleteGroupChat}
                       disabled={groupEditSaving || !isActiveGroupOwner}
-                      title={!isActiveGroupOwner ? "Only the group owner can delete this group." : "Delete this group for everyone"}
+                      title={!isActiveGroupOwner ? t("Only the group owner can delete this group.") : t("Delete this group for everyone")}
                     >
-                      Delete group
+                      {t("Delete group")}
                     </button>
                   </div>
                 </div>
@@ -12525,18 +12557,18 @@ export default function App() {
           >
             {isAttachmentDragOver ? (
               <div className="pointer-events-none absolute inset-4 z-20 flex items-center justify-center rounded-3xl border-2 border-dashed border-emerald-300 bg-white/85 text-center text-[18px] font-semibold text-emerald-700 shadow-sm">
-                Drop photos or files here — upload starts immediately
+                {t("Drop photos or files here — upload starts immediately")}
               </div>
             ) : null}
             <div className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
               {activeConversation ? (
                 <>
-                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400">{activeIsGroup ? "Group chat" : "Private chat"}</div>
+                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400">{activeIsGroup ? t("Group chat") : t("Private chat")}</div>
 
                   {joinedAfterConversationStarted ? (
                     <div className="mb-3 flex justify-center">
                       <div className="rounded-full bg-slate-50 px-4 py-1.5 text-center text-[13px] font-medium text-slate-500">
-                        You joined on {formatDateTime(activeChatItem!.joinedAt!)} — messages sent before that aren't shown.
+                        {t("You joined on {date} — messages sent before that aren't shown.", { date: formatDateTime(activeChatItem!.joinedAt!) })}
                       </div>
                     </div>
                   ) : null}
@@ -12544,7 +12576,7 @@ export default function App() {
                   {messageFlowLoading && messages.length === 0 ? (
                     <div className="my-10 flex justify-center">
                       <div className="rounded-2xl bg-slate-50 px-4 py-3 text-[15px] font-medium text-slate-500">
-                        Loading conversation…
+                        {t("Loading conversation…")}
                       </div>
                     </div>
                   ) : null}
@@ -12552,7 +12584,7 @@ export default function App() {
                   {activeConversation && messagesLoadingOlder[activeConversation.id] ? (
                     <div className="mb-2 flex justify-center max-md:absolute max-md:inset-x-0 max-md:top-0">
                       <div className="rounded-full bg-slate-100 px-4 py-2 text-[13px] font-semibold text-slate-500">
-                        Loading earlier messages...
+                        {t("Loading earlier messages...")}
                       </div>
                     </div>
                   ) : null}
@@ -12560,10 +12592,10 @@ export default function App() {
                   {shownMessages.map((message) => (
                     <Fragment key={(message as MessageRow & { local_client_id?: string }).local_client_id || message.id}>
                       {displayedUnreadSeparatorMessageId === message.id ? (
-                        <div className={`elelany-unread-separator my-4 flex items-center gap-3 ${unreadSeparatorLeaving ? "elelany-unread-separator-exit" : "elelany-unread-separator-enter"}`} aria-label="Unread messages start here">
+                        <div className={`elelany-unread-separator my-4 flex items-center gap-3 ${unreadSeparatorLeaving ? "elelany-unread-separator-exit" : "elelany-unread-separator-enter"}`} aria-label={t("Unread messages start here")}>
                           <div className="h-px flex-1 bg-[var(--accent-200)]" />
                           <div className="rounded-full bg-[var(--accent-100)] px-3 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-[var(--accent-700)] shadow-sm">
-                            Below are unread messages
+                            {t("Below are unread messages")}
                           </div>
                           <div className="h-px flex-1 bg-[var(--accent-200)]" />
                         </div>
@@ -12617,7 +12649,7 @@ export default function App() {
                           />
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 pr-3 text-[12px] leading-none text-slate-400">
-                          <span>{pending.status === "error" ? "Upload failed" : "Uploading..."}</span>
+                          <span>{pending.status === "error" ? t("Upload failed") : t("Uploading...")}</span>
                         </div>
                       </div>
                     </div>
@@ -12625,7 +12657,7 @@ export default function App() {
                 </>
               ) : (
                 <div className="mt-16 w-full rounded-3xl bg-slate-50 p-8 text-center text-slate-500">
-                  Select a user or private chat from the left panel.
+                  {t("Select a user or private chat from the left panel.")}
                 </div>
               )}
 
@@ -12672,21 +12704,21 @@ export default function App() {
                   : 0;
                 setIsResizingComposer(true);
               }}
-              aria-label="Resize composer"
-              title="Drag to resize composer"
+              aria-label={t("Resize composer")}
+              title={t("Drag to resize composer")}
             />
 
             {editingMessage ? (
               <div className="composer-action-banner mb-3 flex items-center justify-between rounded-2xl border px-3 py-2 text-[15px]">
                 <span>
-                  Editing message:
+                  {t("Editing message:")}
                 </span>
                 <button
                   type="button"
                   className="composer-action-banner-close inline-flex h-7 w-7 items-center justify-center rounded-full transition"
                   onClick={clearEditor}
-                  aria-label="Cancel editing"
-                  title="Cancel editing"
+                  aria-label={t("Cancel editing")}
+                  title={t("Cancel editing")}
                 >
                   ✕
                 </button>
@@ -12714,19 +12746,19 @@ export default function App() {
               <div ref={pickerToolbarRef} className={`composer-toolbar ${toolbarIconSizeClass} relative min-w-0 flex flex-1 flex-wrap items-center gap-1.5 overflow-visible bg-transparent px-0 py-1`}>
                 {showRichTextTools ? (
                   <div className={`contents ${phoneTextToolsOpen ? "max-md:flex max-md:w-full max-md:items-center max-md:overflow-x-auto max-md:[&>button]:!w-9" : "max-md:hidden"}`}>
-                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bold)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")} aria-label="Bold">
+                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bold)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")} aria-label={t("Bold")}>
                       <RichBoldIcon />
                     </button>
-                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.italic)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("italic")} aria-label="Italic">
+                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.italic)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("italic")} aria-label={t("Italic")}>
                       <RichItalicIcon />
                     </button>
-                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.underline)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("underline")} aria-label="Underline">
+                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.underline)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("underline")} aria-label={t("Underline")}>
                       <RichUnderlineIcon />
                     </button>
-                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bulletList)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")} aria-label="Bullet list">
+                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.bulletList)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")} aria-label={t("Bullet list")}>
                       <RichBulletListIcon />
                     </button>
-                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.orderedList)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")} aria-label="Numeration">
+                    <button type="button" className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richEditorActiveClass(editorActiveFormats.orderedList)}`} onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")} aria-label={t("Numeration")}>
                       <RichNumberedListIcon />
                     </button>
                     <button
@@ -12738,7 +12770,7 @@ export default function App() {
                         setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textColor" ? null : "textColor"));
                       }}
-                      aria-label="Text coloring"
+                      aria-label={t("Text coloring")}
                     >
                       <RichTextColorIcon />
                     </button>
@@ -12751,7 +12783,7 @@ export default function App() {
                         setOpenPicker(null);
                         setRichTextPicker((current) => (current === "overlayColor" ? null : "overlayColor"));
                       }}
-                      aria-label="Text highlight color"
+                      aria-label={t("Text highlight color")}
                     >
                       <RichOverlayColorIcon />
                     </button>
@@ -12764,7 +12796,7 @@ export default function App() {
                         setOpenPicker(null);
                         setRichTextPicker((current) => (current === "textSize" ? null : "textSize"));
                       }}
-                      aria-label="Text sizing"
+                      aria-label={t("Text sizing")}
                     >
                       <RichTextSizeIcon />
                     </button>
@@ -12779,8 +12811,8 @@ export default function App() {
                         setOpenPicker(null);
                         void openScreenshotCapture();
                       }}
-                      aria-label="Screenshot"
-                      title={nativeScreenSnipAvailable ? "Screenshot" : "Screenshot"}
+                      aria-label={t("Screenshot")}
+                      title={nativeScreenSnipAvailable ? t("Screenshot") : t("Screenshot")}
                     >
                       <RichScreenshotIcon />
                     </button>
@@ -12796,7 +12828,7 @@ export default function App() {
                       setRichTextPicker(null);
                       setPhoneTextToolsOpen((open) => !open);
                     }}
-                    aria-label="Text tools"
+                    aria-label={t("Text tools")}
                     aria-expanded={phoneTextToolsOpen}
                   >
                     Aa
@@ -12805,7 +12837,7 @@ export default function App() {
 
                 {showAttachmentTool ? (
                   <>
-                    <button type="button" className="composer-media-tool inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white" aria-label="Send files or photos" onClick={openAttachmentPicker}><PaperclipModernIcon /></button>
+                    <button type="button" className="composer-media-tool inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white" aria-label={t("Send files or photos")} onClick={openAttachmentPicker}><PaperclipModernIcon /></button>
                     <input ref={attachmentInputRef} type="file" multiple className="hidden" onChange={handleAttachmentInputChange} />
                   </>
                 ) : (
@@ -12816,7 +12848,7 @@ export default function App() {
                   <button
                     type="button"
                     className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 ${openPicker ? "rich-editor-active" : ""}`}
-                    aria-label={openPicker ? "Keyboard" : "Emojis and stickers"}
+                    aria-label={openPicker ? t("Keyboard") : t("Emojis and stickers")}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={togglePhonePicker}
                   >
@@ -12828,7 +12860,7 @@ export default function App() {
                       type="button"
                       disabled={!activeConversation}
                       className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "stickers" ? "rich-editor-active" : ""}`}
-                      aria-label="Send sticker"
+                      aria-label={t("Send sticker")}
                       onClick={() => togglePicker("stickers")}
                     >
                       <StickerModernIcon />
@@ -12837,7 +12869,7 @@ export default function App() {
                       type="button"
                       disabled={!activeConversation}
                       className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 ${openPicker === "animated" ? "rich-editor-active" : ""}`}
-                      aria-label="Animated emoji picker"
+                      aria-label={t("Animated emoji picker")}
                       onClick={() => togglePicker("animated")}
                     >
                       <AnimatedEmojiIcon />
@@ -12845,7 +12877,7 @@ export default function App() {
                     <button
                       type="button"
                       className={`composer-media-tool inline-flex items-center justify-center rounded-xl text-slate-600 transition hover:bg-white ${openPicker === "emojis" ? "rich-editor-active" : ""}`}
-                      aria-label="Emoji picker"
+                      aria-label={t("Emoji picker")}
                       onClick={() => togglePicker("emojis")}
                     >
                       <EmojiModernIcon />
@@ -12856,7 +12888,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`${showRichTextTools && !phoneTextToolsOpen ? "max-md:hidden" : ""} rich-editor-menu-button rich-editor-tool ml-auto inline-flex shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm ${richTextToolbarMenuOpen ? "rich-editor-active" : ""}`}
-                  aria-label="Rich text toolbar options"
+                  aria-label={t("Rich text toolbar options")}
                   onClick={() => {
                     setRichTextPicker(null);
                     setOpenPicker(null);
@@ -12874,14 +12906,14 @@ export default function App() {
                     <div className="rich-editor-popover-header border-b px-4 py-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="text-[15px] font-black tracking-tight text-slate-800">Toolbar view</div>
-                          <div className="mt-0.5 text-[12px] font-medium text-slate-500">Choose what appears beside the menu.</div>
+                          <div className="text-[15px] font-black tracking-tight text-slate-800">{t("Toolbar view")}</div>
+                          <div className="mt-0.5 text-[12px] font-medium text-slate-500">{t("Choose what appears beside the menu.")}</div>
                         </div>
                         <button
                           type="button"
                           className="rich-editor-popover-close inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-100 bg-white/80 text-slate-500 shadow-sm transition hover:text-slate-800"
                           onClick={() => setRichTextToolbarMenuOpen(false)}
-                          aria-label="Close toolbar view menu"
+                          aria-label={t("Close toolbar view menu")}
                         >
                           <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M7 7l10 10" />
@@ -12902,8 +12934,8 @@ export default function App() {
                           }}
                         >
                           <span className="min-w-0">
-                            <span className="block text-[13px] font-black text-slate-700">{option.label}</span>
-                            <span className="block truncate text-[11px] font-medium text-slate-500">{option.helper}</span>
+                            <span className="block text-[13px] font-black text-slate-700">{t(option.label)}</span>
+                            <span className="block truncate text-[11px] font-medium text-slate-500">{t(option.helper)}</span>
                           </span>
                           {richTextToolbarMode === option.id ? <span className="rich-editor-accent-text text-[15px] font-black">✓</span> : null}
                         </button>
@@ -12922,21 +12954,21 @@ export default function App() {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="text-[15px] font-black tracking-tight text-slate-800">
-                            {richTextPicker === "textColor" ? "Text color" : richTextPicker === "overlayColor" ? "Text highlight" : "Text size"}
+                            {richTextPicker === "textColor" ? t("Text color") : richTextPicker === "overlayColor" ? t("Text highlight") : t("Text size")}
                           </div>
                           <div className="mt-0.5 text-[12px] font-medium text-slate-500">
                             {richTextPicker === "textColor"
-                              ? "Choose a clean message text color."
+                              ? t("Choose a clean message text color.")
                               : richTextPicker === "overlayColor"
-                                ? "Add or remove a soft highlight behind text."
-                                : "Change the selected text size."}
+                                ? t("Add or remove a soft highlight behind text.")
+                                : t("Change the selected text size.")}
                           </div>
                         </div>
                         <button
                           type="button"
                           className="rich-editor-popover-close inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-100 bg-white/80 text-slate-500 shadow-sm transition hover:text-slate-800"
                           onClick={() => setRichTextPicker(null)}
-                          aria-label="Close rich text picker"
+                          aria-label={t("Close rich text picker")}
                         >
                           <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M7 7l10 10" />
@@ -12957,7 +12989,7 @@ export default function App() {
                               onClick={() => applyEditorTextSize(size.value)}
                             >
                               <span className="font-black text-slate-700 transition group-hover:text-slate-900" style={{ fontSize: size.value, lineHeight: 1.1 }}>{size.label}</span>
-                              <span className="text-[12px] font-semibold text-slate-500">{size.helper}</span>
+                              <span className="text-[12px] font-semibold text-slate-500">{t(size.helper)}</span>
                             </button>
                           ))}
                         </div>
@@ -12985,14 +13017,14 @@ export default function App() {
                               </span>
                               <span>
                                 <span className="block text-[13px] font-black text-slate-700">
-                                  {richTextPicker === "textColor" ? "Default text" : "No highlight"}
+                                  {richTextPicker === "textColor" ? t("Default text") : t("No highlight")}
                                 </span>
                                 <span className="block text-[11px] font-medium text-slate-500">
-                                  {richTextPicker === "textColor" ? "Remove selected text color" : "Remove selected highlight color"}
+                                  {richTextPicker === "textColor" ? t("Remove selected text color") : t("Remove selected highlight color")}
                                 </span>
                               </span>
                             </span>
-                            <span className="rich-editor-reset-label text-[12px] font-bold">Reset</span>
+                            <span className="rich-editor-reset-label text-[12px] font-bold">{t("Reset")}</span>
                           </button>
 
                           <div className="rich-editor-palette-grid">
@@ -13013,7 +13045,7 @@ export default function App() {
                                     applyEditorOverlayColor(color);
                                   }
                                 }}
-                                aria-label={`Apply ${richTextColorLabel(color)}`}
+                                aria-label={t("Apply {name}", { name: richTextColorLabel(color) })}
                                 title={richTextColorLabel(color)}
                               >
                                 <span className="rich-editor-palette-orb" style={{ backgroundColor: color, "--swatch-color": color } as React.CSSProperties}>
@@ -13039,8 +13071,8 @@ export default function App() {
                     >
                         <div className="mb-3 flex items-center justify-between gap-3" {...animatedEmojiPopover.dragHandleProps}>
                           <div>
-                            <div className="text-[15px] font-semibold text-slate-700">Animated emojis</div>
-                            <div className="text-[12px] text-slate-500">Drag to move · built in for all users</div>
+                            <div className="text-[15px] font-semibold text-slate-700">{t("Animated emojis")}</div>
+                            <div className="text-[12px] text-slate-500">{t("Drag to move · built in for all users")}</div>
                           </div>
                           <button
                             type="button"
@@ -13055,7 +13087,7 @@ export default function App() {
                           type="text"
                           value={animatedEmojiSearch}
                           onChange={(e) => setAnimatedEmojiSearch(e.target.value)}
-                          placeholder="Search animated emojis"
+                          placeholder={t("Search animated emojis")}
                           className="mb-3 w-full rounded-2xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-orange-200"
                         />
 
@@ -13065,21 +13097,21 @@ export default function App() {
                             onClick={() => setAnimatedEmojiTab("all")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "all" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
                           >
-                            All
+                            {t("All")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setAnimatedEmojiTab("favorites")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "favorites" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
                           >
-                            Favorites
+                            {t("Favorites")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setAnimatedEmojiTab("recent")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === "recent" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
                           >
-                            Recent
+                            {t("Recent")}
                           </button>
                           {animatedEmojiCategories.map((category) => (
                             <button
@@ -13088,14 +13120,14 @@ export default function App() {
                               onClick={() => setAnimatedEmojiTab(category)}
                               className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${animatedEmojiTab === category ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600 hover:bg-emerald-50"}`}
                             >
-                              {category}
+                              {tAny(category)}
                             </button>
                           ))}
                         </div>
 
                         {recentAnimatedEmojiItems.length && animatedEmojiTab !== "recent" && !animatedEmojiSearch.trim() ? (
                           <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">{t("Recent")}</div>
                             <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
                               {recentAnimatedEmojiItems.slice(0, 10).map((item) => (
                                 <button
@@ -13119,7 +13151,7 @@ export default function App() {
 
                         <div className="max-h-[360px] overflow-y-auto pr-1">
                           {animatedEmojiLoading ? (
-                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">Loading animated emojis…</div>
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">{t("Loading animated emojis…")}</div>
                           ) : groupedAnimatedEmojiItems.length ? (
                             <div className="space-y-4">
                               {groupedAnimatedEmojiItems.map(([groupName, items]) => (
@@ -13149,7 +13181,7 @@ export default function App() {
                                             type="button"
                                             onClick={() => toggleAnimatedEmojiFavorite(item.id)}
                                             className={`absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] transition ${isFavorite ? "bg-amber-100 text-amber-600 opacity-100" : "bg-white/90 text-slate-400 opacity-0 group-hover:opacity-100 touch:opacity-60"}`}
-                                            title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                            title={isFavorite ? t("Remove favorite") : t("Add favorite")}
                                           >
                                             ★
                                           </button>
@@ -13161,7 +13193,7 @@ export default function App() {
                               ))}
                             </div>
                           ) : (
-                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No animated emojis found.</div>
+                            <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">{t("No animated emojis found.")}</div>
                           )}
                         </div>
                       </div>
@@ -13174,8 +13206,8 @@ export default function App() {
                       >
                         <div className="mb-3 flex items-center justify-between gap-3" {...stickerPopover.dragHandleProps}>
                           <div>
-                            <div className="text-[15px] font-semibold text-slate-700">Sticker picker</div>
-                            <div className="text-[12px] text-slate-500">Drag to move · built-in, custom, favorites, recent</div>
+                            <div className="text-[15px] font-semibold text-slate-700">{t("Sticker picker")}</div>
+                            <div className="text-[12px] text-slate-500">{t("Drag to move · built-in, custom, favorites, recent")}</div>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
@@ -13183,7 +13215,7 @@ export default function App() {
                               className="inline-flex items-center justify-center rounded-full bg-emerald-50 px-3 py-1.5 text-[12px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
                               onClick={() => setStickerManagerOpen((prev) => !prev)}
                             >
-                              {stickerManagerOpen ? "Close manager" : "Manage packs"}
+                              {stickerManagerOpen ? t("Close manager") : t("Manage packs")}
                             </button>
                             <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => { setOpenPicker(null); setStickerManagerOpen(false); }}>✕</button>
                           </div>
@@ -13195,21 +13227,21 @@ export default function App() {
                             onClick={() => setActiveStickerPackId("builtin")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "builtin" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                           >
-                            Built-in
+                            {t("Built-in")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveStickerPackId("recent")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "recent" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                           >
-                            Recent {recentStickers.length ? `(${recentStickers.length})` : ""}
+                            {t("Recent")} {recentStickers.length ? `(${recentStickers.length})` : ""}
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveStickerPackId("favorites")}
                             className={`rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${activeStickerPackId === "favorites" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                           >
-                            Favorites {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
+                            {t("Favorites")} {favoriteStickers.length ? `(${favoriteStickers.length})` : ""}
                           </button>
                           {customStickerPacks.map((pack) => (
                             <button
@@ -13225,7 +13257,7 @@ export default function App() {
 
                         {recentStickers.length && activeStickerPackId !== "recent" ? (
                           <div className="mb-3 rounded-2xl border border-orange-100 bg-orange-50/45 p-2.5">
-                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">Recent</div>
+                            <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-orange-500">{t("Recent")}</div>
                             <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
                               {recentStickers.slice(0, 8).map((sticker) => (
                                 <button
@@ -13275,7 +13307,7 @@ export default function App() {
                                       toggleFavoriteSticker(sticker.id);
                                     }}
                                     className={`absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full shadow-sm transition ${isFavorite ? "bg-amber-100 text-amber-600" : "bg-white/90 text-slate-400 hover:text-amber-500"}`}
-                                    title={isFavorite ? "Remove favorite" : "Add favorite"}
+                                    title={isFavorite ? t("Remove favorite") : t("Add favorite")}
                                   >
                                     ★
                                   </button>
@@ -13284,7 +13316,7 @@ export default function App() {
                             })
                           ) : (
                             <div className="col-span-3 rounded-2xl bg-slate-50 px-4 py-8 text-center text-[14px] text-slate-500">
-                              No stickers in this section yet.
+                              {t("No stickers in this section yet.")}
                             </div>
                           )}
                         </div>
@@ -13300,7 +13332,7 @@ export default function App() {
                       aria-hidden={openPicker !== "emojis"}
                     >
                         <div className="mb-2 flex items-center justify-between" {...emojiPopover.dragHandleProps}>
-                          <div className="text-[15px] font-semibold text-slate-700">Emoji picker</div>
+                          <div className="text-[15px] font-semibold text-slate-700">{t("Emoji picker")}</div>
                           <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-emerald-50" onClick={() => setOpenPicker(null)}>✕</button>
                         </div>
 
@@ -13314,7 +13346,7 @@ export default function App() {
                                 document.getElementById(`emoji-section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
                               }}
                             >
-                              {section.id === "recent" ? "Recent" : section.label.replace(" & ", " / ")}
+                              {section.id === "recent" ? t("Recent") : t(section.label).replace(" & ", " / ")}
                             </button>
                           ))}
                         </div>
@@ -13323,7 +13355,7 @@ export default function App() {
                           {emojiSections.map((section) => (
                             <div id={`emoji-section-${section.id}`} key={section.id} className="scroll-mt-2 mb-3 last:mb-0">
                               <div className="sticky top-0 z-10 mb-1 bg-white/95 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                                {section.label}
+                                {t(section.label)}
                               </div>
                               <div className="grid grid-cols-8 gap-2">
                                 {section.emojis.map((emoji) => (
@@ -13355,7 +13387,7 @@ export default function App() {
                 className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300"
                 type="button"
               >
-                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? "Save" : "Send"}</span></span>
+                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? t("Save") : t("Send")}</span></span>
               </button>
             </div>
 
@@ -13373,17 +13405,17 @@ export default function App() {
                       ) : null}
                       <div className="min-w-0">
                         <div className="composer-action-banner-title text-[13px] font-semibold">
-                          {composerContext.kind === "answer" ? "Answering" : "Quoting"} {composerContext.senderName}
+                          {t(composerContext.kind === "answer" ? "Answering {name}" : "Quoting {name}", { name: translateSavedName(composerContext.senderName) })}
                         </div>
-                        <div className="mt-0.5 truncate text-[13px] text-slate-500">{composerContext.previewText}</div>
+                        <div className="mt-0.5 truncate text-[13px] text-slate-500">{translateSavedPreview(composerContext.previewText)}</div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setComposerContext(null)}
                       className="composer-action-banner-close inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:text-slate-700"
-                      aria-label="Clear answer or quote"
-                      title="Clear"
+                      aria-label={t("Clear answer or quote")}
+                      title={t("Clear")}
                     >
                       ✕
                     </button>
@@ -13414,7 +13446,7 @@ export default function App() {
                         sendMessage();
                       }
                     }}
-                    data-placeholder={editingMessage ? "Edit your message" : activeConversation ? "Type a message" : "Select a chat first"}
+                    data-placeholder={editingMessage ? t("Edit your message") : activeConversation ? t("Type a message") : t("Select a chat first")}
                     className="composer-copy h-full w-full overflow-y-auto px-4 py-3 max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px] max-md:py-2 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
                   />
                 </div>
@@ -13447,16 +13479,16 @@ export default function App() {
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                 <div className="min-w-0">
                   <div className="truncate text-[18px] font-bold text-slate-900">
-                    {callMode === "video" ? "Video call" : "Voice call"} · {callRemoteName || callConversation?.title || "Elelany"}
+                    {callMode === "video" ? t("Video call") : t("Voice call")} · {callRemoteName || callConversation?.title || "Elelany"}
                   </div>
                   <div className="truncate text-[14px] text-slate-500">
                     {callStatus === "calling"
-                      ? "Calling…"
+                      ? t("Calling…")
                       : callStatus === "ringing"
-                        ? "Incoming call"
+                        ? t("Incoming call")
                         : callStatus === "connecting"
-                          ? "Connecting…"
-                          : "In call"}
+                          ? t("Connecting…")
+                          : t("In call")}
                   </div>
                 </div>
 
@@ -13464,7 +13496,7 @@ export default function App() {
                   type="button"
                   onClick={() => endCall(true)}
                   className="ml-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
-                  aria-label="Close call"
+                  aria-label={t("Close call")}
                 >
                   ✕
                 </button>
@@ -13480,16 +13512,16 @@ export default function App() {
                       <video ref={remoteVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
                     ) : (
                       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
-                        <AvatarCircle imageUrl={null} label={callRemoteName || "User"} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">{callRemoteName || "Waiting for user"}</div>
+                        <AvatarCircle imageUrl={null} label={callRemoteName || t("User")} size="lg" online showPresence />
+                        <div className="text-[17px] font-semibold">{callRemoteName || t("Waiting for user")}</div>
                         <div className="text-[13px] text-white/60">
-                          {callStatus === "in-call" ? "Audio connected" : callStatus === "ringing" ? "Waiting for your answer" : "Waiting for answer"}
+                          {callStatus === "in-call" ? t("Audio connected") : callStatus === "ringing" ? t("Waiting for your answer") : t("Waiting for answer")}
                         </div>
                       </div>
                     )}
 
                     <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      Remote
+                      {t("Remote")}
                     </div>
                   </div>
 
@@ -13499,13 +13531,13 @@ export default function App() {
                     ) : (
                       <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
                         <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">You</div>
-                        <div className="text-[13px] text-white/60">{callMuted ? "Microphone muted" : callMode === "voice" ? "Voice only" : "Camera off"}</div>
+                        <div className="text-[17px] font-semibold">{t("You")}</div>
+                        <div className="text-[13px] text-white/60">{callMuted ? t("Microphone muted") : callMode === "voice" ? t("Voice only") : t("Your camera is off")}</div>
                       </div>
                     )}
 
                     <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      You
+                      {t("You")}
                     </div>
                   </div>
                 </div>
@@ -13525,14 +13557,14 @@ export default function App() {
                       onClick={acceptCall}
                       className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-emerald-600"
                     >
-                      <CallPhoneIcon /> Accept
+                      <CallPhoneIcon /> {t("Accept")}
                     </button>
                     <button
                       type="button"
                       onClick={() => endCall(true)}
                       className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
                     >
-                      Decline
+                      {t("Decline")}
                     </button>
                   </>
                 ) : (
@@ -13544,7 +13576,7 @@ export default function App() {
                         callMuted ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                       }`}
                     >
-                      <CallMicIcon muted={callMuted} /> {callMuted ? "Unmute" : "Mute"}
+                      <CallMicIcon muted={callMuted} /> {callMuted ? t("Unmute") : t("Mute")}
                     </button>
 
                     {callMode === "video" ? (
@@ -13555,7 +13587,7 @@ export default function App() {
                           callCameraOff ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                         }`}
                       >
-                        <CallVideoIcon /> {callCameraOff ? "Camera on" : "Camera off"}
+                        <CallVideoIcon /> {callCameraOff ? t("Camera on") : t("Camera off")}
                       </button>
                     ) : null}
 
@@ -13564,7 +13596,7 @@ export default function App() {
                       onClick={() => endCall(true)}
                       className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
                     >
-                      End call
+                      {t("End call")}
                     </button>
                   </>
                 )}
@@ -13577,15 +13609,15 @@ export default function App() {
         {screenshotSnippingActive ? (
           <div className="screenshot-window-snipper fixed inset-0 z-[95] select-none overflow-hidden bg-slate-950/90">
             <div className="pointer-events-none absolute left-1/2 top-5 z-20 -translate-x-1/2 rounded-2xl border border-orange-100 bg-white/95 px-5 py-3 text-center shadow-2xl backdrop-blur">
-              <div className="text-[15px] font-black text-slate-900">Drag to select screenshot area</div>
-              <div className="mt-0.5 text-[12px] font-semibold text-slate-500">You can select anywhere from the captured screen preview. Release to open Paint editor. Press Esc to cancel.</div>
+              <div className="text-[15px] font-black text-slate-900">{t("Drag to select screenshot area")}</div>
+              <div className="mt-0.5 text-[12px] font-semibold text-slate-500">{t("You can select anywhere from the captured screen preview. Release to open Paint editor. Press Esc to cancel.")}</div>
             </div>
             <button
               type="button"
               className="absolute right-5 top-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/95 text-slate-500 shadow-xl transition hover:bg-orange-50 hover:text-slate-900"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={cancelScreenshotSnip}
-              aria-label="Cancel screenshot selection"
+              aria-label={t("Cancel screenshot selection")}
             >
               ✕
             </button>
@@ -13601,7 +13633,7 @@ export default function App() {
                 >
                   <img
                     src={screenshotSnipSourceImage}
-                    alt="Captured screen preview"
+                    alt={t("Captured screen preview")}
                     draggable={false}
                     className="block max-h-[calc(100vh-24px)] max-w-[calc(100vw-24px)] select-none object-contain"
                   />
@@ -13623,8 +13655,8 @@ export default function App() {
                 </div>
               ) : (
                 <div className="rounded-3xl border border-orange-100 bg-white/95 px-6 py-5 text-center shadow-2xl">
-                  <div className="text-[15px] font-black text-slate-900">Preparing screenshot preview…</div>
-                  <div className="mt-1 text-[13px] font-semibold text-slate-500">Choose Entire Screen if the system asks for permission.</div>
+                  <div className="text-[15px] font-black text-slate-900">{t("Preparing screenshot preview…")}</div>
+                  <div className="mt-1 text-[13px] font-semibold text-slate-500">{t("Choose Entire Screen if the system asks for permission.")}</div>
                 </div>
               )}
             </div>
@@ -13636,9 +13668,9 @@ export default function App() {
             <div className="flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[30px] max-md:h-full max-md:max-h-none max-md:rounded-none border border-orange-100 bg-white shadow-2xl">
               <div className="flex items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 px-5 py-4 max-md:shrink-0 max-md:pt-[max(16px,env(safe-area-inset-top))]">
                 <div>
-                  <div className="text-[18px] font-black text-slate-900">{editingPhotoRef.current ? "Draw on photo" : "Screenshot Paint editor"}</div>
+                  <div className="text-[18px] font-black text-slate-900">{editingPhotoRef.current ? t("Draw on photo") : t("Screenshot Paint editor")}</div>
                   <div className="mt-0.5 text-[13px] font-medium text-slate-500 max-md:hidden">
-                    Draw, mark, crop, add text, erase, undo, then paste into the composer.
+                    {t("Draw, mark, crop, add text, erase, undo, then paste into the composer.")}
                   </div>
                 </div>
                 <button
@@ -13651,7 +13683,7 @@ export default function App() {
                     setScreenshotHistory([]);
                     setScreenshotCrop(null);
                   }}
-                  aria-label="Close screenshot editor"
+                  aria-label={t("Close screenshot editor")}
                 >
                   ✕
                 </button>
@@ -13670,7 +13702,7 @@ export default function App() {
                     ["text", "Text"],
                     ["eraser", "Eraser"],
                     ["crop", "Crop"],
-                  ] as Array<[ScreenshotEditorTool, string]>).map(([tool, label]) => (
+                  ] as Array<[ScreenshotEditorTool, TextKey]>).map(([tool, label]) => (
                     <button
                       key={tool}
                       type="button"
@@ -13678,11 +13710,11 @@ export default function App() {
                       onClick={() => {
                         setScreenshotTool(tool);
                         setScreenshotCrop(null);
-                        setScreenshotStatus(tool === "text" ? "Click on the screenshot where you want to place text." : tool === "crop" ? "Drag over the area you want to keep, then click Apply crop." : "Ready.");
+                        setScreenshotStatus(tool === "text" ? t("Click on the screenshot where you want to place text.") : tool === "crop" ? t("Drag over the area you want to keep, then click Apply crop.") : t("Ready."));
                         void renderScreenshotCanvas();
                       }}
                     >
-                      {label}
+                      {t(label)}
                     </button>
                   ))}
 
@@ -13692,7 +13724,7 @@ export default function App() {
                     disabled={!screenshotCrop}
                     onClick={applyScreenshotCrop}
                   >
-                    Apply crop
+                    {t("Apply crop")}
                   </button>
 
                   <button
@@ -13701,7 +13733,7 @@ export default function App() {
                     disabled={!screenshotHistory.length}
                     onClick={undoScreenshotEdit}
                   >
-                    Undo
+                    {t("Undo")}
                   </button>
 
                   <button
@@ -13710,12 +13742,12 @@ export default function App() {
                     disabled={!screenshotBaseImage}
                     onClick={clearScreenshotEdits}
                   >
-                    Clear edits
+                    {t("Clear edits")}
                   </button>
                   </div>
 
                   <div className="ml-auto flex flex-wrap items-center gap-2 rounded-2xl max-md:ml-0 max-md:gap-1.5 border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">Color</span>
+                    <span className="text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">{t("Color")}</span>
                     {SCREENSHOT_PAINT_COLORS.map((color) => (
                       <button
                         key={color}
@@ -13723,13 +13755,13 @@ export default function App() {
                         className={`h-6 w-6 rounded-full border shadow-sm transition ${screenshotPaintColor === color ? "scale-110 border-orange-300 ring-2 ring-orange-100" : "border-white hover:scale-105"}`}
                         style={{ backgroundColor: color, "--swatch-color": color } as React.CSSProperties}
                         onClick={() => setScreenshotPaintColor(color)}
-                        aria-label={`Paint color ${color}`}
+                        aria-label={t("Paint color {color}", { color })}
                       />
                     ))}
                   </div>
 
                   <label className="flex min-w-[190px] items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-3 py-2 text-[13px] font-bold text-slate-600">
-                    Size
+                    {t("Size")}
                     <input
                       type="range"
                       min="2"
@@ -13759,15 +13791,15 @@ export default function App() {
                   ) : (
                     <div className="max-w-md rounded-3xl bg-white p-6 text-center shadow-sm">
                       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-600"><RichScreenshotIcon /></div>
-                      <div className="text-[16px] font-bold text-slate-800">Preparing screenshot</div>
-                      <div className="mt-1 text-[13px] text-slate-500">Select an area from the Elelany window first.</div>
+                      <div className="text-[16px] font-bold text-slate-800">{t("Preparing screenshot")}</div>
+                      <div className="mt-1 text-[13px] text-slate-500">{t("Select an area from the Elelany window first.")}</div>
                     </div>
                   )}
                 </div>
               </div>
 
               <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 max-md:shrink-0 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
-                <div className="text-[13px] font-medium text-slate-500">{screenshotStatus || "Ready."}</div>
+                <div className="text-[13px] font-medium text-slate-500">{screenshotStatus || t("Ready.")}</div>
                 <div className="flex flex-wrap justify-end gap-2">
                   {editingPhotoRef.current ? null : (
                   <button
@@ -13775,7 +13807,7 @@ export default function App() {
                     className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-bold text-slate-600 transition hover:bg-slate-50"
                     onClick={openScreenshotCapture}
                   >
-                    Retake
+                    {t("Retake")}
                   </button>
                   )}
                   <button
@@ -13784,7 +13816,7 @@ export default function App() {
                     disabled={!screenshotImage || screenshotTool === "select"}
                     onClick={pasteScreenshotToComposer}
                   >
-                    Paste to composer
+                    {t("Paste to composer")}
                   </button>
                 </div>
               </div>
@@ -13795,8 +13827,8 @@ export default function App() {
         {forwardingMessage ? (
           <div className="message-forward-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4">
             <div ref={forwardWindowRef} className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
-              <div className="mb-1 text-[20px] font-semibold text-slate-900">Forward message</div>
-              <div className="mb-4 text-[14px] text-slate-500">Choose a chat or group to forward this message to.</div>
+              <div className="mb-1 text-[20px] font-semibold text-slate-900">{t("Forward message")}</div>
+              <div className="mb-4 text-[14px] text-slate-500">{t("Choose a chat or group to forward this message to.")}</div>
 
               <div className="message-forward-preview mb-4 rounded-2xl border px-3 py-2 text-[14px]">
                 {getMessagePreviewText(forwardingMessage)}
@@ -13814,12 +13846,12 @@ export default function App() {
                       <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={!item.isGroup && item.otherUser ? isUserOnline(item.otherUser.id) : undefined} showPresence={!item.isGroup} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[15px] font-semibold text-slate-800">{item.displayName}</div>
-                        <div className="truncate text-[13px] text-slate-500">{item.displayStatus}</div>
+                        <div className="truncate text-[13px] text-slate-500">{statusOf(item)}</div>
                       </div>
                     </button>
                   ))
                 ) : (
-                  <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">No chats available.</div>
+                  <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">{t("No chats available.")}</div>
                 )}
               </div>
 
@@ -13829,7 +13861,7 @@ export default function App() {
                   onClick={() => setForwardingMessage(null)}
                   className="rounded-2xl bg-slate-100 px-4 py-2 text-[14px] font-semibold text-slate-600 transition hover:bg-slate-200"
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </div>
             </div>
@@ -13848,7 +13880,7 @@ export default function App() {
             renderAvatar={(message) => (
               <AvatarCircle
                 imageUrl={message.sender_id === currentUserId ? getAvatarUrl(currentProfile) : getAvatarUrl(message.profiles as ProfileWithAvatar)}
-                label={message.profiles?.display_name || "User"}
+                label={message.profiles?.display_name || t("User")}
                 size="sm"
               />
             )}

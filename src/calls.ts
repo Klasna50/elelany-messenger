@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { dateLocale, dateText, t } from "./language";
 import { supabase } from "./supabaseClient";
 
 // What the phone's Calls page shows. The app has always saved its calls; this
@@ -131,16 +132,16 @@ export function useCalls(userId: string, { inCall, pageOpen }: { inCall: boolean
 }
 
 function durationText(seconds: number): string {
-  if (seconds < 60) return `${seconds} sec`;
+  if (seconds < 60) return t("{count} sec", { count: seconds });
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
+  if (minutes < 60) return t("{count} min", { count: minutes });
+  return minutes % 60 ? t("{hours} h {minutes} min", { hours: Math.floor(minutes / 60), minutes: minutes % 60 }) : t("{hours} h", { hours: minutes / 60 });
 }
 
 export function callText(call: CallEntry): string {
-  if (call.result === "declined") return "Declined";
-  if (call.result === "missed") return call.outgoing ? "No answer" : "Missed";
-  const direction = call.outgoing ? "Outgoing" : "Incoming";
+  if (call.result === "declined") return t("Declined");
+  if (call.result === "missed") return call.outgoing ? t("No answer") : t("Missed");
+  const direction = call.outgoing ? t("Outgoing") : t("Incoming");
   return call.seconds === null ? direction : `${direction}, ${durationText(call.seconds)}`;
 }
 
@@ -151,7 +152,7 @@ export function callTimeText(startedAt: string, now = new Date()): string {
   const daysAgo = Math.round((midnight(now) - midnight(date)) / 86_400_000);
   const two = (value: number) => String(value).padStart(2, "0");
   if (daysAgo <= 0) return `${two(date.getHours())}:${two(date.getMinutes())}`;
-  if (daysAgo === 1) return "Yesterday";
-  if (daysAgo < 7) return date.toLocaleDateString("en-GB", { weekday: "long" });
-  return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`;
+  if (daysAgo === 1) return t("Yesterday");
+  if (daysAgo < 7) return date.toLocaleDateString(dateLocale(), { weekday: "long" });
+  return dateText(date);
 }

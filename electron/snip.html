@@ -42,6 +42,10 @@
         if (src) shot.src = src;
       });
 
+      window.snipAPI.getHint().then((parts) => {
+        hint.textContent = parts.join(" \u00a0·\u00a0 ");
+      });
+
       let startX = 0;
       let startY = 0;
       let dragging = false;
