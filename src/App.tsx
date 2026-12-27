@@ -2442,7 +2442,7 @@ function MessageBubble({
                         key={emoji}
                         type="button"
                         aria-label={t("React with {emoji}", { emoji })}
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-9"
+                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
                         onClick={() => {
                           onReact(message.id, emoji);
                           setTapped("");
@@ -2457,31 +2457,13 @@ function MessageBubble({
 
                     <button
                       type="button"
-                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-9 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
+                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-10 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
                       title={t("Choose your quick reactions")}
                       aria-label={t("Choose your quick reactions")}
                     >
                       +
                     </button>
-
-                    {/* For a finger the pencil is here, where it is always in sight: the
-                        buttons below a long message can lie behind the message box. */}
-                    {editable ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closePopups();
-                          setTapped("");
-                          onStartEdit(message);
-                        }}
-                        className="hidden h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 touch:inline-flex [&_svg]:h-5 [&_svg]:w-5"
-                        aria-label={t("Edit message")}
-                        title={t("Edit message")}
-                      >
-                        <MessageEditMiniIcon />
-                      </button>
-                    ) : null}
                   </div>
 
                   {reactionCustomizeOpen ? (
