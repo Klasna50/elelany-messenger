@@ -2602,6 +2602,21 @@ function MessageBubble({
                     <span>{t("Copy Message")}</span>
                     <span>⧉</span>
                   </button>
+                  {/* Only for a finger: a mouse has the pencil right beside the "…". */}
+                  {editable ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closePopups();
+                        setTapped("");
+                        onStartEdit(message);
+                      }}
+                      className="hidden w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50 touch:flex"
+                    >
+                      <span>{t("Edit")}</span>
+                      <span className="inline-flex items-center [&_svg]:h-[18px] [&_svg]:w-[18px]"><MessageEditMiniIcon /></span>
+                    </button>
+                  ) : null}
                   {deletable ? (
                     <button
                       type="button"
