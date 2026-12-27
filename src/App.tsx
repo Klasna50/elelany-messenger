@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
-import { usePressOutside } from "./pressOutside";
+import { leaveNewest, usePressOutside } from "./pressOutside";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -3529,9 +3529,8 @@ export default function App() {
   const goBackRef = useRef<(canGoBack: boolean) => void>(() => undefined);
   goBackRef.current = (canGoBack) => {
     if (openPicker) setOpenPicker(null);
+    else if (leaveNewest()) return;
     else if (canGoBack) window.history.back();
-    else if (profileContactId) setProfileContactId("");
-    else if (settingsOpen) setSettingsOpen(false);
     else if (phoneTab !== "messages") setPhoneTab("messages");
     else void PhoneApp.minimizeApp();
   };
@@ -7000,9 +6999,13 @@ export default function App() {
     void markConversationAsSeen(conversation.id);
   };
 
+  // In "Edit profile" while that is open, which would cover half of it under the name.
+  const profileStatus = profileNameSaving ? "Saving name..." : avatarUploading ? "Uploading avatar..." : profileNameStatus || avatarStatus;
+
   const startEditingProfileName = () => {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
+    setAvatarStatus("");
     setProfileNameEditing(true);
     setOwnDetails(null);
     void loadContactDetails(currentUserId).then(setOwnDetails);
@@ -11157,74 +11160,78 @@ export default function App() {
                   {profileNameEditing ? (
                     <div
                       ref={profileEditPopupRef}
-                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 w-[320px] max-h-[calc(var(--screen-height)-130px)] max-w-[calc(100vw-44px)] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl"
+                      className="fixed left-[22px] top-[calc(104px+env(safe-area-inset-top))] z-50 flex w-[320px] max-h-[calc(var(--screen-height)-130px-env(safe-area-inset-top))] max-w-[calc(100vw-44px)] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
                     >
-                      <div className="mb-3 flex items-center justify-between">
-                        <div>
-                          <div className="text-[16px] font-bold text-slate-900">Edit profile</div>
-                          <div className="text-[13px] text-slate-500">Name, avatar and contact info</div>
+                      <div className="min-h-0 overflow-y-auto px-4 pt-4">
+                        <div className="mb-3 flex items-center justify-between">
+                          <div>
+                            <div className="text-[16px] font-bold text-slate-900">Edit profile</div>
+                            <div className="text-[13px] text-slate-500">Name, avatar and contact info</div>
+                          </div>
+                          <button
+                            type="button"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
+                            onClick={cancelEditingProfileName}
+                            aria-label="Close profile editor"
+                          >
+                            ✕
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
-                          onClick={cancelEditingProfileName}
-                          aria-label="Close profile editor"
-                        >
-                          ✕
-                        </button>
+
+                        <div className="mb-3 flex items-center gap-3">
+                          <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
+                          <button
+                            type="button"
+                            className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 transition hover:bg-slate-200"
+                            onClick={() => avatarInputRef.current?.click()}
+                          >
+                            Change photo
+                          </button>
+                        </div>
+
+                        <label className="mb-1 block text-[13px] font-semibold text-slate-500">Display name</label>
+                        <input
+                          className="mb-3 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+                          value={profileNameDraft}
+                          onChange={(event) => setProfileNameDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") saveProfileName();
+                            if (event.key === "Escape") cancelEditingProfileName();
+                          }}
+                          // On a phone the keyboard would hide the other fields at once.
+                          autoFocus={!onTouchScreen()}
+                        />
+
+                        {ownDetails ? (
+                          <div className="mb-3 border-t border-slate-100 pt-3">
+                            <div className="text-[13px] font-semibold text-slate-500">Contact info (optional)</div>
+                            <p className="mb-2 text-[12px] text-slate-500">People you share a chat or group with can see what you enter here.</p>
+                            {([
+                              ["about", "About you", "text", 200],
+                              ["phone", "Phone number", "tel", 40],
+                              ["email", "Email address", "email", 254],
+                            ] as const).map(([field, label, type, maxLength]) => (
+                              <input
+                                key={field}
+                                type={type}
+                                maxLength={maxLength}
+                                placeholder={label}
+                                aria-label={label}
+                                className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+                                value={ownDetails[field]}
+                                onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") saveProfileName();
+                                  if (event.key === "Escape") cancelEditingProfileName();
+                                }}
+                              />
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
 
-                      <div className="mb-3 flex items-center gap-3">
-                        <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
-                        <button
-                          type="button"
-                          className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 transition hover:bg-slate-200"
-                          onClick={() => avatarInputRef.current?.click()}
-                        >
-                          Change photo
-                        </button>
-                      </div>
-
-                      <label className="mb-1 block text-[13px] font-semibold text-slate-500">Display name</label>
-                      <input
-                        className="mb-3 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                        value={profileNameDraft}
-                        onChange={(event) => setProfileNameDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") saveProfileName();
-                          if (event.key === "Escape") cancelEditingProfileName();
-                        }}
-                        autoFocus
-                      />
-
-                      {ownDetails ? (
-                        <div className="mb-3 border-t border-slate-100 pt-3">
-                          <div className="text-[13px] font-semibold text-slate-500">Contact info (optional)</div>
-                          <p className="mb-2 text-[12px] text-slate-500">People you share a chat or group with can see what you enter here.</p>
-                          {([
-                            ["about", "About you", "text", 200],
-                            ["phone", "Phone number", "tel", 40],
-                            ["email", "Email address", "email", 254],
-                          ] as const).map(([field, label, type, maxLength]) => (
-                            <input
-                              key={field}
-                              type={type}
-                              maxLength={maxLength}
-                              placeholder={label}
-                              aria-label={label}
-                              className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                              value={ownDetails[field]}
-                              onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") saveProfileName();
-                                if (event.key === "Escape") cancelEditingProfileName();
-                              }}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-
-                      <div className="flex justify-end gap-2">
+                      <div className="flex shrink-0 items-center gap-2 px-4 pb-4">
+                        <p className="line-clamp-3 min-w-0 flex-1 break-words text-[13px] text-slate-500">{profileStatus}</p>
                         <button
                           type="button"
                           className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 hover:bg-slate-200"
@@ -11244,15 +11251,7 @@ export default function App() {
                     </div>
                   ) : null}
 
-                  {profileNameSaving || avatarUploading || profileNameStatus || avatarStatus ? (
-                    <p className="truncate text-[15px] text-slate-500">
-                      {profileNameSaving
-                        ? "Saving name..."
-                        : avatarUploading
-                          ? "Uploading avatar..."
-                          : profileNameStatus || avatarStatus}
-                    </p>
-                  ) : null}
+                  {profileStatus && !profileNameEditing ? <p className="truncate text-[15px] text-slate-500">{profileStatus}</p> : null}
                 </div>
               </div>
 
@@ -11797,8 +11796,8 @@ export default function App() {
 
             {contactProfile}
             {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4">
-                <div ref={settingsWindowRef} className="flex max-h-[86vh] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+                <div ref={settingsWindowRef} className="flex max-h-[min(86vh,100%)] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
                 {/* Header is a real flex row outside the scroll area, so scrolled
                     content can never show through or under it. */}
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
