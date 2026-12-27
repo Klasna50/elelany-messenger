@@ -376,3 +376,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - ANDROID, SOUND: the web view turns the speaker on when it opens the microphone, whatever was set before. `CallSound` sets the place again after that and whenever Android reports a change. Order: headset, then the ear for voice and the speaker for video, until somebody chooses.
 - IPHONE, BACKGROUND: `audio` in `UIBackgroundModes` is enough for microphone and sound of a page (bugs.webkit.org/show_bug.cgi?id=233419). The camera rests meanwhile. An ordinary phone call that comes in ends it, that is the price of having no CallKit.
 - IPHONE, SOUND: the button only shows where the page itself can choose (`setSinkId`, several outputs). `AVAudioSession` from the app does not reach the page's sound (developer.apple.com/forums/thread/821942), and up to some iOS 26 versions `setSinkId` changed nothing in voice calls (bugs.webkit.org/show_bug.cgi?id=320087).
+
+## 2026-12-27 — emojis to react with
+
+- FAULT: the chat went to its end whenever a picture in it had loaded, and the emojis of the reaction panel are pictures too. So opening the panel at a message a little further up made both jump out of sight. `handleMediaLoad` leaves out `data-reaction-panel` and `data-reactions` now.
+- A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. Anything else with a `button` or link under the finger keeps its own tap.
+- `src/reactionPanel.ts` measures where the panel fits. Before, it ran out of the list at short messages of one's own on computers. The "…" menu of such a message is moved to the left the same way. (Still open: on phones up to 376 px wide a photo or file is wider than the list, so the chat can be pulled sideways a little.)
+- Emoji pictures come from cdn.jsdelivr.net. If they cannot be loaded, the device's own emoji is drawn (`ownEmojiPicture`); before, there was an empty button.
