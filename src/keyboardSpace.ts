@@ -192,18 +192,23 @@ export function openKeyboard(focus: () => void) {
   });
 }
 
-/** A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. */
-function showField() {
-  if (!pageGetsShorter) return;
+/**
+ * A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. On an iPhone
+ * it does so in steps, and the last one comes without a `resize`. So this watches the form itself.
+ */
+const showField = new ResizeObserver(([{ target: form }]) => {
   const field = document.activeElement;
-  const form = field?.matches("input, textarea") ? field.closest(".overflow-y-auto") : null;
-  if (!field || !form) return;
+  if (!field || !form.contains(field)) return;
   const hidden = field.getBoundingClientRect().bottom + 16 - form.getBoundingClientRect().bottom;
   if (hidden > 0) form.scrollTop += hidden;
-}
+});
 
 if (onTouchScreen()) {
-  window.addEventListener("resize", showField);
+  document.addEventListener("focusin", ({ target }) => {
+    const form = (target as Element).matches("input, textarea") && (target as Element).closest(".overflow-y-auto");
+    if (form && pageGetsShorter) showField.observe(form);
+  });
+  document.addEventListener("focusout", () => showField.disconnect());
   // The keyboard slides, so its height counts once it has come to rest.
   let sliding = 0;
   const onResize = () => {
