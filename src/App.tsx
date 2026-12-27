@@ -6999,9 +6999,13 @@ export default function App() {
     void markConversationAsSeen(conversation.id);
   };
 
+  // In "Edit profile" while that is open, which would cover half of it under the name.
+  const profileStatus = profileNameSaving ? "Saving name..." : avatarUploading ? "Uploading avatar..." : profileNameStatus || avatarStatus;
+
   const startEditingProfileName = () => {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
+    setAvatarStatus("");
     setProfileNameEditing(true);
     setOwnDetails(null);
     void loadContactDetails(currentUserId).then(setOwnDetails);
@@ -11226,7 +11230,8 @@ export default function App() {
                         ) : null}
                       </div>
 
-                      <div className="flex shrink-0 justify-end gap-2 px-4 pb-4">
+                      <div className="flex shrink-0 items-center gap-2 px-4 pb-4">
+                        <p className="line-clamp-3 min-w-0 flex-1 break-words text-[13px] text-slate-500">{profileStatus}</p>
                         <button
                           type="button"
                           className="rounded-xl bg-slate-100 px-3 py-2 text-[14px] font-semibold text-slate-600 hover:bg-slate-200"
@@ -11246,15 +11251,7 @@ export default function App() {
                     </div>
                   ) : null}
 
-                  {profileNameSaving || avatarUploading || profileNameStatus || avatarStatus ? (
-                    <p className="truncate text-[15px] text-slate-500">
-                      {profileNameSaving
-                        ? "Saving name..."
-                        : avatarUploading
-                          ? "Uploading avatar..."
-                          : profileNameStatus || avatarStatus}
-                    </p>
-                  ) : null}
+                  {profileStatus && !profileNameEditing ? <p className="truncate text-[15px] text-slate-500">{profileStatus}</p> : null}
                 </div>
               </div>
 
