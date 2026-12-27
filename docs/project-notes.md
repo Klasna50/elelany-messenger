@@ -348,10 +348,17 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Still English: notifications on phones (the server writes them and does not know the reader's language), the phones' own questions for camera, microphone and photos, and the names of stickers and animated emojis.
 - The translations are by Claude and have not been read by native speakers.
 
-## 2026-12-27 — calls on phones like WhatsApp's (v1.1.63)
+## 2026-12-27 — chat names and video previews (v1.1.63)
+- CHAT NAMES, asked for by Klasna ("a little bigger and bold"): always bold, 17 px in the chat list (was 15, and bold only when unread or open) and 20 px above the open chat (was 16). An unread chat still stands out by its bold preview and its number.
+- VIDEOS SHOW A PICTURE with a play sign and their length, like in WhatsApp (`src/videoPreview.ts`). The sender's device takes it one second into the video and uploads it as `preview.jpg` beside the video. Its address, the video's size and length travel as `data-video-...` on the usual file card. Older versions drop these and show the card as before.
+- For videos without one (sent earlier, or by an older version) the receiving device takes the picture itself, one video after the other and only near the visible part of the chat. The box keeps 280 x 210 there, or the chat would jump. If a device cannot play the video, the box stays dark and shows the file's name.
+- SAFARI: play, pause and move at once made its engine give up on some MP4 files, so the video is only played if nothing has loaded after 1.5 seconds. The first picture is kept in case moving fails.
+- The file card is turned into the preview in `enhanceMessageHtml()`, so before `safeMessageHtml()`, which has to stay the last step.
+
+## 2026-12-27 — calls on phones like WhatsApp's (v1.1.64)
 - ON PHONES a call fills the screen (`src/CallScreen.tsx`); computers keep their window in `src/App.tsx`. The `<audio>` stands outside of both, so a change of layout does not cut the sound. Pictures are drawn from single tracks, never from the call's streams, so there is no sound in them.
 - "Make the call small" (and Android's back button) puts the chats in front and leaves a tile that leads back (`callSmall`).
-- CAMERA IN A VOICE CALL: the track joins the SAME `MediaStream` as the sound, and a new offer goes out. Versions before 1.1.63 answer it, but play only the newest stream, so with a stream of its own the sound would stop there. If both offer in the same moment, the caller's offer counts (`ownCallRef`).
+- CAMERA IN A VOICE CALL: the track joins the SAME `MediaStream` as the sound, and a new offer goes out. Versions before 1.1.64 answer it, but play only the newest stream, so with a stream of its own the sound would stop there. If both offer in the same moment, the caller's offer counts (`ownCallRef`).
 - Whether the camera is on goes through a data channel (`state`, id 1), which older versions ignore. Do not go by `track.muted`: after a withdrawn offer Chrome leaves it on true although the picture runs.
 - LOST CONNECTION: the caller offers a new way every 9 seconds, and after 40 (`CALL_LOST_MS`) the call ends by itself. Before, it stayed open for ever, which in the background would keep the microphone.
 - ANDROID, BACKGROUND: `CallService` is a foreground service for microphone and camera, which Android only allows to begin while the app is in front, so `PhoneCall` tries again whenever the app comes back. It is started with `startService`, because with `startForegroundService` a call that ends in the same moment crashes the app. Android takes the camera away in the background, so a video call shrinks to a small window (picture in picture) and keeps it.
