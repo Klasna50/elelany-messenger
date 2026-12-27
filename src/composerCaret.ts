@@ -26,6 +26,14 @@ function placeIn(editor: HTMLElement, remembered: Range | null) {
   return end;
 }
 
+/** Behind the last letter, where people go on writing a message that they change. */
+export function putCursorAtEnd(editor: HTMLElement) {
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(placeIn(editor, null));
+  editor.scrollTop = editor.scrollHeight;
+}
+
 export function insertHtmlAt(editor: HTMLElement, remembered: Range | null, html: string): Range {
   const place = placeIn(editor, remembered);
   place.deleteContents();

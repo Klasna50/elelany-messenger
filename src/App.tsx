@@ -32,7 +32,7 @@ import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
 import { ContactProfile } from "./ContactProfile";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
-import { deleteBefore, insertHtmlAt } from "./composerCaret";
+import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
@@ -8410,7 +8410,14 @@ export default function App() {
     setStickerManagerOpen(false);
     setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
-    window.setTimeout(() => openKeyboard(focusEditor), 0);
+    window.setTimeout(
+      () =>
+        openKeyboard(() => {
+          focusEditor();
+          if (editorRef.current) putCursorAtEnd(editorRef.current);
+        }),
+      0,
+    );
   };
 
   const deleteMessage = async (message: MessageRow) => {
