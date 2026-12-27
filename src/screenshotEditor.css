@@ -1,0 +1,499 @@
+/* The screenshot editor. It is dark whatever the app's own look is, so that the
+   picture stands out, and has its own class names so that no theme changes it. */
+.shot-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: #15171c;
+  color: #e7e9ee;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.shot-top {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+.shot-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.shot-group-end {
+  justify-content: flex-end;
+}
+.shot-gap {
+  width: 1px;
+  height: 22px;
+  margin: 0 8px;
+  background: #343842;
+}
+
+.shot-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: #c6cad4;
+  transition: background-color 0.12s, color 0.12s;
+}
+.shot-button:disabled,
+.shot-done:disabled {
+  opacity: 0.35;
+}
+.shot-tools {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid #2b2f38;
+  border-radius: 14px;
+  background: #1f222a;
+}
+.shot-tool[aria-pressed="true"] {
+  background: #fff;
+  color: #15171c;
+}
+.shot-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  margin-left: 8px;
+  padding: 0 16px 0 12px;
+  border-radius: 10px;
+  background: var(--accent-700, #c2410c);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Always the same height: the picture must not jump when the tool changes. */
+.shot-options {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  height: 46px;
+  padding: 0 14px;
+}
+.shot-colors {
+  display: flex;
+  gap: 8px;
+}
+.shot-color {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--shot-color);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.shot-color[aria-pressed="true"],
+.shot-color[data-chosen] {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.shot-own-color {
+  overflow: hidden;
+  background: var(--shot-color, conic-gradient(#ef4444, #facc15, #22c55e, #0ea5e9, #a855f7, #ef4444));
+  cursor: pointer;
+}
+.shot-own-color input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.shot-size {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.shot-size i {
+  flex: none;
+  border-radius: 50%;
+  background: #8b909c;
+}
+.shot-size input {
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: #454a56;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.shot-size input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  -webkit-appearance: none;
+}
+.shot-size input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.shot-hint {
+  overflow: hidden;
+  color: #a2a7b3;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shot-text-button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: #2a2e37;
+  color: #e7e9ee;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.shot-apply {
+  background: #fff;
+  color: #15171c;
+}
+
+.shot-stage-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.shot-stage {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+.shot-paper {
+  position: relative;
+  flex: none;
+  margin: auto;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 50px rgba(0, 0, 0, 0.45);
+  cursor: crosshair;
+  touch-action: none;
+}
+.shot-paper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.shot-paper[data-tool="move"] {
+  cursor: default;
+}
+.shot-paper[data-tool="text"] {
+  cursor: text;
+}
+.shot-paper[data-tool="eraser"] {
+  cursor: cell;
+}
+
+.shot-frame {
+  position: absolute;
+  outline: 1.5px dashed #38bdf8;
+  outline-offset: 3px;
+  pointer-events: none;
+}
+.shot-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid #38bdf8;
+  border-radius: 50%;
+  background: #fff;
+  cursor: move;
+}
+/* Easier to catch than it looks. */
+.shot-handle::after {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+.shot-handle[data-handle="nw"],
+.shot-handle[data-handle="se"] {
+  cursor: nwse-resize;
+}
+.shot-handle[data-handle="ne"],
+.shot-handle[data-handle="sw"] {
+  cursor: nesw-resize;
+}
+.shot-handle[data-handle="n"],
+.shot-handle[data-handle="s"] {
+  cursor: ns-resize;
+}
+.shot-handle[data-handle="e"],
+.shot-handle[data-handle="w"] {
+  cursor: ew-resize;
+}
+
+.shot-crop-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.shot-crop {
+  position: absolute;
+  background:
+    linear-gradient(90deg, transparent calc(33.33% - 1px), rgba(255, 255, 255, 0.5) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255, 255, 255, 0.5) 66.66%, transparent calc(66.66% + 1px)),
+    linear-gradient(transparent calc(33.33% - 1px), rgba(255, 255, 255, 0.5) 33.33%, transparent calc(33.33% + 1px), transparent calc(66.66% - 1px), rgba(255, 255, 255, 0.5) 66.66%, transparent calc(66.66% + 1px));
+  box-shadow: inset 0 0 0 1.5px #fff, 0 0 0 9999px rgba(10, 12, 16, 0.62);
+}
+.shot-crop-size {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(21, 23, 28, 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.shot-crop-handle {
+  border-color: #15171c;
+  border-radius: 4px;
+}
+
+.shot-writing {
+  position: absolute;
+  box-sizing: content-box;
+  margin: -7px 0 0 -9px;
+  padding: 0 8px;
+  padding-top: 6px;
+  overflow: hidden;
+  border: 1px dashed #38bdf8;
+  border-radius: 6px;
+  outline: none;
+  background: rgba(127, 127, 127, 0.22);
+  font-family: Lato, Arial, sans-serif;
+  font-weight: 800;
+  resize: none;
+  white-space: pre;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.shot-zoom {
+  position: absolute;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid #2b2f38;
+  border-radius: 10px;
+  background: #1f222a;
+  color: #c6cad4;
+  font-size: 13px;
+  font-weight: 700;
+}
+.shot-zoom button {
+  min-width: 32px;
+  height: 32px;
+}
+.shot-zoom button:disabled {
+  opacity: 0.35;
+}
+.shot-zoom .shot-percent {
+  min-width: 52px;
+}
+.shot-notice {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #fff;
+  color: #15171c;
+  font-size: 13px;
+  font-weight: 700;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.shot-notice:empty {
+  display: none;
+}
+
+.shot-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  padding: 16px;
+  background: rgba(10, 12, 16, 0.6);
+  place-items: center;
+}
+.shot-ask > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 340px;
+  padding: 20px;
+  border: 1px solid #343842;
+  border-radius: 16px;
+  background: #1f222a;
+}
+.shot-ask p {
+  width: 100%;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.shot-editor button:focus-visible,
+.shot-size input:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shot-button:hover:enabled,
+  .shot-zoom button:hover:enabled {
+    background: #2a2e37;
+    color: #fff;
+  }
+  .shot-tool[aria-pressed="true"]:hover:enabled {
+    background: #fff;
+    color: #15171c;
+  }
+  .shot-done:hover:enabled,
+  .shot-text-button:hover {
+    filter: brightness(1.12);
+  }
+}
+
+/* Too narrow for one row: the tools go to the bottom, near the thumb. */
+@media (max-width: 1039px) {
+  .shot-top {
+    display: flex;
+    justify-content: space-between;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  .shot-tools {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    gap: 4px;
+    justify-content: safe center;
+    padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+    overflow-x: auto;
+    border: 0;
+    border-top: 1px solid #2b2f38;
+    border-radius: 0;
+    scrollbar-width: none;
+  }
+  .shot-tools::-webkit-scrollbar {
+    display: none;
+  }
+  .shot-tool {
+    width: 44px;
+    height: 44px;
+  }
+  .shot-options {
+    order: 2;
+    height: 52px;
+    margin-bottom: calc(59px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 899px) {
+  .shot-zoom {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .shot-computer {
+    display: none;
+  }
+  .shot-gap {
+    margin: 0 4px;
+  }
+  .shot-options {
+    gap: 12px;
+  }
+  /* With the buttons beside them, not all colors fit on a narrow phone. */
+  .shot-colors {
+    gap: 9px;
+    padding: 6px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .shot-size {
+    flex: 0 0 84px;
+  }
+  .shot-size input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (max-width: 480px) {
+  .shot-size i,
+  .shot-done svg {
+    display: none;
+  }
+  .shot-done {
+    padding: 0 14px;
+  }
+}
+
+/* Choosing a part of the captured screen, in a browser. */
+.shot-picker {
+  z-index: 95;
+}
+.shot-picker-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.shot-picker-bar span {
+  margin-right: 10px;
+}
+.shot-picker-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 14px 14px;
+  container-type: size;
+}
+.shot-picker-stage img {
+  display: block;
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+.shot-picked {
+  background: none;
+}

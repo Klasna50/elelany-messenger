@@ -4,99 +4,130 @@
     <meta charset="utf-8" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 100%; height: 100%; overflow: hidden; cursor: crosshair; user-select: none; }
+      html, body { width: 100%; height: 100%; overflow: hidden; cursor: crosshair; user-select: none; background: #15171c; }
+      body { font: 600 13px -apple-system, "Segoe UI", sans-serif; }
       #shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; -webkit-user-drag: none; }
-      #dim { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.45); }
-      #sel {
-        position: absolute; display: none; border: 2px solid #fb923c;
-        box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.45); border-radius: 4px;
-      }
+      #dim { position: absolute; inset: 0; background: rgba(10, 12, 16, 0.38); }
+      .guide { position: absolute; display: none; background: rgba(255, 255, 255, 0.6); pointer-events: none; }
+      #guide-x { top: 0; bottom: 0; width: 1px; }
+      #guide-y { left: 0; right: 0; height: 1px; }
+      #sel { position: absolute; display: none; box-shadow: 0 0 0 1.5px #fff, 0 0 0 9999px rgba(10, 12, 16, 0.5); }
       #size {
-        position: absolute; display: none; transform: translateY(-30px);
-        background: #fb923c; color: #fff; font: 700 12px -apple-system, Segoe UI, sans-serif;
-        padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+        position: absolute; display: none; padding: 4px 10px; border-radius: 999px;
+        background: rgba(21, 23, 28, 0.88); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none;
       }
-      #hint {
-        position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
-        background: rgba(255, 255, 255, 0.96); color: #0f172a; border-radius: 14px;
-        padding: 10px 18px; font: 600 13px -apple-system, Segoe UI, sans-serif;
-        box-shadow: 0 12px 34px rgba(15, 23, 42, 0.3);
+      #bar {
+        position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+        display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 18px; cursor: default;
+        border: 1px solid #343842; border-radius: 14px; background: rgba(31, 34, 42, 0.96); color: #e7e9ee;
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35); white-space: nowrap;
       }
+      #bar span { margin-right: 10px; }
+      #bar button {
+        height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: #353a45; color: #fff; font: inherit; cursor: pointer;
+      }
+      #bar button:hover { background: #454b58; }
     </style>
   </head>
   <body>
     <img id="shot" alt="" />
     <div id="dim"></div>
+    <div id="guide-x" class="guide"></div>
+    <div id="guide-y" class="guide"></div>
     <div id="sel"></div>
     <div id="size"></div>
-    <div id="hint">Drag to select an area &nbsp;·&nbsp; Esc to cancel</div>
+    <div id="bar"><span id="hint"></span><button id="all" type="button"></button><button id="cancel" type="button"></button></div>
 
     <script>
-      const shot = document.getElementById("shot");
-      const dim = document.getElementById("dim");
-      const sel = document.getElementById("sel");
-      const sizeTag = document.getElementById("size");
-      const hint = document.getElementById("hint");
+      const find = (id) => document.getElementById(id);
+      const shot = find("shot");
+      const sel = find("sel");
+      const sizeTag = find("size");
+      const bar = find("bar");
+      const guides = [find("guide-x"), find("guide-y")];
 
       window.snipAPI.getImage().then((src) => {
         if (src) shot.src = src;
       });
 
-      window.snipAPI.getHint().then((parts) => {
-        hint.textContent = parts.join(" \u00a0·\u00a0 ");
+      window.snipAPI.getWords().then((words) => {
+        find("hint").textContent = words.hint;
+        find("all").textContent = words.all;
+        find("all").title = "Enter";
+        find("cancel").textContent = words.cancel;
+        find("cancel").title = "Esc";
       });
 
-      let startX = 0;
-      let startY = 0;
-      let dragging = false;
+      let start = null;
 
-      const rectFrom = (x1, y1, x2, y2) => ({
-        x: Math.min(x1, x2),
-        y: Math.min(y1, y2),
-        width: Math.abs(x2 - x1),
-        height: Math.abs(y2 - y1),
+      const rectTo = (e) => ({
+        x: Math.min(start.x, e.clientX),
+        y: Math.min(start.y, e.clientY),
+        width: Math.abs(e.clientX - start.x),
+        height: Math.abs(e.clientY - start.y),
       });
+
+      const showGuides = (e) => {
+        const visible = Boolean(e) && !start && !bar.contains(e.target);
+        guides.forEach((guide) => { guide.style.display = visible ? "block" : "none"; });
+        if (!visible) return;
+        guides[0].style.left = e.clientX + "px";
+        guides[1].style.top = e.clientY + "px";
+      };
 
       const paint = (r) => {
-        sel.style.display = "block";
+        const chosen = Boolean(r);
+        find("dim").style.display = chosen ? "none" : "block";
+        bar.style.display = chosen ? "none" : "flex";
+        sel.style.display = chosen ? "block" : "none";
+        sizeTag.style.display = chosen ? "block" : "none";
+        if (!r) return;
         sel.style.left = r.x + "px";
         sel.style.top = r.y + "px";
         sel.style.width = r.width + "px";
         sel.style.height = r.height + "px";
-
-        sizeTag.style.display = "block";
-        sizeTag.style.left = r.x + "px";
-        sizeTag.style.top = r.y + "px";
-        sizeTag.textContent = Math.round(r.width) + " x " + Math.round(r.height);
+        sizeTag.textContent = Math.round(r.width) + " × " + Math.round(r.height);
+        sizeTag.style.left = Math.max(4, Math.min(r.x, window.innerWidth - sizeTag.offsetWidth - 4)) + "px";
+        // Above the area, or inside of it where there is no room above.
+        sizeTag.style.top = (r.y > 40 ? r.y - 32 : r.y + 8) + "px";
       };
 
+      const takeAll = () => window.snipAPI.done({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+
       window.addEventListener("mousedown", (e) => {
-        dragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        dim.style.display = "none";
-        hint.style.display = "none";
-        paint(rectFrom(startX, startY, startX, startY));
+        if (e.button !== 0 || bar.contains(e.target)) return;
+        start = { x: e.clientX, y: e.clientY };
+        showGuides(null);
       });
 
       window.addEventListener("mousemove", (e) => {
-        if (!dragging) return;
-        paint(rectFrom(startX, startY, e.clientX, e.clientY));
+        if (start) paint(rectTo(e));
+        else showGuides(e);
       });
 
       window.addEventListener("mouseup", (e) => {
-        if (!dragging) return;
-        dragging = false;
-        const r = rectFrom(startX, startY, e.clientX, e.clientY);
-        if (r.width < 4 || r.height < 4) {
-          window.snipAPI.cancel();
-          return;
-        }
-        window.snipAPI.done(r);
+        if (!start) return;
+        const r = rectTo(e);
+        start = null;
+        // A click without pulling is no choice yet.
+        if (r.width < 4 || r.height < 4) paint(null);
+        else window.snipAPI.done(r);
       });
+
+      window.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        window.snipAPI.cancel();
+      });
+
+      find("all").addEventListener("click", takeAll);
+      find("cancel").addEventListener("click", () => window.snipAPI.cancel());
 
       window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") window.snipAPI.cancel();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          takeAll();
+        }
       });
 
       window.focus();

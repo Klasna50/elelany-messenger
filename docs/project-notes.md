@@ -376,3 +376,12 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - ANDROID, SOUND: the web view turns the speaker on when it opens the microphone, whatever was set before. `CallSound` sets the place again after that and whenever Android reports a change. Order: headset, then the ear for voice and the speaker for video, until somebody chooses.
 - IPHONE, BACKGROUND: `audio` in `UIBackgroundModes` is enough for microphone and sound of a page (bugs.webkit.org/show_bug.cgi?id=233419). The camera rests meanwhile. An ordinary phone call that comes in ends it, that is the price of having no CallKit.
 - IPHONE, SOUND: the button only shows where the page itself can choose (`setSinkId`, several outputs). `AVAudioSession` from the app does not reach the page's sound (developer.apple.com/forums/thread/821942), and up to some iOS 26 versions `setSinkId` changed nothing in voice calls (bugs.webkit.org/show_bug.cgi?id=320087).
+
+## 2026-12-27 — new screenshot editor
+- ASKED FOR BY KLASNA ("too old fashion"). `src/ScreenshotEditor.tsx` is the window, `src/screenshotMarks.ts` draws, `src/screenshotEditor.css` is its look. It also opens for "Draw" on a photo, on phones too. Always dark, with class names of its own, so neither accent colors nor a dark mode change it.
+- Every mark stays an object until the picture is finished, so it can be moved, recolored, resized or removed. Undo keeps lists of marks, not pictures. Cropping only remembers the area and can be widened again.
+- SIZES are pixels of the picture. `unit` turns a step of the slider into them, so that a line looks the same on a large photo and a small screenshot.
+- HIDE DETAILS makes squares of what lies below it, itself drawn from few pixels, and never smaller than 12: small squares around a line of text can be guessed. Selecting and cropping are drawn beside the canvas, so they can never get into the picture.
+- NUMBERS count by themselves, and count again when one is removed.
+- PHONES take a quick stroke for scrolling and swallowed the next tap, for example on a tool. `touchstart` on the picture is prevented for that, which needs a listener that is not passive (React's are).
+- CHOOSING THE AREA: `electron/snip.html` in the desktop app, `src/ScreenshotAreaPicker.tsx` in a browser. Both have "Whole screen" (Enter). A click without pulling no longer cancels.
