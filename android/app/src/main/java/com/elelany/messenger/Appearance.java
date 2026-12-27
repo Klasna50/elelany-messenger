@@ -23,6 +23,8 @@ public class Appearance extends Plugin {
         getActivity()
             .runOnUiThread(() -> {
                 apply(getContext());
+                // Making the web view brings the phone's own light or dark back, and AppCompat does not notice.
+                getActivity().getDelegate().onConfigurationChanged(getContext().getResources().getConfiguration());
                 call.resolve();
             });
     }

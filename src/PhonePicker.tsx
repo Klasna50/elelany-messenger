@@ -278,7 +278,7 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
               type="button"
               aria-label={label}
               aria-current={id === current || undefined}
-              className={`flex h-9 min-w-[32px] max-w-[52px] flex-1 items-center justify-center rounded-xl text-slate-500 ${id === current ? "bg-white shadow-sm" : "opacity-60 grayscale"}`}
+              className={`flex h-9 min-w-[32px] max-w-[52px] flex-1 items-center justify-center rounded-xl text-slate-500 ${id === current ? "bg-white shadow-sm" : "opacity-60 grayscale dark:opacity-80 dark:brightness-150"}`}
               onClick={() => jumpTo(id)}
             >
               <span className="pointer-events-none flex h-[23px] w-[23px] items-center justify-center text-[21px] leading-none">
