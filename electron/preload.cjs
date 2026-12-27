@@ -20,6 +20,16 @@ const api = {
   // produced an empty image and nothing showed on Windows.
   setUnreadBadge: (count, images) => ipcRenderer.send("elelany:set-unread-badge", { count, ...(images || {}) }),
 
+  // Notifications of the Mac app, see src/macNotifications.ts.
+  notify: (notification) => ipcRenderer.send("elelany:notify", notification),
+  clearNotifications: (which) => ipcRenderer.send("elelany:clear-notifications", which),
+  openNotificationSettings: () => ipcRenderer.send("elelany:open-notification-settings"),
+  onNotificationTapped: (callback) => {
+    const listener = (_event, news) => callback(news);
+    ipcRenderer.on("elelany:notification-tapped", listener);
+    return () => ipcRenderer.removeListener("elelany:notification-tapped", listener);
+  },
+
   // The words of the chosen language, for the menus outside the page.
   setWords: (words) => ipcRenderer.send("elelany:set-words", words),
 

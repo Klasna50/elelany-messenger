@@ -647,6 +647,8 @@ const words: Words = {
   "{count} members": "メンバー{count}人",
   "On for messages, reactions and calls.": "メッセージ、リアクション、通話の通知はオンです。",
   "Off. You can allow them in the phone's settings.": "オフです。スマートフォンの設定で許可できます。",
+  "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "メッセージ、リアクション、通話の通知です。アイコンの数字も、Macの設定で通知を許可すると表示されます。",
+  "Reacted {emoji} to: {message}": "{emoji}でリアクション: {message}",
   "They cannot reach this phone right now.": "今はこのスマートフォンに通知が届きません。",
   "They cannot reach this phone. They need Google's services and a connection.": "このスマートフォンに通知が届きません。Googleのサービスと接続が必要です。",
   "Updates come from TestFlight.": "アップデートはTestFlightから届きます。",

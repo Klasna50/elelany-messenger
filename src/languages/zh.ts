@@ -647,6 +647,8 @@ const words: Words = {
   "{count} members": "{count} 位成员",
   "On for messages, reactions and calls.": "消息、回应和通话通知已开启。",
   "Off. You can allow them in the phone's settings.": "已关闭。你可以在手机设置中允许通知。",
+  "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "用于消息、回应和通话。需要在 Mac 的设置中允许通知，图标上的数字也是如此。",
+  "Reacted {emoji} to: {message}": "用 {emoji} 回应了：{message}",
   "They cannot reach this phone right now.": "目前无法向此手机发送通知。",
   "They cannot reach this phone. They need Google's services and a connection.": "无法向此手机发送通知，需要 Google 服务和网络连接。",
   "Updates come from TestFlight.": "更新通过 TestFlight 提供。",

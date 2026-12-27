@@ -647,6 +647,8 @@ const words: Words = {
   "{count} members": "{count} üye",
   "On for messages, reactions and calls.": "Mesajlar, ifadeler ve aramalar için açık.",
   "Off. You can allow them in the phone's settings.": "Kapalı. Telefonun ayarlarından izin verebilirsiniz.",
+  "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "Mesajlar, tepkiler ve aramalar için. Simgedeki sayı için de Mac'inizin ayarlarından izin verilmelidir.",
+  "Reacted {emoji} to: {message}": "{emoji} ile tepki verdi: {message}",
   "They cannot reach this phone right now.": "Şu anda bu telefona ulaşamıyorlar.",
   "They cannot reach this phone. They need Google's services and a connection.": "Bu telefona ulaşamıyorlar. Google hizmetleri ve bağlantı gerekir.",
   "Updates come from TestFlight.": "Güncellemeler TestFlight'tan gelir.",

@@ -13,6 +13,7 @@ const {
   dialog,
   net,
   ShareMenu,
+  Notification,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
@@ -465,6 +466,48 @@ function setUnreadBadge(payload) {
 }
 
 ipcMain.on("elelany:set-unread-badge", (_event, payload) => setUnreadBadge(payload));
+
+// ---------------------------------------------------------------------
+// Notifications on the Mac. The page decides what is news (src/macNotifications.ts).
+// ---------------------------------------------------------------------
+
+// Kept here, or a click would find nobody to tell once the memory is tidied up.
+const shownNotifications = new Map();
+
+function clearNotification(id) {
+  const shown = shownNotifications.get(id);
+  shownNotifications.delete(id);
+  if (shown) shown.notification.close();
+}
+
+ipcMain.on("elelany:notify", (_event, { id, title, subtitle, body, silent, news } = {}) => {
+  if (process.platform !== "darwin" || !id || !title) return;
+  clearNotification(id);
+  const notification = new Notification({
+    title: String(title),
+    subtitle: subtitle ? String(subtitle) : undefined,
+    body: String(body || ""),
+    silent: Boolean(silent),
+  });
+  notification.on("click", () => {
+    clearNotification(id);
+    revealMainWindow();
+    mainWindow.webContents.send("elelany:notification-tapped", news);
+  });
+  shownNotifications.set(id, { notification, chat: news && news.chat });
+  notification.show();
+});
+
+ipcMain.on("elelany:clear-notifications", (_event, which) => {
+  for (const [id, { chat }] of [...shownNotifications]) {
+    // Reading a chat does not end a call in it.
+    if (!which || which.id === id || (which.chat && which.chat === chat && !id.startsWith("call-"))) clearNotification(id);
+  }
+});
+
+ipcMain.on("elelany:open-notification-settings", () => {
+  void shell.openExternal("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.elelany.messenger");
+});
 
 // ---------------------------------------------------------------------
 // Screenshot: capture just this app window (no OS permission needed)

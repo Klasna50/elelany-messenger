@@ -647,6 +647,8 @@ const words: Words = {
   "{count} members": "{count} miembros",
   "On for messages, reactions and calls.": "Activadas para mensajes, reacciones y llamadas.",
   "Off. You can allow them in the phone's settings.": "Desactivadas. Puedes permitirlas en los ajustes del teléfono.",
+  "For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.": "Para mensajes, reacciones y llamadas. Los ajustes de tu Mac deben permitirlas, también para el número del icono.",
+  "Reacted {emoji} to: {message}": "Reaccionó con {emoji} a: {message}",
   "They cannot reach this phone right now.": "Ahora mismo no pueden llegar a este teléfono.",
   "They cannot reach this phone. They need Google's services and a connection.": "No pueden llegar a este teléfono. Necesitan los servicios de Google y conexión.",
   "Updates come from TestFlight.": "Las actualizaciones llegan por TestFlight.",

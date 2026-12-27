@@ -354,3 +354,11 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - For videos without one (sent earlier, or by an older version) the receiving device takes the picture itself, one video after the other and only near the visible part of the chat. The box keeps 280 x 210 there, or the chat would jump. If a device cannot play the video, the box stays dark and shows the file's name.
 - SAFARI: play, pause and move at once made its engine give up on some MP4 files, so the video is only played if nothing has loaded after 1.5 seconds. The first picture is kept in case moving fails.
 - The file card is turned into the preview in `enhanceMessageHtml()`, so before `safeMessageHtml()`, which has to stay the last step.
+
+## 2026-12-27 — notifications on the Mac
+- Up to v1.1.63 the Mac app had none for messages, reactions or calls. `src/macNotifications.ts` decides what is news, `electron/main.cjs` shows it. The server has no part in it: the app keeps running when its window is closed. After "Quit" nothing comes.
+- It goes by the list of chats and not by single messages. So it also tells about what came while the Mac was asleep, and only once if several come together. What was unread at the start is no news.
+- As on phones: nothing from muted or hidden chats (a call rings there all the same) or from blocked people, of reactions only those to own messages, and what is read elsewhere goes away. Nothing while the app is in front.
+- After a lost connection the list of chats is asked for again (`SUBSCRIBED` of "private-list-refresh"). Before, the number on the icon stayed old after sleep until the next message.
+- THE NUMBER ON THE ICON needs the same permission as the notifications (Electron says so at `app.setBadgeCount`). Electron 32 cannot ask whether it was given, so the settings only have a button that opens the Mac's own page for it.
+- Only for the Mac so far. Windows would need `app.setAppUserModelId` as well.
