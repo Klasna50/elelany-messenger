@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Capacitor's SystemBars paints it behind Android's bars, again after every change between light and dark -->
+        <item name="android:windowBackground">@color/behind_bars</item>
     </style>
 
 

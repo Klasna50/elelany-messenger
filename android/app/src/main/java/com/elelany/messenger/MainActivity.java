@@ -2,7 +2,6 @@ package com.elelany.messenger;
 
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
@@ -49,10 +48,8 @@ public class MainActivity extends BridgeActivity {
         showBackground();
     }
 
-    /** Behind the page until it is there, and behind Android's bars on older phones. */
+    /** Behind the page until it is there. The colour behind Android's bars is in styles.xml. */
     private void showBackground() {
-        // On the window itself: Android puts its own colour back over one that is set on the window's view.
-        getWindow().setBackgroundDrawable(new ColorDrawable(ContextCompat.getColor(this, R.color.behind_bars)));
         if (getBridge() != null) getBridge().getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
     }
 
