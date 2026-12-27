@@ -59,6 +59,16 @@ function canShare(): boolean {
 
 function Thumbnail({ item }: { item: AttachmentItem }) {
   if (item.kind === "image") return <img src={item.url} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />;
+  if (item.poster) {
+    return (
+      <span className="relative block h-full w-full">
+        <img src={item.poster} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
+        <span className="absolute inset-0 flex items-center justify-center text-white drop-shadow">
+          <Icon name="play" filled />
+        </span>
+      </span>
+    );
+  }
   return (
     <span className="flex h-full w-full items-center justify-center text-slate-400">
       <Icon name={item.kind === "pdf" ? "document" : item.kind === "audio" ? "sound" : "play"} />
@@ -343,7 +353,7 @@ export function AttachmentViewer(props: Props) {
                   className="relative aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                 >
                   <Thumbnail item={entry} />
-                  {entry.kind === "image" ? null : (
+                  {entry.kind === "image" || entry.poster ? null : (
                     <span className="absolute inset-x-1.5 bottom-1 truncate text-[12px] text-slate-600">{entry.name}</span>
                   )}
                   {starredIds.includes(String(entry.message.id)) ? (

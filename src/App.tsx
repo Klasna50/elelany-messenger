@@ -13,7 +13,7 @@ import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
 import { LinkPreviewCard } from "./LinkPreviewCard";
-import { attachmentItems, attachmentKeyFromClick } from "./attachmentItems";
+import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attachmentItems";
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { useCalls } from "./calls";
@@ -29,6 +29,7 @@ import { notificationsText, openNotificationSettings, stopPhoneNotifications, us
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
+import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
@@ -959,6 +960,8 @@ type PendingUpload = {
   fileType: string;
   fileSize: number;
   previewUrl?: string;
+  /** How large a video shows. A photo has the size of its picture. */
+  previewSize?: { width: number; height: number };
   status: "uploading" | "error";
   error?: string;
   /** Where the file is, once it has been uploaded. */
@@ -1201,6 +1204,9 @@ function getMessagePreviewMultiline(message: MessageRow): string {
 function getMessageThumbnailUrl(message: MessageRow): string {
   const html = message.body_html || "";
   if (!html) return "";
+
+  const poster = html.match(/\sdata-video-poster="([^"]+)"/i)?.[1];
+  if (poster) return poster;
 
   const patterns = [
     /<img\b[^>]*data-attachment-image[^>]*>/i,
@@ -1477,11 +1483,13 @@ function buildAttachmentHtml({
   fileName,
   fileType,
   fileSize,
+  videoAttributes = {},
 }: {
   fileUrl: string;
   fileName: string;
   fileType: string;
   fileSize: number;
+  videoAttributes?: Record<string, string>;
 }): string {
   const safeUrl = escapeHtml(fileType.startsWith("image/") ? fileUrl : withDownloadName(fileUrl, fileName));
   const safeName = escapeHtml(displayFileName(fileName));
@@ -1493,7 +1501,8 @@ function buildAttachmentHtml({
     return `<div data-attachment="image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;"><a href="${safeUrl}" target="_blank" rel="noreferrer"><img data-attachment-image="true" src="${safeUrl}" alt="Attachment image" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /></a></div>`;
   }
 
-  return `<a data-attachment="file" href="${safeUrl}" target="_blank" rel="noreferrer" download="${safeName}" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);text-decoration:none;color:#334155;"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${subtitle || "FILE"}</span></span></a>`;
+  const extra = Object.entries(videoAttributes).map(([name, value]) => `${name}="${escapeHtml(value)}" `).join("");
+  return `<a data-attachment="file" ${extra}href="${safeUrl}" target="_blank" rel="noreferrer" download="${safeName}" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);text-decoration:none;color:#334155;"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${subtitle || "FILE"}</span></span></a>`;
 }
 
 
@@ -1508,6 +1517,7 @@ function buildPendingAttachmentHtml({
   fileType,
   fileSize,
   previewUrl,
+  previewSize,
   status,
   error,
 }: {
@@ -1515,6 +1525,7 @@ function buildPendingAttachmentHtml({
   fileType: string;
   fileSize: number;
   previewUrl?: string;
+  previewSize?: { width: number; height: number };
   status: "uploading" | "error";
   error?: string;
 }): string {
@@ -1526,8 +1537,9 @@ function buildPendingAttachmentHtml({
   const statusColor = status === "error" ? "#dc2626" : "#0f766e";
   const statusIcon = status === "error" ? "⚠" : "⏳";
 
-  if (fileType.startsWith("image/") && previewUrl) {
-    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true" src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</div></div>`;
+  if (previewUrl) {
+    const size = previewSize ? ` width="${previewSize.width}" height="${previewSize.height}"` : "";
+    return `<div data-attachment="pending-image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;opacity:${status === "error" ? "0.72" : "0.88"};"><img data-attachment-image="true"${size} src="${escapeHtml(previewUrl)}" alt="Attachment preview" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /><div style="font-size:12px;line-height:1.3;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</div></div>`;
   }
 
   return `<div data-attachment="pending-file" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);color:#334155;opacity:${status === "error" ? "0.72" : "0.88"};"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${typeLabel || "FILE"}</span><span style="font-size:12px;line-height:1.25;font-weight:700;color:${statusColor};">${statusIcon} ${escapeHtml(statusText)}</span></span></div>`;
@@ -2179,9 +2191,10 @@ function MessageBubble({
   const senderName = message.profiles?.display_name || "User";
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
+  const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const messageHtml = useMemo(
     () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(rawMessageHtml)))),
-    [rawMessageHtml]
+    [rawMessageHtml, videoPreviewVersion]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
@@ -7571,6 +7584,28 @@ export default function App() {
     setPendingUploads((current) => current.map((item) => (item.id === pendingId ? { ...item, ...patch } : item)));
   };
 
+  const isPlayableVideo = (file: File) => attachmentKind(file.name) === "video" && file.size <= MAX_ATTACHMENT_SIZE_BYTES;
+
+  const previewOfVideoFile = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    try {
+      return await takeVideoPreview(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  /** The preview lies beside its video. Without it the video is sent all the same. */
+  const uploadVideoPreview = async (preview: VideoPreview, videoPath: string) => {
+    const path = videoPath.replace(/[^/]+$/, "preview.jpg");
+    const { error } = await supabase.storage.from(CHAT_UPLOAD_BUCKET).upload(path, preview.picture, { cacheControl: "3600", upsert: false, contentType: "image/jpeg" });
+    if (error) {
+      console.warn("The preview could not be uploaded", error);
+      return undefined;
+    }
+    return videoPreviewAttributes(preview, supabase.storage.from(CHAT_UPLOAD_BUCKET).getPublicUrl(path).data.publicUrl);
+  };
+
   const sendFiles = async (incomingFiles: File[]) => {
     if (!activeConversation || !session) return;
     const files = incomingFiles.filter((file) => file.size > 0);
@@ -7592,7 +7627,13 @@ export default function App() {
       status: "uploading",
     }));
 
-    // The preview glides in, so it has to know its size.
+    const videoPreviews = files.map((file) => (isPlayableVideo(file) ? previewOfVideoFile(file) : null));
+    // The preview glides in, so it has to know its size. A slow video begins with the plain card.
+    const inTime = new Promise<null>((done) => window.setTimeout(() => done(null), 1500));
+    await Promise.all(videoPreviews.map(async (coming, i) => {
+      const preview = coming && (await Promise.race([coming, inTime]));
+      if (preview) Object.assign(batch[i], { previewUrl: URL.createObjectURL(preview.picture), previewSize: shownSize(preview.width, preview.height) });
+    }));
     await picturesLoaded(batch.map((pending) => (pending.previewUrl ? `<img src="${pending.previewUrl}">` : "")));
     setPendingUploads((current) => [...current, ...batch]);
 
@@ -7635,6 +7676,8 @@ export default function App() {
       const { data: publicUrlData } = supabase.storage.from(CHAT_UPLOAD_BUCKET).getPublicUrl(filePath);
       const fileUrl = publicUrlData.publicUrl;
       updatePendingUpload(pending.id, { fileUrl });
+      const videoPreview = await videoPreviews[i];
+      const videoAttributes = videoPreview ? await uploadVideoPreview(videoPreview, filePath) : undefined;
 
       const { data: createdMessage, error: insertError } = await supabase
         .from("messages")
@@ -7647,6 +7690,7 @@ export default function App() {
             fileName: file.name,
             fileType: file.type || "application/octet-stream",
             fileSize: file.size,
+            videoAttributes,
           }),
         })
         .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
@@ -11078,6 +11122,54 @@ export default function App() {
           border-radius: 20px !important;
         }
 
+        .elelany-lato .attachment-message-content [data-video-label] {
+          position: relative;
+          display: block;
+          max-width: 100%;
+          overflow: hidden;
+          border-radius: 20px;
+          background: #334155;
+          cursor: pointer;
+        }
+
+        .elelany-lato .attachment-message-content [data-video-label] img {
+          display: block;
+          width: 100%;
+          height: auto;
+          object-fit: cover;
+        }
+
+        /* A white triangle on a dark disc, and the video's length below. */
+        .elelany-lato .attachment-message-content [data-video-label]::before {
+          content: "";
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          width: 56px;
+          height: 56px;
+          transform: translate(-50%, -50%);
+          border-radius: 999px;
+          background: rgba(15, 23, 42, 0.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M8 5.500v13l10.500-6.500z'/%3E%3C/svg%3E") center / 32px no-repeat;
+        }
+
+        .elelany-lato .attachment-message-content [data-video-label]::after {
+          content: attr(data-video-label);
+          position: absolute;
+          bottom: 10px;
+          left: 10px;
+          max-width: calc(100% - 20px);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          border-radius: 999px;
+          padding: 2px 9px;
+          background: rgba(15, 23, 42, 0.6);
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 18px;
+        }
+
         .elelany-lato .activity-message-highlight {
           position: relative !important;
           z-index: 2 !important;
@@ -11545,7 +11637,7 @@ export default function App() {
                             <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={item.isGroup ? undefined : isUserOnline(item.otherUser?.id)} showPresence={!item.isGroup} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-2">
-                                <div className={`active-chat-title truncate text-[15px] ${active ? "font-bold text-slate-900" : unread ? "font-bold text-slate-950" : "font-medium text-slate-800"}`}>
+                                <div className={`active-chat-title truncate text-[17px] font-bold leading-[22px] ${unread ? "text-slate-950" : "text-slate-900"}`}>
                                   {favoriteConversationIds.includes(item.conversation.id) ? "★ " : ""}{item.displayName}
                                 </div>
                                 {unread ? (
@@ -12130,7 +12222,7 @@ export default function App() {
 
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">
-                    <div className="truncate text-[16px] font-semibold text-slate-900">{activeTitle}</div>
+                    <div className="open-chat-title truncate text-[20px] font-bold leading-[26px] text-slate-900">{activeTitle}</div>
                     {activeIsGroup ? (
                       <button
                         type="button"
@@ -12518,6 +12610,7 @@ export default function App() {
                                 fileType: pending.fileType,
                                 fileSize: pending.fileSize,
                                 previewUrl: pending.previewUrl,
+                                previewSize: pending.previewSize,
                                 status: pending.status,
                                 error: pending.error,
                               }),

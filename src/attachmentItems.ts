@@ -1,7 +1,7 @@
 import type { MessageRow } from "./types";
 
 export type AttachmentKind = "image" | "video" | "audio" | "pdf";
-export type AttachmentItem = { key: string; kind: AttachmentKind; url: string; name: string; message: MessageRow };
+export type AttachmentItem = { key: string; kind: AttachmentKind; url: string; name: string; /** The picture of a video, if there is one. */ poster?: string; message: MessageRow };
 
 const KIND_BY_EXTENSION: Record<string, AttachmentKind> = {
   pdf: "pdf",
@@ -9,7 +9,23 @@ const KIND_BY_EXTENSION: Record<string, AttachmentKind> = {
   mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", aac: "audio",
 };
 
-function readLink(link: Element): Pick<AttachmentItem, "kind" | "url" | "name"> | null {
+export function attachmentKind(fileName: string): AttachmentKind | undefined {
+  return KIND_BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() || ""];
+}
+
+/** The plain address of a file in the chat's own storage, or "" for any other. A message can point anywhere. */
+export function storedFileUrl(href: string): string {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "https:" || !url.pathname.includes("/storage/v1/object/public/")) return "";
+    url.searchParams.delete("download");
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function readLink(link: Element): Pick<AttachmentItem, "kind" | "url" | "name" | "poster"> | null {
   const picture = link.querySelector("img[data-attachment-image]")?.getAttribute("src");
   if (picture) {
     return { kind: "image", url: picture, name: link.closest("[data-file-name]")?.getAttribute("data-file-name") || "Photo" };
@@ -17,19 +33,10 @@ function readLink(link: Element): Pick<AttachmentItem, "kind" | "url" | "name"> 
 
   if (link.getAttribute("data-attachment") !== "file") return null;
   const name = link.getAttribute("download") || "";
-  const kind = KIND_BY_EXTENSION[name.split(".").pop()?.toLowerCase() || ""];
-  if (!kind) return null;
-
-  // A message can point anywhere, so only files from the chat's own storage are opened.
-  let url: URL;
-  try {
-    url = new URL(link.getAttribute("href") || "");
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" || !url.pathname.includes("/storage/v1/object/public/")) return null;
-  url.searchParams.delete("download");
-  return { kind, url: url.href, name };
+  const kind = attachmentKind(name);
+  const url = storedFileUrl(link.getAttribute("href") || "");
+  if (!kind || !url) return null;
+  return { kind, url, name, poster: (kind === "video" && link.querySelector("img")?.getAttribute("src")) || undefined };
 }
 
 /** The files a message carries that can be shown inside the app. `html` must already be cleaned. */
