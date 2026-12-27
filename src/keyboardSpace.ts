@@ -193,8 +193,8 @@ export function openKeyboard(focus: () => void) {
 }
 
 /**
- * A field low in a form would stay behind the keyboard, because the page gets shorter without scrolling. On an iPhone
- * it does so in steps, and the last one comes without a `resize`. So this watches the form itself.
+ * A field low in a form would stay behind the keyboard, because the form gets shorter without scrolling. On an iPhone
+ * that happens only after the page's `resize`, when `100dvh` follows. So this watches the form itself.
  */
 const showField = new ResizeObserver(([{ target: form }]) => {
   const field = document.activeElement;
