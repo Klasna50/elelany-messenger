@@ -21,6 +21,8 @@ import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attac
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { CallScreen } from "./CallScreen";
+import { CallWindow } from "./CallWindow";
+import { askForScreen, openCallMedia, playOnChosenSpeaker, rememberDevice, type CallDeviceKind } from "./callDevices";
 import { useCalls } from "./calls";
 import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
@@ -420,18 +422,6 @@ function RichToolbarMenuIcon() {
   );
 }
 
-
-function CallMicIcon({ muted }: { muted?: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 3.8a2.8 2.8 0 0 0-2.8 2.8v5a2.8 2.8 0 0 0 5.6 0v-5A2.8 2.8 0 0 0 12 3.8Z" />
-      <path d="M5.6 10.8a6.4 6.4 0 0 0 12.8 0" />
-      <path d="M12 17.2v3" />
-      <path d="M8.8 20.2h6.4" />
-      {muted ? <path d="m4.8 4.8 14.4 14.4" /> : null}
-    </svg>
-  );
-}
 
 function PaperclipModernIcon() {
   return (
@@ -879,8 +869,6 @@ const CALL_RING_MS = 60_000;
 const CALL_SETTLED: Array<CallSignalRow["type"]> = ["call-accepted", "call-declined", "call-ended"];
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
-// Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
-const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
 // How long a call that has lost its connection looks for a new way before it ends.
 const CALL_LOST_MS = 40_000;
 const CALL_VIDEO: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -2752,9 +2740,14 @@ export default function App() {
   // When the talk began, 0 before that.
   const [callSince, setCallSince] = useState(0);
   const [callReconnecting, setCallReconnecting] = useState(false);
-  // On a phone: the chats are in front, and the call is a small tile above them.
+  // The chats are in front, and the call is a small window above them.
   const [callSmall, setCallSmall] = useState(false);
   const [remoteCameraOff, setRemoteCameraOff] = useState(false);
+  const [remoteMuted, setRemoteMuted] = useState(false);
+  const [remoteSharing, setRemoteSharing] = useState(false);
+  // The own screen while the other side sees it in place of the camera.
+  const [callScreenTrack, setCallScreenTrack] = useState<MediaStreamTrack | null>(null);
+  const callScreenTrackRef = useRef<MediaStreamTrack | null>(null);
   const [localStreamVersion, setLocalStreamVersion] = useState(0);
   const [remoteStreamVersion, setRemoteStreamVersion] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -2873,8 +2866,6 @@ export default function App() {
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   // The message that a chat is being opened at, until the chat has got there.
   const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string; found?: boolean } | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -2949,18 +2940,8 @@ export default function App() {
   }, [callId, callMode, callStatus, callConversation, callRemoteName]);
 
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
-    }
-    // Switching the camera off and on brings a new <video>, which needs the picture again.
-  }, [localStreamVersion, callStatus, callCameraOff]);
-
-  useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
-    }
-
     if (remoteAudioRef.current) {
+      if (!onPhoneLayout()) playOnChosenSpeaker(remoteAudioRef.current);
       remoteAudioRef.current.srcObject = remoteStreamRef.current;
       if (remoteStreamRef.current && callStatus !== "ringing") {
         remoteAudioRef.current.play().catch(() => undefined);
@@ -3001,7 +2982,7 @@ export default function App() {
     sendCallState();
     document.addEventListener("visibilitychange", sendCallState);
     return () => document.removeEventListener("visibilitychange", sendCallState);
-  }, [callStatus, callCameraOff]);
+  }, [callStatus, callCameraOff, callMuted, callScreenTrack]);
 
   // Nobody answers. A caller's device that has fallen silent must not ring forever either.
   useEffect(() => {
@@ -4513,7 +4494,7 @@ export default function App() {
     onHangUp: () => void endCall(true),
   });
 
-  const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !(callSmall && phoneLayout));
+  const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !callSmall && (phoneLayout || callStatus !== "ringing"));
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
   const notifications = usePhoneNotifications({
@@ -8670,6 +8651,9 @@ export default function App() {
   };
 
   const stopCallMedia = () => {
+    callScreenTrackRef.current?.stop();
+    callScreenTrackRef.current = null;
+    setCallScreenTrack(null);
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     remoteStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
@@ -8743,6 +8727,8 @@ export default function App() {
     callFacingRef.current = "user";
     setCallSmall(false);
     setRemoteCameraOff(false);
+    setRemoteMuted(false);
+    setRemoteSharing(false);
   };
 
   const sendCallSignal = async (
@@ -8781,10 +8767,7 @@ export default function App() {
     }
 
     const endedCalls = endedCallsRef.current;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: mode === "video" ? { ...CALL_VIDEO, facingMode: "user" } : false,
-    });
+    const stream = await openCallMedia({ audio: true, video: mode === "video" ? { ...CALL_VIDEO, facingMode: "user" } : undefined }, !onPhoneLayout());
 
     if (endedCalls !== endedCallsRef.current) {
       stream.getTracks().forEach((track) => track.stop());
@@ -8809,7 +8792,7 @@ export default function App() {
     const stream = await ensureLocalCallStream(mode);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
-    // Tells whether the camera is on. Versions before 1.1.61 take no notice.
+    // Tells what is on. Versions before 1.1.61 take no notice, and some later ones only know of the camera.
     const stateChannel = pc.createDataChannel("state", { negotiated: true, id: 1 });
     callStateChannelRef.current = stateChannel;
     stateChannel.onopen = sendCallState;
@@ -8819,7 +8802,10 @@ export default function App() {
     };
     stateChannel.onmessage = (event) => {
       try {
-        setRemoteCameraOff(JSON.parse(String(event.data)).camera === false);
+        const state = JSON.parse(String(event.data));
+        setRemoteCameraOff(state.camera === false);
+        setRemoteMuted(state.muted === true);
+        setRemoteSharing(state.screen === true);
       } catch {
         // Something newer than this version knows.
       }
@@ -8886,8 +8872,12 @@ export default function App() {
     const channel = callStateChannelRef.current;
     if (channel?.readyState !== "open") return;
     const camera = localStreamRef.current?.getVideoTracks()[0];
-    // In the background a phone takes the camera away.
-    channel.send(JSON.stringify({ camera: Boolean(camera?.enabled) && document.visibilityState !== "hidden" }));
+    const microphone = localStreamRef.current?.getAudioTracks()[0];
+    const screen = Boolean(callScreenTrackRef.current);
+    // In the background a phone takes the camera away. A computer keeps it on.
+    const resting = document.visibilityState === "hidden" && (isPhoneApp || onTouchScreen());
+    // "camera" is true for a shared screen as well, so that older versions show it.
+    channel.send(JSON.stringify({ camera: screen || (Boolean(camera?.enabled) && !resting), muted: microphone?.enabled === false, screen }));
   };
 
   /** Offers the connection anew in the middle of a call, for a camera that has come on or for another way to the other side. */
@@ -9280,6 +9270,18 @@ export default function App() {
     setCallMuted(nextMuted);
   };
 
+  /** What the other side sees: the camera, the own screen or nothing. */
+  const sendPicture = async (track: MediaStreamTrack | null) => {
+    const pc = peerConnectionRef.current;
+    if (!pc) return;
+    const sending = pc.getTransceivers().find((one) => one.receiver.track.kind === "video" && one.direction.includes("send"));
+    if (sending) return sending.sender.replaceTrack(track);
+    if (!track || !localStreamRef.current) return;
+    // The same stream as the sound: older versions show and play only the newest stream.
+    pc.addTrack(track, localStreamRef.current);
+    await offerAgain(pc);
+  };
+
   /** Switches to the other camera, or one on in a voice call. */
   const openCallCamera = async (facing: "user" | "environment") => {
     const stream = localStreamRef.current;
@@ -9288,7 +9290,7 @@ export default function App() {
     const endedCalls = endedCallsRef.current;
     const before = stream.getVideoTracks()[0];
     const open = async (wanted: "user" | "environment") =>
-      (await navigator.mediaDevices.getUserMedia({ video: { ...CALL_VIDEO, facingMode: wanted } })).getVideoTracks()[0];
+      (await openCallMedia({ video: { ...CALL_VIDEO, facingMode: wanted } }, !onPhoneLayout())).getVideoTracks()[0];
     try {
       before?.stop(); // many phones open only one camera at a time
       let shown = facing;
@@ -9308,19 +9310,12 @@ export default function App() {
       callModeRef.current = "video";
       setLocalStreamVersion((value) => value + 1);
 
-      const pc = peerConnectionRef.current;
-      const sender = before && pc?.getSenders().find((one) => one.track === before);
-      if (sender) await sender.replaceTrack(track);
-      else if (pc) {
-        // The same stream as the sound: older versions show and play only the newest stream.
-        pc.addTrack(track, stream);
-        await offerAgain(pc);
-      }
+      // While the screen is shared, the camera waits until that is over.
+      if (!callScreenTrackRef.current) await sendPicture(track);
     } catch (error) {
       console.error(error);
       if (endedCalls !== endedCallsRef.current) return;
-      setCallError(t("The camera could not be opened."));
-      window.setTimeout(() => endedCalls === endedCallsRef.current && setCallError(""), 4000);
+      showCallProblem(t("The camera could not be opened."));
     } finally {
       openingCameraRef.current = false;
     }
@@ -9331,7 +9326,7 @@ export default function App() {
     const stream = localStreamRef.current;
     if (!stream?.getTracks().includes(before)) return;
     const endedCalls = endedCallsRef.current;
-    const track = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0];
+    const track = (await openCallMedia({ audio: true }, !onPhoneLayout())).getAudioTracks()[0];
     if (endedCalls !== endedCallsRef.current || !stream.getTracks().includes(before)) return track.stop();
     track.enabled = before.enabled;
     stream.removeTrack(before);
@@ -9369,6 +9364,66 @@ export default function App() {
       track.enabled = !nextOff;
     });
     setCallCameraOff(nextOff);
+  };
+
+  const chooseCallDevice = async (kind: CallDeviceKind, id: string) => {
+    rememberDevice(kind, id);
+    if (kind === "audiooutput") return playOnChosenSpeaker(remoteAudioRef.current);
+    const track = localStreamRef.current?.getTracks().find((one) => one.kind === (kind === "audioinput" ? "audio" : "video"));
+    if (kind === "videoinput") {
+      if (!callCameraOff) return openCallCamera(callFacingRef.current);
+      track?.stop(); // the camera button opens the new one
+      return;
+    }
+    if (!track) return;
+    try {
+      await reopenMicrophone(track);
+      track.stop();
+    } catch (error) {
+      console.error(error);
+      showCallProblem(t("The microphone could not be opened."));
+    }
+  };
+
+  const showCallProblem = (problem: string) => {
+    const endedCalls = endedCallsRef.current;
+    setCallError(problem);
+    window.setTimeout(() => endedCalls === endedCallsRef.current && setCallError(""), 4000);
+  };
+
+  /** `source` is what was chosen in the desktop app. A browser asks by itself. */
+  const shareCallScreen = async (source?: string) => {
+    const endedCalls = endedCallsRef.current;
+    let track: MediaStreamTrack;
+    try {
+      track = await askForScreen(source);
+    } catch (error) {
+      // Closing the browser's window without a choice is no fault.
+      if ((error as DOMException)?.name !== "NotAllowedError" && endedCalls === endedCallsRef.current) showCallProblem(t("The screen could not be shared."));
+      console.warn("The screen is not shared", error);
+      return;
+    }
+    if (endedCalls !== endedCallsRef.current || callScreenTrackRef.current) return track.stop();
+    callScreenTrackRef.current = track;
+    setCallScreenTrack(track);
+    // The shared window was closed, or the browser's own "Stop sharing" was pressed.
+    track.addEventListener("ended", () => void stopSharingScreen(track));
+    try {
+      await sendPicture(track);
+    } catch (error) {
+      console.error(error);
+      if (endedCalls !== endedCallsRef.current) return;
+      await stopSharingScreen(track);
+      showCallProblem(t("The screen could not be shared."));
+    }
+  };
+
+  const stopSharingScreen = async (track = callScreenTrackRef.current) => {
+    if (!track || track !== callScreenTrackRef.current) return;
+    track.stop();
+    callScreenTrackRef.current = null;
+    setCallScreenTrack(null);
+    await sendPicture(localStreamRef.current?.getVideoTracks()[0] || null).catch((error) => console.error(error));
   };
 
   const removeOwnReaction = async (messageId: string) => {
@@ -13302,8 +13357,8 @@ export default function App() {
             problem={callError}
             reconnecting={callReconnecting}
             since={callSince}
-            myTrack={(!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
-            mirrored={callFacing === "user"}
+            myTrack={callScreenTrack || (!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
+            mirrored={callFacing === "user" && !callScreenTrack}
             theirTrack={(!remoteCameraOff && remoteStreamRef.current?.getVideoTracks()[0]) || null}
             muted={callMuted}
             sound={callOnPhone.sound}
@@ -13318,134 +13373,31 @@ export default function App() {
             onSound={(id) => void callOnPhone.chooseSound(id)}
           />
         ) : callStatus !== "idle" ? (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 max-md:pb-[max(16px,env(safe-area-inset-bottom))] max-md:pt-[max(16px,env(safe-area-inset-top))]">
-            {/* The pictures get what the screen leaves, and show the upper part, where the face is. A phone's camera is upright, and
-                its picture used to push the buttons off the screen. */}
-            <div className="grid max-h-full w-full max-w-[760px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[28px] bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <div className="min-w-0">
-                  <div className="truncate text-[18px] font-bold text-slate-900">
-                    {callMode === "video" ? t("Video call") : t("Voice call")} · {callRemoteName || callConversation?.title || "Elelany"}
-                  </div>
-                  <div className="truncate text-[14px] text-slate-500">
-                    {callStatus === "calling"
-                      ? t("Calling…")
-                      : callStatus === "ringing"
-                        ? t("Incoming call")
-                        : callStatus === "connecting"
-                          ? t("Connecting…")
-                          : t("In call")}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => endCall(true)}
-                  className="ml-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
-                  aria-label={t("Close call")}
-                >
-                  ✕
-                </button>
-              </div>
-
-              <div className="min-h-0 bg-slate-950 p-4">
-                <div className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-1 gap-3 md:grid-cols-2">
-                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
-                    {callMode === "video" && remoteStreamRef.current ? (
-                      <video ref={remoteVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
-                    ) : (
-                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
-                        <AvatarCircle imageUrl={null} label={callRemoteName || t("User")} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">{callRemoteName || t("Waiting for user")}</div>
-                        <div className="text-[13px] text-white/60">
-                          {callStatus === "in-call" ? t("Audio connected") : callStatus === "ringing" ? t("Waiting for your answer") : t("Waiting for answer")}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      {t("Remote")}
-                    </div>
-                  </div>
-
-                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-800">
-                    {callMode === "video" && localStreamRef.current && !callCameraOff ? (
-                      <video ref={localVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
-                    ) : (
-                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
-                        <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">{t("You")}</div>
-                        <div className="text-[13px] text-white/60">{callMuted ? t("Microphone muted") : callMode === "voice" ? t("Voice only") : t("Your camera is off")}</div>
-                      </div>
-                    )}
-
-                    <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      {t("You")}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {callError ? (
-                <div className="border-t border-rose-100 bg-rose-50 px-5 py-3 text-[14px] font-medium text-rose-600">
-                  {callError}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center justify-center gap-3 px-5 py-4">
-                {callStatus === "ringing" ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={acceptCall}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-emerald-600"
-                    >
-                      <CallPhoneIcon /> {t("Accept")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => endCall(true)}
-                      className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
-                    >
-                      {t("Decline")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={toggleCallMute}
-                      className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-[14px] font-bold transition ${
-                        callMuted ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      <CallMicIcon muted={callMuted} /> {callMuted ? t("Unmute") : t("Mute")}
-                    </button>
-
-                    {callMode === "video" ? (
-                      <button
-                        type="button"
-                        onClick={toggleCallCamera}
-                        className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-[14px] font-bold transition ${
-                          callCameraOff ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                        }`}
-                      >
-                        <CallVideoIcon /> {callCameraOff ? t("Camera on") : t("Camera off")}
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => endCall(true)}
-                      className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
-                    >
-                      {t("End call")}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
+          <CallWindow
+            status={callStatus}
+            video={callMode === "video"}
+            name={callRemoteName || callConversation?.title || "Elelany"}
+            picture={getAvatarUrl(conversations.find((item) => item.conversation.id === callConversation?.id)?.otherUser)}
+            problem={callError}
+            reconnecting={callReconnecting}
+            since={callSince}
+            myTrack={(!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
+            myMicrophone={localStreamRef.current?.getAudioTracks()[0] || null}
+            myScreen={callScreenTrack}
+            theirTrack={(!remoteCameraOff && remoteStreamRef.current?.getVideoTracks()[0]) || null}
+            theyShare={remoteSharing}
+            theyAreMuted={remoteMuted}
+            muted={callMuted}
+            small={callSmall}
+            onSmall={setCallSmall}
+            onAccept={() => void acceptCall()}
+            onEnd={() => void endCall(true)}
+            onMute={toggleCallMute}
+            onCamera={toggleCallCamera}
+            onDevice={(kind, id) => void chooseCallDevice(kind, id)}
+            onShare={(source) => void shareCallScreen(source)}
+            onStopSharing={() => void stopSharingScreen()}
+          />
         ) : null}
 
 
