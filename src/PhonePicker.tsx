@@ -17,7 +17,7 @@ const TABS: { id: PickerTab; label: TextKey; cell: number; picture: string }[] =
 
 const HOLD_MS = 450;
 const focusInPlace = (field: HTMLInputElement | null) => field?.focus({ preventScroll: makesRoomForKeyboard() });
-const ROUND_BUTTON = "flex h-10 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-black/5";
+const ROUND_BUTTON = "flex h-10 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 active:bg-shade/5";
 
 type Props = {
   /** null while closed. */
@@ -131,7 +131,7 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
             </button>
           ) : <span className="w-11" />}
 
-          <div role="tablist" className="flex rounded-full bg-black/[0.06] p-[3px]">
+          <div role="tablist" className="flex rounded-full bg-shade/[0.06] p-[3px]">
             {TABS.map(({ id, label }) => (
               <button
                 key={id}
@@ -191,7 +191,7 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
           {items.length ? (
             <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${cell}px, 1fr))` }}>
               {items.map((item) => (
-                <button key={item.id} type="button" data-item={item.id} aria-label={item.label} className="flex items-center justify-center rounded-xl active:bg-black/[0.07]" style={{ height: cell }}>
+                <button key={item.id} type="button" data-item={item.id} aria-label={item.label} className="flex items-center justify-center rounded-xl active:bg-shade/[0.07]" style={{ height: cell }}>
                   <span className={`pointer-events-none flex items-center justify-center text-[42px] leading-none ${picture}`}>
                     {item.src ? <img src={item.src} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain" /> : renderEmoji(item.emoji || "")}
                   </span>

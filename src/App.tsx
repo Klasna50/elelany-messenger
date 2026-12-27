@@ -4,6 +4,9 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, membersText, t, tAny, useLanguage, type TextKey } from "./language";
+import { AppearanceSetting } from "./AppearanceSetting";
+import { useDark } from "./appearance";
+import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
@@ -273,6 +276,11 @@ const RICH_TEXT_COLORS = [
   "#9333ea",
   "#db2777",
 ];
+
+const COMPOSER_COLORS_ON_DARK = RICH_TEXT_COLORS.map((color) => {
+  const rgb = `rgb(${[1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)).join(", ")})`;
+  return `[data-theme="dark"] .composer-copy [style*="color: ${rgb}"]:not([style*="background-color: rgb"], [style*="background-color: rgb"] *) { color: ${readableOnDark(color)} !important; }`;
+}).join("\n");
 
 const RICH_TEXT_OVERLAY_COLORS = [
   "#fef3c7",
@@ -764,7 +772,7 @@ function AvatarCircle({
       {showPresence ? (
         <span
           className={`absolute bottom-0 right-0 rounded-full border-2 border-white shadow-sm ${dotClass}`}
-          style={{ backgroundColor: online ? "#22c55e" : "#cbd5e1" }}
+          style={{ backgroundColor: online ? "#22c55e" : "rgb(var(--slate-300))" }}
           title={online ? t("Online") : t("Offline")}
           aria-label={online ? t("Online") : t("Offline")}
         />
@@ -1040,6 +1048,7 @@ function sanitizePastedStyle(styleText: string): string {
     let value = declaration.slice(idx + 1).trim();
     if (!prop || !value || !PASTE_ALLOWED_STYLE_PROPS.has(prop)) continue;
     if (/url\(|expression\(|javascript:|@import|[<>]/i.test(value)) continue;
+    if (prop === "color" && isPaleGray(value)) continue;
     if (prop === "font-size") {
       const size = parseFloat(value);
       if (!Number.isFinite(size)) continue;
@@ -1764,7 +1773,7 @@ function isMessengerTabActive(): boolean {
 
 function SplashScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4 dark:bg-ground dark:bg-none">
       <div className="flex flex-col items-center gap-4">
         <div className="flex h-16 w-16 animate-pulse items-center justify-center rounded-3xl bg-orange-300 text-[28px] font-bold text-white shadow-lg">E</div>
         <div className="text-[15px] font-medium text-slate-400">{t("Loading Elelany…")}</div>
@@ -1997,8 +2006,8 @@ function AuthScreen() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
-      <div className="w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4 dark:bg-ground dark:bg-none">
+      <div className="w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl dark:bg-white">
         <div className="mb-6">
           <div className="mb-2 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[19px] font-bold text-orange-600">E</div>
           <h1 className="text-[25px] font-semibold text-slate-900">Elelany Messenger</h1>
@@ -2224,13 +2233,17 @@ function MessageBubble({
 
   const mine = message.sender_id === currentUserId;
   const language = useLanguage();
+  const dark = useDark();
   const senderName = message.profiles?.display_name || t("User");
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const messageHtml = useMemo(
-    () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))))),
-    [rawMessageHtml, language, videoPreviewVersion]
+    () => {
+      const html = enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))));
+      return safeMessageHtml(dark ? messageColorsOnDark(html) : html);
+    },
+    [rawMessageHtml, language, videoPreviewVersion, dark]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
@@ -2269,7 +2282,7 @@ function MessageBubble({
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
-      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac]">
+      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872]">
         {formatDateTime(message.created_at)}
       </div>
 
@@ -3176,7 +3189,9 @@ export default function App() {
     chatSortMenuOpen,
   ]);
 
-  const themeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const dark = useDark();
+  const lightThemeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
@@ -10555,8 +10570,8 @@ export default function App() {
 
         .elelany-lato .message-copy::selection,
         .elelany-lato .message-copy *::selection {
-          background: color-mix(in srgb, var(--accent-200) 72%, #ffffff);
-          color: #0f172a;
+          background: color-mix(in srgb, var(--accent-200) 72%, rgb(var(--surface)));
+          color: rgb(var(--slate-900));
         }
 
         .elelany-lato .message-copy img,
@@ -10645,7 +10660,7 @@ export default function App() {
         }
 
         .elelany-lato .composer-toolbar .rich-editor-active {
-          background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
           color: var(--accent-700) !important;
           box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
         }
@@ -10654,7 +10669,7 @@ export default function App() {
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .composer-toolbar .rich-editor-tool:hover,
           .elelany-lato .composer-toolbar .composer-media-tool:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
             color: var(--accent-700) !important;
             box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
           }
@@ -10671,9 +10686,9 @@ export default function App() {
           transform: translateX(-50%) translateY(4px);
           white-space: nowrap;
           border-radius: 999px;
-          border: 1px solid color-mix(in srgb, var(--accent-100) 75%, white);
-          background: rgba(255,255,255,0.96);
-          color: #334155;
+          border: 1px solid color-mix(in srgb, var(--accent-100) 75%, rgb(var(--surface)));
+          background: rgb(var(--surface) / 0.96);
+          color: rgb(var(--slate-700));
           box-shadow: 0 12px 30px rgba(15,23,42,0.14);
           padding: 6px 10px;
           font-size: 12px;
@@ -10700,13 +10715,13 @@ export default function App() {
         }
 
         .elelany-lato .rich-editor-popover {
-          border-color: color-mix(in srgb, var(--accent-100) 82%, white) !important;
-          box-shadow: 0 24px 68px rgba(15,23,42,0.16), 0 0 0 1px rgba(255,255,255,0.78) inset !important;
+          border-color: color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
+          box-shadow: 0 24px 68px rgba(15,23,42,0.16), 0 0 0 1px rgb(var(--surface) / 0.78) inset !important;
         }
 
         .elelany-lato .rich-editor-popover-header {
-          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 92%, white), rgba(255,255,255,0.96), #fff7ed) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 55%, white) !important;
+          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 92%, rgb(var(--surface))), rgb(var(--surface) / 0.96), rgb(var(--orange-50))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 55%, rgb(var(--surface))) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
@@ -10714,15 +10729,15 @@ export default function App() {
           .elelany-lato .rich-editor-popover-close:hover,
           .elelany-lato .rich-editor-size-choice:hover,
           .elelany-lato .rich-editor-mode-choice:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-            border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 72%, rgb(var(--surface))) !important;
+            border-color: color-mix(in srgb, var(--accent-100) 92%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .rich-editor-popover-body {
           background:
             radial-gradient(circle at top left, color-mix(in srgb, var(--accent-50) 70%, transparent), transparent 38%),
-            linear-gradient(180deg, rgba(255,255,255,0.98), rgba(248,250,252,0.92)) !important;
+            linear-gradient(180deg, rgb(var(--surface) / 0.98), rgb(var(--slate-50) / 0.92)) !important;
         }
 
         .elelany-lato .rich-editor-swatch-grid {
@@ -10731,23 +10746,23 @@ export default function App() {
 
         .elelany-lato .rich-editor-swatch-card {
           background:
-            linear-gradient(145deg, rgba(255,255,255,0.9), rgba(255,255,255,0.42)),
+            linear-gradient(145deg, rgb(var(--surface) / 0.9), rgb(var(--surface) / 0.42)),
             var(--swatch-color) !important;
-          border-color: rgba(255,255,255,0.78) !important;
-          box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255,255,255,0.65) !important;
+          border-color: rgb(var(--surface) / 0.78) !important;
+          box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgb(var(--surface) / 0.65) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .rich-editor-swatch-card:hover {
             transform: translateY(-2px) scale(1.02);
-            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .rich-editor-swatch-sample {
-          background: rgba(255,255,255,0.78);
-          color: #0f172a;
-          box-shadow: inset 0 0 0 1px rgba(255,255,255,0.65);
+          background: rgb(var(--surface) / 0.78);
+          color: rgb(var(--slate-900));
+          box-shadow: inset 0 0 0 1px rgb(var(--surface) / 0.65);
         }
 
 
@@ -10769,11 +10784,11 @@ export default function App() {
           gap: 2px;
           overflow: hidden;
           border-radius: 14px;
-          border: 1px solid rgba(255,255,255,0.9);
+          border: 1px solid rgb(var(--surface) / 0.9);
           background:
-            radial-gradient(circle at 28% 18%, rgba(255,255,255,0.96), rgba(255,255,255,0.50) 38%, transparent 64%),
-            linear-gradient(145deg, color-mix(in srgb, var(--swatch-color) 20%, white), rgba(255,255,255,0.94));
-          box-shadow: 0 7px 16px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.9);
+            radial-gradient(circle at 28% 18%, rgb(var(--surface) / 0.96), rgb(var(--surface) / 0.50) 38%, transparent 64%),
+            linear-gradient(145deg, color-mix(in srgb, var(--swatch-color) 20%, rgb(var(--surface))), rgb(var(--surface) / 0.94));
+          box-shadow: 0 7px 16px rgba(15,23,42,0.08), inset 0 1px 0 rgb(var(--surface) / 0.9);
           padding: 4px 3px 6px;
           text-align: center;
           transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
@@ -10794,8 +10809,8 @@ export default function App() {
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .rich-editor-palette-choice:hover {
             transform: translateY(-1px);
-            border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
-            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+            border-color: color-mix(in srgb, var(--swatch-color) 48%, rgb(var(--surface)));
+            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, rgb(var(--surface)));
           }
         }
 
@@ -10808,9 +10823,9 @@ export default function App() {
           justify-content: center;
           overflow: hidden;
           border-radius: 999px;
-          border: 1.5px solid rgba(255,255,255,0.96);
-          color: #0f172a;
-          box-shadow: 0 4px 9px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.6);
+          border: 1.5px solid rgb(var(--surface) / 0.96);
+          color: rgb(var(--slate-900));
+          box-shadow: 0 4px 9px rgba(15,23,42,0.12), inset 0 1px 0 rgb(var(--surface) / 0.6);
           font-size: 8px;
           font-weight: 950;
         }
@@ -10819,7 +10834,7 @@ export default function App() {
           content: "";
           position: absolute;
           inset: 0;
-          background: radial-gradient(circle at 28% 24%, rgba(255,255,255,0.88), transparent 34%);
+          background: radial-gradient(circle at 28% 24%, rgb(var(--surface) / 0.88), transparent 34%);
           pointer-events: none;
         }
 
@@ -10827,9 +10842,9 @@ export default function App() {
           position: relative;
           z-index: 1;
           border-radius: 5px;
-          background: rgba(255,255,255,0.72);
+          background: rgb(var(--surface) / 0.72);
           padding: 0 1px;
-          color: #334155;
+          color: rgb(var(--slate-700));
           line-height: 1.1;
         }
 
@@ -10841,7 +10856,7 @@ export default function App() {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          color: #475569;
+          color: rgb(var(--slate-600));
           font-size: 7.5px;
           font-weight: 900;
           letter-spacing: -0.02em;
@@ -10904,8 +10919,8 @@ export default function App() {
           align-items: center !important;
           justify-content: center !important;
           border-radius: 5px !important;
-          background: rgba(255,255,255,0.82) !important;
-          color: #0f172a !important;
+          background: rgb(var(--surface) / 0.82) !important;
+          color: rgb(var(--slate-900)) !important;
           font-size: 9px !important;
           font-weight: 950 !important;
           line-height: 1 !important;
@@ -10918,12 +10933,12 @@ export default function App() {
         }
 
         .elelany-lato .rich-editor-reset-card {
-          background: linear-gradient(135deg, rgba(255,255,255,0.98), color-mix(in srgb, var(--accent-50) 68%, white)) !important;
+          background: linear-gradient(135deg, rgb(var(--surface) / 0.98), color-mix(in srgb, var(--accent-50) 68%, rgb(var(--surface)))) !important;
         }
 
         .elelany-lato .rich-editor-mode-selected {
-          background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 76%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 72%, rgb(var(--surface))) !important;
+          border-color: color-mix(in srgb, var(--accent-200) 76%, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .rich-editor-reset-label,
@@ -10980,7 +10995,7 @@ export default function App() {
         .elelany-lato .rich-editor-swatch-card:focus-visible,
         .elelany-lato .rich-editor-swatch:focus-visible {
           transform: translateY(-1px) !important;
-          box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+          box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
           outline: none !important;
         }
 
@@ -10989,7 +11004,7 @@ export default function App() {
           .elelany-lato .rich-editor-swatch-card:hover,
           .elelany-lato .rich-editor-swatch:hover {
             transform: translateY(-1px) !important;
-            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
             outline: none !important;
           }
         }
@@ -11003,42 +11018,42 @@ export default function App() {
         }
 
         .elelany-lato .composer-action-banner {
-          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 86%, white), rgba(255,255,255,0.96)) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 82%, white) !important;
-          color: #475569 !important;
-          box-shadow: 0 12px 34px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.76);
+          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 86%, rgb(var(--surface))), rgb(var(--surface) / 0.96)) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
+          box-shadow: 0 12px 34px rgba(15,23,42,0.08), inset 0 1px 0 rgb(var(--surface) / 0.76);
         }
 
         .elelany-lato .composer-action-banner-title {
-          color: #334155 !important;
+          color: rgb(var(--slate-700)) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .composer-action-banner-close:hover {
-            background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-100) 62%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .message-forward-dialog {
-          background: linear-gradient(145deg, #ffffff, color-mix(in srgb, var(--accent-50) 70%, white)) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 84%, white) !important;
-          color: #475569 !important;
+          background: linear-gradient(145deg, rgb(var(--surface)), color-mix(in srgb, var(--accent-50) 70%, rgb(var(--surface)))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 84%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
         }
 
         .elelany-lato .message-forward-preview {
-          background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 76%, white) !important;
-          color: #475569 !important;
+          background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 76%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
         }
 
         .elelany-lato .message-forward-chat {
-          border-color: color-mix(in srgb, var(--accent-100) 64%, #e2e8f0) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 64%, rgb(var(--slate-200))) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .message-forward-chat:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
-            border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 76%, rgb(var(--surface))) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 86%, rgb(var(--surface))) !important;
           }
         }
 
@@ -11184,37 +11199,37 @@ export default function App() {
 
         .elelany-lato.app-bg,
         .elelany-lato .app-bg {
-          background: #f8fafc !important;
+          background: rgb(var(--page)) !important;
           transition: background 0.24s ease;
         }
 
         .elelany-lato.app-bg > div {
           /* Same gray as the sidebar, so the floating message card sits on one
              even gray ground. */
-          background: #f4f4f4 !important;
+          background: rgb(var(--ground)) !important;
           transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
         }
 
         .elelany-lato:not(.accent-effect-plain) .mine-message-bubble {
           background:
             linear-gradient(135deg,
-              color-mix(in srgb, var(--app-gradient-a) 76%, white),
-              color-mix(in srgb, var(--app-gradient-b) 58%, white),
-              color-mix(in srgb, var(--app-gradient-c) 62%, white)
+              color-mix(in srgb, var(--app-gradient-a) 76%, rgb(var(--surface))),
+              color-mix(in srgb, var(--app-gradient-b) 58%, rgb(var(--surface))),
+              color-mix(in srgb, var(--app-gradient-c) 62%, rgb(var(--surface)))
             ) !important;
-          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, white) !important;
+          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, rgb(var(--surface))) !important;
           box-shadow: 0 4px 14px rgba(15, 23, 42, 0.055) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .other-message-bubble {
-          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, white) !important;
+          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, rgb(var(--surface))) !important;
           /* Received bubbles: a very light gray instead of white. */
-          background: #fafbfc !important;
+          background: rgb(var(--bubble)) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-surface {
-          background: #ffffff !important;
-          border-color: #e5e7eb !important;
+          background: rgb(var(--surface)) !important;
+          border-color: rgb(var(--frame)) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar {
@@ -11224,30 +11239,30 @@ export default function App() {
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar button[data-open="true"] {
-          background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+          background: color-mix(in srgb, var(--app-gradient-b) 38%, rgb(var(--surface))) !important;
           color: var(--accent-700) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover {
-            background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+            background: color-mix(in srgb, var(--app-gradient-b) 38%, rgb(var(--surface))) !important;
             color: var(--accent-700) !important;
           }
         }
 
         .elelany-lato:not(.accent-effect-plain) .activity-message-highlight {
-          outline-color: color-mix(in srgb, var(--app-gradient-b) 72%, white) !important;
+          outline-color: color-mix(in srgb, var(--app-gradient-b) 72%, rgb(var(--surface))) !important;
           box-shadow:
-            0 0 0 13px color-mix(in srgb, var(--app-gradient-a) 66%, white),
+            0 0 0 13px color-mix(in srgb, var(--app-gradient-a) 66%, rgb(var(--surface))),
             0 18px 42px rgba(15, 23, 42, 0.20) !important;
         }
 
         .elelany-lato .message-flow-surface {
-          background-color: #fffaf5 !important;
+          background-color: rgb(var(--surface)) !important;
         }
 
         .elelany-lato .message-flow-surface {
-          background: #ffffff !important;
+          background: rgb(var(--surface)) !important;
           background-image: none !important;
         }
 
@@ -11301,7 +11316,7 @@ export default function App() {
         }
 
         .elelany-lato .bg-emerald-50\/90 {
-          background-color: color-mix(in srgb, var(--accent-50) 90%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 90%, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .active-chat-row {
@@ -11330,10 +11345,10 @@ export default function App() {
         }
 
         .elelany-lato .message-copy {
-          color: #334155;
+          color: rgb(var(--slate-700));
         }
         .elelany-lato .mine-message-bubble {
-          background-color: color-mix(in srgb, var(--accent-50) 55%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 55%, rgb(var(--surface))) !important;
           border-color: transparent !important;
           border-width: 0 !important;
           box-shadow: 0 1px 2px rgb(15 23 42 / 0.045) !important;
@@ -11342,13 +11357,13 @@ export default function App() {
         .elelany-lato .other-message-bubble {
           border-color: var(--accent-50) !important;
           /* Received bubbles: a very light gray instead of white. */
-          background-color: #fafbfc !important;
+          background-color: rgb(var(--bubble)) !important;
         }
 
         .elelany-lato .composer-surface {
-          background-color: #ffffff !important;
+          background-color: rgb(var(--surface)) !important;
           /* Very thin, very light gray frame with little rounded corners. */
-          border: 1px solid #e5e7eb !important;
+          border: 1px solid rgb(var(--frame)) !important;
           border-radius: 12px !important;
         }
 
@@ -11487,7 +11502,7 @@ export default function App() {
           outline: 4px solid color-mix(in srgb, var(--accent-400) 86%, #ffffff) !important;
           outline-offset: 7px !important;
           box-shadow:
-            0 0 0 13px color-mix(in srgb, var(--accent-100) 78%, white),
+            0 0 0 13px color-mix(in srgb, var(--accent-100) 78%, rgb(var(--surface))),
             0 18px 42px rgba(15, 23, 42, 0.22) !important;
           animation: elelany-activity-pulse 1.05s ease-in-out 5;
         }
@@ -11503,6 +11518,22 @@ export default function App() {
           }
         }
 
+        /* On dark ground the mix with the surface would leave hardly any colour. */
+        [data-theme="dark"] .elelany-lato .mine-message-bubble {
+          background: var(--accent-100) !important;
+        }
+
+        [data-theme="dark"] .elelany-lato:not(.accent-effect-plain) .mine-message-bubble {
+          background: linear-gradient(135deg, var(--app-gradient-a), var(--app-gradient-b), var(--app-gradient-c)) !important;
+          border-color: transparent !important;
+        }
+
+        /* Words in the message box keep the colour that is sent. Here they only look lighter, as in messageColorsOnDark. */
+        [data-theme="dark"] .composer-copy [style*="background-color: rgb"] {
+          color: #1f2937;
+        }
+        ${COMPOSER_COLORS_ON_DARK}
+
       `}</style>
 
       <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
@@ -11510,9 +11541,9 @@ export default function App() {
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
           the composer up too far. */}
-      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
+      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-ground [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
-          className={`group/list relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
+          className={`group/list relative shrink-0 overflow-hidden bg-ground md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
           }`}
           style={{ width: `${sidebarWidth}px` }}
@@ -11952,7 +11983,7 @@ export default function App() {
                                 {unread ? (
                                   <span
                                     className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold text-white"
-                                    style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "#cbd5e1" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
+                                    style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "rgb(var(--slate-300))" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
                                   >{unreadCount}</span>
                                 ) : null}
                               </div>
@@ -12147,7 +12178,7 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className="relative bg-[#f4f4f4] p-4 max-md:p-0">
+          <div className="relative bg-ground p-4 max-md:p-0">
             <button
               type="button"
               className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
@@ -12219,6 +12250,7 @@ export default function App() {
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-5">
                 <LanguageSetting />
+                <AppearanceSetting />
 
                 <div className="mb-4">
                   <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Theme color")}</div>
@@ -12249,7 +12281,7 @@ export default function App() {
                         onClick={() => setAccentEffect(effect.id)}
                         title={t(effect.helper)}
                       >
-                        <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: effect.swatch }} />
+                        <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }} />
                         <span className="min-w-0">
                           <span className="block truncate text-[13px] font-bold text-slate-700">{t(effect.label)}</span>
                           <span className="block truncate text-[11px] text-slate-500">{t(effect.helper)}</span>
@@ -12501,7 +12533,7 @@ export default function App() {
           />
         </aside>
 
-        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#ffffff] md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
+        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
           {/* Nothing selected: a clean prompt instead of an empty chat frame. */}
           {!activeConversation ? (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white px-8 text-center">

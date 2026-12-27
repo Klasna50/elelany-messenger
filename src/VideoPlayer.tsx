@@ -81,7 +81,7 @@ export function VideoPlayer({ url, onFail }: { url: string; onFail: () => void }
             if (videoRef.current) videoRef.current.currentTime = next;
           }}
           className="h-1 min-w-0 flex-1"
-          style={{ accentColor: "#334155" }}
+          style={{ accentColor: "rgb(var(--slate-700))" }}
         />
         <span>{clock(duration)}</span>
         <button type="button" title={t("Playback speed")} aria-label={t("Playback speed {speed}", { speed })} onClick={changeSpeed} className="h-11 w-10 shrink-0 text-slate-600">

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { SystemBars, SystemBarsStyle } from "@capacitor/core";
+import { showSystemBars } from "./appearance";
 import { CallPhoneIcon } from "./callIcons";
 import { t, type TextKey } from "./language";
 import type { CallSound, SoundPlace } from "./phoneCall";
@@ -213,8 +213,8 @@ export function CallScreen({
   // The phone's own clock and signs above the dark screen.
   useEffect(() => {
     if (!isPhoneApp || small) return;
-    void SystemBars.setStyle({ style: SystemBarsStyle.Dark });
-    return () => void SystemBars.setStyle({ style: SystemBarsStyle.Light });
+    showSystemBars(true);
+    return () => showSystemBars();
   }, [small]);
 
   const talking = status === "in-call";
@@ -247,7 +247,7 @@ export function CallScreen({
         <span className="max-w-full truncate text-[12px] font-semibold tabular-nums">{line}</span>
       </span>
     );
-    if (miniature) return <div className="fixed inset-0 z-[90] bg-[#0f191e] text-white" data-call-screen="miniature">{inside}</div>;
+    if (miniature) return <div className="always-light-colors fixed inset-0 z-[90] bg-[#0f191e] text-white" data-call-screen="miniature">{inside}</div>;
     return (
       <div className="pointer-events-none fixed inset-0 z-50" data-call-screen="small">
         <Movable
@@ -257,7 +257,7 @@ export function CallScreen({
           low="calc(env(safe-area-inset-bottom, 0px) + 96px)"
           onTap={() => onSmall(false)}
           label={t("Back to the call")}
-          className={`pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
+          className={`always-light-colors pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
         >
           {inside}
         </Movable>
@@ -268,7 +268,7 @@ export function CallScreen({
   const hides = `transition duration-200 ${buttonsHidden ? "pointer-events-none opacity-0" : ""}`;
   return (
     <div
-      className="fixed inset-0 z-50 touch-manipulation select-none overflow-hidden bg-[#0f191e] text-white"
+      className="always-light-colors fixed inset-0 z-50 touch-manipulation select-none overflow-hidden bg-[#0f191e] text-white"
       data-call-screen="large"
       onClick={(event) => {
         if (buttonsHidden || (event.target as Element).closest("button")) setTouches((count) => count + 1);

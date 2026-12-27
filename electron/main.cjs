@@ -10,6 +10,7 @@ const {
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   dialog,
   net,
   ShareMenu,
@@ -39,6 +40,45 @@ ipcMain.on("elelany:set-words", (_event, next) => {
     setTrayMenu();
     setTrayToolTip();
   }
+});
+
+// ---------------------------------------------------------------------
+// Light, dark or like the computer, as chosen in the settings (src/appearance.ts).
+// Kept in a file as well, so that a dark window does not open white.
+// ---------------------------------------------------------------------
+
+function appearanceFile() {
+  return path.join(app.getPath("userData"), "appearance.json");
+}
+
+function useAppearance(appearance) {
+  nativeTheme.themeSource = appearance === "light" || appearance === "dark" ? appearance : "system";
+}
+
+function loadAppearance() {
+  try {
+    useAppearance(JSON.parse(fs.readFileSync(appearanceFile(), "utf8")).appearance);
+  } catch {
+    // Nothing chosen yet: like the computer.
+  }
+}
+
+// The dark one is the ground in src/index.css.
+function windowColor() {
+  return nativeTheme.shouldUseDarkColors ? "#11171d" : "#ffffff";
+}
+
+ipcMain.on("elelany:set-appearance", (_event, appearance) => {
+  useAppearance(appearance);
+  try {
+    fs.writeFileSync(appearanceFile(), JSON.stringify({ appearance }));
+  } catch {
+    // Only the first moment of the next start depends on it.
+  }
+});
+
+nativeTheme.on("updated", () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(windowColor());
 });
 
 // ---------------------------------------------------------------------
@@ -134,6 +174,7 @@ function isChatFileDownload(url) {
 }
 
 function createMainWindow() {
+  loadAppearance();
   const winState = loadWindowState();
   mainWindow = new BrowserWindow({
     width: winState.width,
@@ -144,7 +185,7 @@ function createMainWindow() {
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     show: false,
-    backgroundColor: "#ffffff",
+    backgroundColor: windowColor(),
     // macOS: hide the OS title bar entirely and float the traffic lights in the
     // app's own top-left corner. A draggable strip is injected below so the
     // window can still be moved.

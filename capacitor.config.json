@@ -11,7 +11,7 @@
       "resize": "none"
     },
     "SystemBars": {
-      "style": "LIGHT",
+      "style": "DEFAULT",
       "initialViewportFitValueHint": "cover"
     }
   }

@@ -60,7 +60,7 @@ function PdfPage({ pdf, number, width, startRatio }: { pdf: PDFDocumentProxy; nu
   }, [near, number, pdf, width]);
 
   return (
-    <div ref={boxRef} className="mx-auto mb-3 bg-white shadow-md ring-1 ring-slate-200" style={{ width, height: width * ratio }}>
+    <div ref={boxRef} className="always-light-colors mx-auto mb-3 bg-white shadow-md ring-1 ring-slate-200" style={{ width, height: width * ratio }}>
       <canvas ref={canvasRef} aria-label={t("Page {number}", { number })} role="img" className="block h-full w-full" />
     </div>
   );
