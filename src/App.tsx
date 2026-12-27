@@ -37,6 +37,7 @@ import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
+import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
 import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
@@ -106,6 +107,7 @@ type ComposerContext = {
 
 // Marks the step in the browser history that an open chat takes on a phone.
 const CHAT_STEP = "elelanyChat";
+const SETTINGS_STEP = "elelanySettings";
 
 type CallMode = "voice" | "video";
 type CallStatus = "idle" | "calling" | "ringing" | "connecting" | "in-call";
@@ -3145,6 +3147,27 @@ export default function App() {
     showPane("chat");
   };
 
+  // A page of the settings is a step too, their list is not: it is a tab like the others.
+  const showSettingsPage = (page: SettingsPageId | null) => {
+    if (onPhoneLayout()) {
+      const step = window.history.state?.[SETTINGS_STEP];
+      if (!page && step) return window.history.back(); // goToHistoryStepRef shows the list
+      if (page && !step) window.history.pushState({ [SETTINGS_STEP]: page }, "");
+    }
+    setSettingsPage(page);
+  };
+
+  const openSettings = (page: SettingsPageId | null = null) => {
+    setSettingsOpen(true);
+    showSettingsPage(page);
+  };
+
+  const closeSettings = () => {
+    // Or the way back from a chat opened next would lead into the settings.
+    if (window.history.state?.[SETTINGS_STEP]) window.history.replaceState(null, "");
+    setSettingsOpen(false);
+  };
+
   const showListPane = () => {
     showPane("list");
     if (window.history.state?.[CHAT_STEP]) window.history.back();
@@ -3349,8 +3372,7 @@ export default function App() {
       // Arriving from a "reset password" email: drop the user straight into the
       // place where they can set a new one.
       if (event === "PASSWORD_RECOVERY") {
-        setSettingsPage("account");
-        setSettingsOpen(true);
+        openSettings("account");
         setPasswordStatus(t("Choose a new password below to finish resetting it."));
       }
 
@@ -4358,7 +4380,7 @@ export default function App() {
 
   const composerWindowOpen = openPicker !== null || richTextPicker !== null || richTextToolbarMenuOpen;
   const closeFloatingWindows = () => {
-    setSettingsOpen(false);
+    closeSettings();
     setOpenPicker(null);
     setRichTextPicker(null);
     setRichTextToolbarMenuOpen(false);
@@ -4570,7 +4592,7 @@ export default function App() {
   const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !callSmall && (phoneLayout || callStatus !== "ringing"));
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
-  const notifications = usePhoneNotifications({
+  const { state: notifications, onXiaomi } = usePhoneNotifications({
     userId: currentUserId,
     quietChats: [...mutedConversationIds, ...hiddenConversationIds],
     blockedPeople: blockedUserIds,
@@ -4674,7 +4696,7 @@ export default function App() {
     const open = () => {
       setTappedNews(null);
       setProfileContactId("");
-      setSettingsOpen(false);
+      closeSettings();
       if (window.history.state?.[VIEWER_STEP]) window.history.back();
       if (tappedNews.call) return void openTappedCall(tappedNews);
 
@@ -9650,6 +9672,13 @@ export default function App() {
   goToHistoryStepRef.current = (step) => {
     const conversationId = activeConversationIdRef.current;
 
+    // Back to the list of the settings, or forward to the page that was just left.
+    if (onPhoneLayout()) {
+      const page = (step?.[SETTINGS_STEP] as SettingsPageId | undefined) ?? null;
+      setSettingsPage(page);
+      if (page) return setSettingsOpen(true);
+    }
+
     if (step?.[VIEWER_STEP]) {
       // Forward to the file that was just closed, unless it is gone by now.
       const key = lastAttachmentKeyRef.current;
@@ -10111,7 +10140,7 @@ export default function App() {
   ) : null;
 
   const signOut = () => {
-    setSettingsOpen(false);
+    closeSettings();
     clearRememberedLogin();
     void supabase.auth.signOut({ scope: "local" });
   };
@@ -10319,18 +10348,21 @@ export default function App() {
             label: t("Notifications"),
             finds: [],
             content: (
-              <SettingsSection>
-                {hasMacNotifications ? (
-                  <SettingsRow title={t("Notifications")} text={t("For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.")}>
-                    <SettingsButton onClick={openMacNotificationSettings}>{t("Change")}</SettingsButton>
-                  </SettingsRow>
-                ) : null}
-                {notifications === null ? null : (
-                  <SettingsRow title={t("Notifications")} text={t(notificationsText[notifications])}>
-                    {notifications === "unreachable" ? null : <SettingsButton onClick={openNotificationSettings}>{notifications === "on" ? t("Change") : t("Allow")}</SettingsButton>}
-                  </SettingsRow>
-                )}
-              </SettingsSection>
+              <>
+                <SettingsSection>
+                  {hasMacNotifications ? (
+                    <SettingsRow title={t("Notifications")} text={t("For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.")}>
+                      <SettingsButton onClick={openMacNotificationSettings}>{t("Change")}</SettingsButton>
+                    </SettingsRow>
+                  ) : null}
+                  {notifications === null ? null : (
+                    <SettingsRow title={t("Notifications")} text={t(notificationsText[notifications])}>
+                      {notifications === "unreachable" ? null : <SettingsButton onClick={openNotificationSettings}>{notifications === "on" ? t("Change") : t("Allow")}</SettingsButton>}
+                    </SettingsRow>
+                  )}
+                </SettingsSection>
+                {onXiaomi && notifications === "on" ? <XiaomiSwitches /> : null}
+              </>
             ),
           },
         ]
@@ -10367,7 +10399,7 @@ export default function App() {
       name={currentProfile?.display_name || session?.user.email?.split("@")[0] || t("User")}
       email={session?.user.email || ""}
       avatar={<AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" />}
-      onPage={setSettingsPage}
+      onPage={showSettingsPage}
       onSignOut={signOut}
       onClose={closeFloatingWindows}
     />
@@ -12042,8 +12074,8 @@ export default function App() {
               type="button"
               className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
               onClick={() => {
-                setSettingsPage(null);
-                setSettingsOpen((value) => !value);
+                if (settingsOpen) closeSettings();
+                else openSettings();
               }}
               onMouseEnter={() => {
                 // Remount the animated image (new key) so its single play starts
@@ -12097,6 +12129,12 @@ export default function App() {
 
           <MacNotificationsHint />
 
+          {onXiaomi && notifications === "on" && phoneTab === "messages" ? (
+            <XiaomiHint
+              onShow={() => openSettings("notifications")}
+            />
+          ) : null}
+
           <PhoneTabBar
             tab={phoneTab}
             unreadMessages={totalUnreadCount - incomingContactRequests.length}
@@ -12104,13 +12142,10 @@ export default function App() {
             missedCalls={callRows?.filter(({ call }) => isNewMissedCall(call)).length || 0}
             settingsOpen={settingsOpen}
             onTab={(tab) => {
-              setSettingsOpen(false);
+              closeSettings();
               setPhoneTab(tab);
             }}
-            onSettings={() => {
-              setSettingsPage(null);
-              setSettingsOpen(true);
-            }}
+            onSettings={() => openSettings()}
           />
 
           <div

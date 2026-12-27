@@ -235,7 +235,7 @@ export function SettingsWindow({
         <h2 className="min-w-0 truncate text-[19px] font-bold text-slate-900">{shown.label}</h2>
         {phone ? null : closeButton}
       </div>
-      <div ref={contentRef} className={`min-h-0 flex-1 overflow-y-auto pt-1 ${phone ? "px-4 pb-[max(24px,env(safe-area-inset-bottom))]" : "px-6 pb-6"}`}>{shown.content}</div>
+      <div ref={contentRef} className={`min-h-0 flex-1 overflow-y-auto pt-1 ${phone ? "px-4 pb-[max(24px,var(--phone-bottom))]" : "px-6 pb-6"}`}>{shown.content}</div>
     </div>
   ) : null;
 

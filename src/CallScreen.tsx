@@ -254,7 +254,7 @@ export function CallScreen({
           key="small"
           start={{ right: true, low: false }}
           high="calc(env(safe-area-inset-top, 0px) + 72px)"
-          low="calc(env(safe-area-inset-bottom, 0px) + 96px)"
+          low="calc(var(--phone-bottom) + 96px)"
           onTap={() => onSmall(false)}
           label={t("Back to the call")}
           className={`always-light-colors pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
@@ -312,7 +312,7 @@ export function CallScreen({
           key="tile"
           start={{ right: true, low: true }}
           high={`calc(env(safe-area-inset-top, 0px) + ${buttonsHidden ? 12 : 78}px)`}
-          low={`calc(env(safe-area-inset-bottom, 0px) + ${buttonsHidden ? 16 : 116}px)`}
+          low={`calc(var(--phone-bottom) + ${buttonsHidden ? 16 : 116}px)`}
           onTap={() => setSwapped((value) => !value)}
           label={t("Swap the pictures")}
           className="h-[160px] w-[100px] overflow-hidden rounded-2xl bg-[#1b2c33] shadow-xl"
@@ -322,7 +322,7 @@ export function CallScreen({
       ) : null}
 
       {status === "ringing" ? (
-        <div className="absolute inset-x-0 bottom-0 flex justify-around bg-gradient-to-t from-black/55 to-transparent px-8 pb-[calc(env(safe-area-inset-bottom,0px)+40px)] pt-10">
+        <div className="absolute inset-x-0 bottom-0 flex justify-around bg-gradient-to-t from-black/55 to-transparent px-8 pb-[calc(var(--phone-bottom)+40px)] pt-10">
           {[
             { label: t("Decline"), color: "bg-[#f0284a]", press: onEnd, inside: <CallPhoneIcon className="h-8 w-8 rotate-[135deg]" /> },
             { label: t("Accept"), color: "bg-[#1fa855]", press: onAccept, inside: video ? icon(CAMERA, "h-8 w-8") : <CallPhoneIcon className="h-8 w-8" /> },
@@ -336,7 +336,7 @@ export function CallScreen({
           ))}
         </div>
       ) : (
-        <div className={`absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+16px)] ${hides}`}>
+        <div className={`absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-3 pb-[calc(var(--phone-bottom)+16px)] ${hides}`}>
           {choosingSound ? (
             <div className="w-full max-w-[360px] overflow-hidden rounded-3xl bg-[#23343c] shadow-xl" role="menu">
               {sound.places.map((place) => (

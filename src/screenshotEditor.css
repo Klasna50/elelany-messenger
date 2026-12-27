@@ -409,7 +409,7 @@
     z-index: 1;
     gap: 4px;
     justify-content: safe center;
-    padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+    padding: 6px 10px calc(8px + var(--phone-bottom));
     overflow-x: auto;
     border: 0;
     border-top: 1px solid #2b2f38;
@@ -426,7 +426,7 @@
   .shot-options {
     order: 2;
     height: 52px;
-    margin-bottom: calc(59px + env(safe-area-inset-bottom));
+    margin-bottom: calc(59px + var(--phone-bottom));
   }
 }
 
