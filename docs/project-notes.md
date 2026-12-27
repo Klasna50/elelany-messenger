@@ -355,6 +355,15 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - SAFARI: play, pause and move at once made its engine give up on some MP4 files, so the video is only played if nothing has loaded after 1.5 seconds. The first picture is kept in case moving fails.
 - The file card is turned into the preview in `enhanceMessageHtml()`, so before `safeMessageHtml()`, which has to stay the last step.
 
+## 2026-12-27 — notifications on the Mac (v1.1.65)
+- Up to v1.1.63 the Mac app had none for messages, reactions or calls. `src/macNotifications.ts` decides what is news, `electron/main.cjs` shows it. The server has no part in it: the app keeps running when its window is closed. After "Quit" nothing comes.
+- It goes by the list of chats and not by single messages. So it also tells about what came while the Mac was asleep, and only once if several come together. What was unread at the start is no news.
+- As on phones: nothing from muted or hidden chats (a call rings there all the same) or from blocked people, of reactions only those to own messages, and what is read elsewhere goes away. Nothing while the app is in front.
+- After a lost connection the list of chats is asked for again (`SUBSCRIBED` of "private-list-refresh"). Before, the number on the icon stayed old after sleep until the next message.
+- THE NUMBER ON THE ICON needs the same permission as the notifications. Seen on a Mac with macOS 15: the app had set it to 3 (`app.dock.getBadge()`), and the Dock drew nothing.
+- PERMISSION: a Mac asks once, when an app shows its first notification, with a small notice that goes by. That one is lost, and without an answer everything stays off. For older users the updater had triggered the question long ago. Electron 32 cannot ask what the answer was. So `MacNotificationsHint` explains it once, and its button (also in the settings) shows a sample and opens the Mac's own page.
+- Only for the Mac so far. Windows would need `app.setAppUserModelId` as well.
+
 ## 2026-12-27 — calls on phones like WhatsApp's (v1.1.64)
 - ON PHONES a call fills the screen (`src/CallScreen.tsx`); computers keep their window in `src/App.tsx`. The `<audio>` stands outside of both, so a change of layout does not cut the sound. Pictures are drawn from single tracks, never from the call's streams, so there is no sound in them.
 - "Make the call small" (and Android's back button) puts the chats in front and leaves a tile that leads back (`callSmall`).

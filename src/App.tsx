@@ -29,6 +29,8 @@ import { deleteBefore, insertHtmlAt } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
+import MacNotificationsHint from "./MacNotificationsHint";
+import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -2907,6 +2909,7 @@ export default function App() {
   const callStatusRef = useRef<CallStatus>("idle");
   const callConversationRef = useRef<Conversation | null>(null);
   const callPeerIdRef = useRef<string | null>(null);
+  const callRemoteNameRef = useRef("");
   const callToneContextRef = useRef<AudioContext | null>(null);
   const callToneTimerRef = useRef<number | null>(null);
   const processedCallSignalIdsRef = useRef<Set<string>>(new Set());
@@ -2967,7 +2970,8 @@ export default function App() {
     callModeRef.current = callMode;
     callStatusRef.current = callStatus;
     callConversationRef.current = callConversation;
-  }, [callId, callMode, callStatus, callConversation]);
+    callRemoteNameRef.current = callRemoteName;
+  }, [callId, callMode, callStatus, callConversation, callRemoteName]);
 
   useEffect(() => {
     if (localVideoRef.current) {
@@ -4243,7 +4247,11 @@ export default function App() {
       .on("postgres_changes", { event: "*", schema: "public", table: "contact_requests" }, () => {
         void fetchContactRequests();
       })
-      .subscribe();
+      // Again after a lost connection, such as when a computer wakes up. What
+      // came meanwhile is not sent later, so the list has to be asked for.
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") scheduleConversationsRefresh(250);
+      });
 
     return () => {
       if (conversationsRefreshTimerRef.current) {
@@ -4564,6 +4572,60 @@ export default function App() {
     },
   });
 
+  const macChats = useMemo(
+    () =>
+      !hasMacNotifications
+        ? []
+        : conversations.map((item) => {
+            const { id } = item.conversation;
+            const newest = item.lastMessage;
+            const from = newest && item.members.find((member) => member.id === newest.sender_id);
+            return {
+              id,
+              name: item.displayName,
+              isGroup: item.isGroup,
+              quiet: mutedConversationIds.includes(id) || hiddenConversationIds.includes(id),
+              unread: item.unreadCount,
+              newest: newest && {
+                id: String(newest.id),
+                from: newest.sender_id,
+                fromName: from?.display_name || (item.isGroup ? t("User") : item.displayName),
+                at: newest.created_at,
+                preview: getMessagePreviewText(newest),
+              },
+            };
+          }),
+    [conversations, mutedConversationIds, hiddenConversationIds]
+  );
+  const macReactions = useMemo(
+    () =>
+      !hasMacNotifications
+        ? []
+        : activityFeed
+            .filter((item) => item.target_message?.sender_id === currentUserId)
+            .map((item) => ({
+              id: item.id,
+              chat: item.conversation_id,
+              message: String(item.message_id),
+              from: item.actor_id,
+              fromName: item.actor_name,
+              emoji: item.emoji,
+              at: item.created_at,
+              preview: item.message_preview,
+            })),
+    [activityFeed, currentUserId]
+  );
+  useMacNotifications({
+    userId: currentUserId,
+    chats: macChats,
+    reactions: macReactions,
+    ringing: callStatus === "ringing" && callId ? { id: callId, chat: callConversation?.id || "", from: callRemoteName, video: callMode === "video" } : null,
+    blockedPeople: blockedUserIds,
+    isInFront: isMessengerTabActive,
+    // A call that rings is on the screen already.
+    onTapped: (news) => news.kind !== "incoming-call" && setTappedNews({ ...news, at: Date.now() }),
+  });
+
   // Live updates stop while a phone has the app in the background or a computer sleeps.
   const catchUpRef = useRef(() => undefined as void);
   catchUpRef.current = () => {
@@ -4597,7 +4659,7 @@ export default function App() {
     };
 
     // A fresh list knows how much is unread, and with it where to begin reading.
-    if (tappedNews.call || chatsLoadedAt > tappedNews.at - 500) return open();
+    if (tappedNews.call || !isPhoneApp || chatsLoadedAt > tappedNews.at - 500) return open();
     if (!chatsLoadedAt) return;
     const timer = window.setTimeout(open, 2500);
     return () => window.clearTimeout(timer);
@@ -9570,6 +9632,14 @@ export default function App() {
     }
 
     if (signal.type === "call-ended") {
+      if (callStatusRef.current === "ringing" && !isMessengerTabActive()) {
+        tellMissedCall({
+          id: signal.call_id,
+          chat: signal.conversation_id,
+          from: callRemoteNameRef.current,
+          video: callModeRef.current === "video",
+        });
+      }
       resetCallUi();
       return;
     }
@@ -12362,6 +12432,23 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  {hasMacNotifications ? (
+                    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
+                        <div className="leading-snug text-[12px] text-slate-500">
+                          {t("For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.")}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                        onClick={openMacNotificationSettings}
+                      >
+                        {t("Change")}
+                      </button>
+                    </div>
+                  ) : null}
                   {notifications === null ? null : (
                     <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                       <div className="min-w-0">
@@ -12387,6 +12474,8 @@ export default function App() {
           </div>
 
           </div>
+
+          <MacNotificationsHint />
 
           <PhoneTabBar
             tab={phoneTab}
