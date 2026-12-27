@@ -15,6 +15,7 @@ const {
   net,
   ShareMenu,
   Notification,
+  systemPreferences,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
@@ -209,6 +210,8 @@ function createMainWindow() {
       spellcheck: true,
     },
   });
+
+  answerScreenRequests(mainWindow.webContents.session);
 
   // macOS uses the native spell-checker (its own languages); on Windows/Linux
   // Electron's Hunspell needs a language set, so seed it from the app locale.
@@ -565,6 +568,44 @@ ipcMain.handle("elelany:capture-window", async () => {
   const image = await mainWindow.webContents.capturePage();
   return image.isEmpty() ? null : image.toDataURL();
 });
+
+// ---------------------------------------------------------------------
+// Sharing the screen in a call: the page shows what there is, and the answer
+// to its getDisplayMedia() is what was chosen there.
+// ---------------------------------------------------------------------
+
+let screensToChoose = [];
+let chosenScreen = null;
+
+ipcMain.handle("elelany:list-screens", async () => {
+  try {
+    // On a Mac this also makes the system ask for permission the first time.
+    screensToChoose = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 400, height: 250 } });
+  } catch {
+    return null;
+  }
+  if (process.platform === "darwin" && systemPreferences.getMediaAccessStatus("screen") !== "granted") return null;
+  return screensToChoose
+    .filter((source) => !source.thumbnail.isEmpty())
+    .map((source) => ({ id: source.id, name: source.name, screen: source.id.startsWith("screen:"), picture: source.thumbnail.toDataURL() }));
+});
+
+ipcMain.handle("elelany:choose-screen", (_event, id) => {
+  chosenScreen = screensToChoose.find((source) => source.id === id) || null;
+});
+
+ipcMain.on("elelany:open-screen-settings", () => {
+  if (process.platform === "darwin") void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+});
+
+function answerScreenRequests(session) {
+  session.setDisplayMediaRequestHandler((_request, answer) => {
+    const video = chosenScreen;
+    chosenScreen = null;
+    if (video) answer({ video });
+    else answer(null); // nothing was chosen, so nothing is shown
+  });
+}
 
 // ---------------------------------------------------------------------
 // Screenshot: native drag-to-select snipping across the screen

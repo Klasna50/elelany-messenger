@@ -36,6 +36,11 @@ const api = {
   // The words of the chosen language, for the menus outside the page.
   setWords: (words) => ipcRenderer.send("elelany:set-words", words),
 
+  // Sharing the screen in a call, see src/callDevices.ts.
+  listScreens: () => ipcRenderer.invoke("elelany:list-screens"),
+  chooseScreen: (id) => ipcRenderer.invoke("elelany:choose-screen", id),
+  openScreenSettings: () => ipcRenderer.send("elelany:open-screen-settings"),
+
   // The Mac share menu for a chat file.
   shareFile: (url, name) => ipcRenderer.invoke("elelany:share-file", { url, name }),
 
