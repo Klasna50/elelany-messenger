@@ -4,7 +4,7 @@ name: Try calls on phones
 on:
   push:
     branches: [claude/project-thread-t4ubi5]
-    paths: ["call-check/**"]
+    paths: ["call-check/walk.py", "call-check/watch.js"]
 permissions:
   contents: read
   actions: write
