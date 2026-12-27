@@ -1,3 +1,5 @@
+import { showVideoPreview } from "./videoPreview";
+
 // Makes stored messages more useful when they are shown: web addresses become
 // links, and file cards get their real name. Nothing here is saved back.
 // The result is NOT safe to show by itself: safeMessageHtml() must come after.
@@ -75,6 +77,7 @@ export function enhanceMessageHtml(html: string): string {
     card.setAttribute("download", name);
     const label = card.querySelector(":scope > span:last-child > span:first-child");
     if (label) label.textContent = name;
+    showVideoPreview(card, name);
   }
 
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
