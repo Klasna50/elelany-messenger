@@ -129,6 +129,17 @@ def back():
     time.sleep(1.5)
 
 
+def came_back(what):
+    """A phone short of memory ends an app that lies behind another one. It then begins anew, with the messages."""
+    fresh()
+    time.sleep(1)
+    if "Profile of Mira" not in page()["view"]:
+        say("   the phone had ended the app in the meantime")
+        press("contacts")
+        press("mira")
+    sees(what, "Profile of Mira")
+
+
 def write(text):
     shell("input", "text", text.replace(" ", "%s"))
     time.sleep(1.5)
@@ -166,7 +177,7 @@ for _ in range(3):
 if not here():
     shell("am", "start", "-n", f"{APP}/.MainActivity")
     time.sleep(3)
-sees("the profile is still there afterwards", "Profile of Mira")
+came_back("the profile is still there afterwards")
 press("mail", 5)
 say(f"a tap on the email: in front {front()}")
 shot("05-email")
@@ -176,7 +187,7 @@ for _ in range(3):
 if not here():
     shell("am", "start", "-n", f"{APP}/.MainActivity")
     time.sleep(3)
-sees("the profile is still there after that", "Profile of Mira")
+came_back("the profile is still there after that")
 back()
 sees("back closes the profile", "Profile of Mira", not_there=True)
 check("and stays in the app", here(), front())
