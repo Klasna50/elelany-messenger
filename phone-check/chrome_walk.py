@@ -162,5 +162,50 @@ shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 for port in ("4173", "4174"):
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
 say(shell("dumpsys", "package", "com.android.chrome").split("versionName=")[-1].split()[0])
-walk("4173")
-walk("4174")
+
+
+def drag(what, x, y, far, milliseconds=500):
+    """What a drag does to the settings: the diary says where they and their lists stand afterwards."""
+    ratio = page()["ratio"]
+    shell("input", "swipe", *(str(round(n)) for n in (x * ratio, top + y * ratio, x * ratio, top + (y - far) * ratio, milliseconds)))
+    time.sleep(2)
+    stands = [line for line in open("/tmp/diary.log") if " | settings " in line][-1]
+    say(f"{what}: {stands.split(' | ')[-1].split(' cursor')[0].strip()}")
+
+
+def nested(site):
+    """Drags that begin on the lists of colors in the settings."""
+    global top, here
+    here = site
+    shell("am", "start", "-a", "android.intent.action.VIEW", "-d", f"http://localhost:{site}/", "com.android.chrome")
+    for _ in range(90):
+        if "mira" in page()["places"]:
+            break
+        time.sleep(1)
+    time.sleep(8)
+    ratio = page()["ratio"]
+    tap(250 * ratio, 150 * ratio)
+    time.sleep(1)
+    top = (150 - page()["tapped"][1]) * ratio
+    if place("dismiss"):
+        press("dismiss")
+    press("settings", 3)
+    x, y = page()["places"]["settingsbox"]
+    for n in range(6):
+        drag(f"on the list {n + 1}", x, y + 130, 200)
+    for n in range(2):
+        drag(f"slowly {n + 1}", x, y + 130, 200, 1500)
+    shot("20-after-the-list")
+    left = page()["ratio"] and 34
+    for n in range(4):
+        drag(f"beside it {n + 1}", left, y + 130, 200)
+    shot("21-after-the-edge")
+    for n in range(5):
+        drag(f"in the middle {n + 1}", x, y, 200)
+    shot("22-at-the-end")
+
+
+for part in sys.argv[2:] or ["walk"]:
+    globals()[part]("4173")
+    if part == "walk":
+        walk("4174")

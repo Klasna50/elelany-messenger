@@ -139,6 +139,13 @@
     const f = field.getBoundingClientRect(), b = form.getBoundingClientRect(), r = Math.round;
     return ` | form ${r(b.top)}-${r(b.bottom)} scrolled ${r(form.scrollTop)} field ${r(f.top)}-${r(f.bottom)}`;
   };
+  // The two lists of colors in the settings, and the settings themselves.
+  const inSettings = () => {
+    if (!find.close()) return "";
+    const lists = [...document.querySelectorAll(".grid.overflow-y-auto")].filter((e) => e.offsetParent);
+    const box = lists[0]?.parentElement.closest(".overflow-y-auto"), n = (e) => `${e.scrollTop.toFixed(2)}/${e.scrollHeight - e.clientHeight}`;
+    return box ? ` | settings ${n(box)} lists ${lists.map(n).join(" ")}` : "";
+  };
   const look = () => {
     requestAnimationFrame(look);
     const v = seen(), r = Math.round;
@@ -146,7 +153,7 @@
     const top = document.querySelector("main")?.getBoundingClientRect();
     const now = `seen ${r(v.height)} from ${r(v.top)} zoom ${v.scale.toFixed(2)} page ${innerHeight} scrolled ${r(scrollY)}` + (list?.clientHeight
       ? ` | chat top ${r(top.top - v.top)} list ${list.clientHeight} end ${r(list.scrollHeight - list.scrollTop - list.clientHeight)} box ${r(box.getBoundingClientRect().top - v.top)}-${r(box.getBoundingClientRect().bottom - v.top)}${panel ? ` panel ${panel.offsetHeight}${panel.hasAttribute("data-open") ? "+" : ""}` : ""}` : " | list")
-      + inForm() + (document.activeElement?.matches("input,[contenteditable]") ? ` cursor in ${document.activeElement.className.toString().slice(0, 16)}` : "") + (find.composer()?.textContent ? ` "${find.composer().textContent}"` : "") + (find.composer()?.querySelector("img") ? " WITH AN EMOJI" : "");
+      + inSettings() + inForm() + (document.activeElement?.matches("input,[contenteditable]") ? ` cursor in ${document.activeElement.className.toString().slice(0, 16)}` : "") + (find.composer()?.textContent ? ` "${find.composer().textContent}"` : "") + (find.composer()?.querySelector("img") ? " WITH AN EMOJI" : "");
     if (now !== was) line(now);
     was = now;
   };
