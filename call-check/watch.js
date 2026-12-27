@@ -11,7 +11,7 @@
   const media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
   media.getUserMedia = async (want) => {
     try { const s = await open(want); log(`GOT ${s.getTracks().map((t) => t.label + " " + JSON.stringify(t.getSettings())).join(", ").slice(0, 400)}`);
-      for (const t of s.getTracks()) for (const n of ["mute", "unmute", "ended"]) t.addEventListener(n, () => log(`own ${t.kind} ${n}`));
+      for (const t of s.getTracks()) for (const n of ["mute", "unmute", "ended"]) t.addEventListener(n, () => log(`own ${t.kind} ${n}, page ${document.visibilityState}`));
       outputs = (await media.enumerateDevices()).map((d) => `${d.kind}:${d.label}`).join(", "); log(`DEVICES ${outputs}`); return s; }
     catch (e) { log(`NOT GOT ${JSON.stringify(want)} ${e}`); throw e; }
   };

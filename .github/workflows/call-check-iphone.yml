@@ -4,7 +4,7 @@ name: Try a call on an iPhone
 on:
   push:
     branches: [claude/project-thread-t4ubi5]
-    paths: ["call-check/CallWalk.swift"]
+    paths: ["call-check/CallWalk.swift", "call-check/watch.js"]
 permissions:
   contents: read
 jobs:

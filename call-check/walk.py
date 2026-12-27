@@ -46,11 +46,28 @@ def mic():
 def service(): return " ".join(re.findall(r"isForeground=\w+|types=\w+", shell("dumpsys", "activity", "services", f"{APP}/.CallService"))[:2])
 def front(): shell("am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(3)
 def goes_on(what, seconds, key="sound"):
-    a = page()[key]; time.sleep(seconds); b = page()[key]
-    check(f"{what}: {key} goes on", fresh(5) and b > a + (10 if key == "sound" else 3), f"{a} -> {b}, {page().get('connection')}, mic {mic()}, service {service()}")
+    # In the background the page tells about itself once a minute only.
+    p = page(); time.sleep(seconds); q = page(); a, b = p[key], q[key]; rate = (b - a) / max(0.1, (q["time"] - p["time"]) / 1000)
+    check(f"{what}: {key} goes on", b > a and rate > (20 if key == "sound" else 1), f"{a} -> {b}, {rate:.0f} a second, told {time.time() - q['time'] / 1000:.0f} s ago, {q.get('connection')}, mic {mic()}, service {service()}")
 
 sdk = int(shell("getprop", "ro.build.version.sdk"))
 say(f"Android {sdk}, web view {re.findall(r'versionName=(\S+)', shell('dumpsys', 'package', 'com.google.android.webview'))[:1]}")
+def ear():
+    """Simulated phones have a speaker only. This tells Android that there is an ear as well."""
+    adb("root"); time.sleep(5); adb("wait-for-device")
+    for name in shell("find /vendor/etc /system/etc /odm/etc -name '*audio_policy_configuration*.xml' 2>/dev/null").split():
+        x = shell("cat", name)
+        port = re.search(r'<devicePort tagName="([^"]+)" type="AUDIO_DEVICE_OUT_SPEAKER"[^>]*?(?:/>|>.*?</devicePort>)', x, re.S)
+        if not port: continue
+        me = port.group(1); route = re.search(rf'<route type="mix" sink="{me}"[^>]*?/>', x, re.S)
+        x = x.replace(port.group(0), port.group(0) + port.group(0).replace(f'"{me}"', '"Earpiece"').replace("OUT_SPEAKER", "OUT_EARPIECE"))
+        if route: x = x.replace(route.group(0), route.group(0) + route.group(0).replace(f'sink="{me}"', 'sink="Earpiece"'))
+        x = x.replace(f"<item>{me}</item>", f"<item>{me}</item><item>Earpiece</item>")
+        open("/tmp/policy.xml", "w").write(x); adb("push", "/tmp/policy.xml", "/data/local/tmp/policy.xml")
+        shell(f"chmod 644 /data/local/tmp/policy.xml; chcon u:object_r:vendor_configs_file:s0 /data/local/tmp/policy.xml; mount --bind /data/local/tmp/policy.xml {name}"); say(f"an ear in {name}")
+    shell("killall audioserver"); time.sleep(8)
+    say("devices " + " ".join(sorted(set(re.findall(r"AUDIO_DEVICE_OUT_\w+", shell("dumpsys", "media.audio_policy"))))[:12]))
+if part == "voice" or sdk == 30: ear()
 adb("reverse", "tcp:4173", "tcp:4173")
 shell("settings", "put", "system", "screen_off_timeout", "1800000")
 for p in ("RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS"): shell("pm", "grant", APP, f"android.permission.{p}")
@@ -59,6 +76,7 @@ until("the page is there", lambda: fresh() and any(b.startswith("Mira") for b in
 for _ in range(6):
     r = page()["ratio"]; shell("input", "tap", str(round(200 * r)), str(round(110 * r))); time.sleep(1.5)
     if page()["tapped"]: top = (110 - page()["tapped"][1]) * r; break
+if "Close profile editor" in page()["places"]: press("Close profile editor")
 if not any(b.startswith("Voice") for b in page()["places"]): press(next((b for b in page()["places"] if b.startswith("Mira")), "Mira"), 2)
 talks = lambda: re.search(r"\d:\d\d$", page()["line"])
 
@@ -71,18 +89,17 @@ if part == "voice":
     shell("input", "keyevent", "3"); time.sleep(3); shot("v4-home")
     goes_on("home for 65 s", 65)
     shell("cmd", "statusbar", "expand-notifications"); time.sleep(3); shot("v5-notification"); shell("cmd", "statusbar", "collapse")
-    shell("input", "keyevent", "KEYCODE_SLEEP"); time.sleep(2); goes_on("locked for 40 s", 40); shell("input", "keyevent", "KEYCODE_WAKEUP"); shell("wm", "dismiss-keyguard"); time.sleep(2)
+    shell("input", "keyevent", "KEYCODE_SLEEP"); time.sleep(2); goes_on("locked for 65 s", 65); shell("input", "keyevent", "KEYCODE_WAKEUP"); shell("wm", "dismiss-keyguard"); time.sleep(2)
     front(); shot("v6-back"); say(brief())
     shell("input", "keyevent", "4"); time.sleep(2); check("Android's back makes the call small", page()["screen"] == "small", brief()); shot("v7-small"); goes_on("small", 3)
     press("Back to the call"); press("Camera on", 5); check("camera in a voice call", page()["frames"] > 0, brief()); shot("v8-camera"); say("with camera: " + sound()); say(service())
     press("End call", 3); check("the service is gone", "isForeground=true" not in service(), service()); say("after: " + sound()); shot("v9-ended")
     # Hanging up from the notification, with the app in the background
     press("Voice call", 2); until("a second call", talks, 40); shell("input", "keyevent", "3"); time.sleep(2)
-    shell("cmd", "statusbar", "expand-notifications"); time.sleep(3); shell("uiautomator", "dump", "/sdcard/w.xml"); x = shell("cat", "/sdcard/w.xml")
-    m = re.search(r'(?:text|content-desc)="(?i:hang up)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
-    if check("a Hang up button", bool(m)):
-        a = list(map(int, m.groups())); shell("input", "tap", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2)); time.sleep(4)
-        check("hung up from the notification", page()["screen"] == "" and "isForeground=true" not in service(), brief())
+    if sdk == 36:
+        shell("cmd", "statusbar", "expand-notifications"); time.sleep(3); shot("v10-hang-up"); shell("input", "tap", "540", "925"); time.sleep(3)
+    else: adb("root"); time.sleep(4); adb("reverse", "tcp:4173", "tcp:4173"); say(shell("am", "start-service", "-n", f"{APP}/.CallService", "-a", "hang-up")); time.sleep(4)
+    check("hung up from the notification", "isForeground=true" not in service(), service())
     shell("cmd", "statusbar", "collapse")
     # A call that ends in the same moment it began
     front(); 

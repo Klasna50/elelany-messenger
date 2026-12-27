@@ -31,7 +31,7 @@ final class CallWalk: XCTestCase {
         let before = page()?.sound ?? 0
         XCUIDevice.shared.press(.home); sleep(2); shot("i3-home"); sleep(50)
         check("goes on after 50 s in the background, \(before) -> \(page()?.sound ?? 0)", age() < 5 && (page()?.sound ?? 0) > before + 500)
-        app.activate(); sleep(3); shot("i4-back"); check("still connected", page()?.connection == "connected")
+        app.activate(); sleep(3); say("back: \(before) became \(page()?.sound ?? 0)"); shot("i4-back"); let back = page()?.sound ?? 0; sleep(3); check("sound after coming back", (page()?.sound ?? 0) > back + 50); check("still connected", page()?.connection == "connected")
         press("Make the call small"); shot("i5-small"); press("Back to the call"); press("End call"); shot("i6-ended"); check("ended", page()?.screen == "")
     }
 }
