@@ -66,6 +66,8 @@
     searchcontacts: () => [...document.querySelectorAll('input[aria-label="Search contacts"]')].find((e) => e.offsetParent),
     addcontact: () => button((label, text) => text === "Add contact +" || text === "Close ✕"),
     theiremail: () => [...document.querySelectorAll('input[placeholder="Their email address"]')].find((e) => e.offsetParent),
+    newpassword: () => document.querySelector('input[placeholder^="New password"]'),
+    settingsbox: () => find.newpassword()?.closest(".overflow-y-auto"),
     signout: () => button((label, text) => text === "Sign out"),
     signin: () => document.querySelector("input[type=password]") && [...document.querySelectorAll("button")].filter((b) => /^(Sign in|Create account)$/.test(b.innerText.trim())).pop(),
     signup: () => button((label, text) => text === "Sign up"),
@@ -127,6 +129,13 @@
   addEventListener("scroll", () => line(`  scroll ${Math.round(scrollY)}`));
   visualViewport.addEventListener("resize", () => line(`  view ${Math.round(visualViewport.height)} of ${innerHeight}`));
   for (const type of ["focusin", "focusout"]) addEventListener(type, (e) => line(`${type} ${e.target.className?.toString().slice(0, 30) || e.target.tagName}`), true);
+  // Where the field with the cursor lies in its form.
+  const inForm = () => {
+    const field = document.activeElement, form = field?.matches("input") && field.closest(".overflow-y-auto");
+    if (!form) return "";
+    const f = field.getBoundingClientRect(), b = form.getBoundingClientRect(), r = Math.round;
+    return ` | form ${r(b.top)}-${r(b.bottom)} scrolled ${r(form.scrollTop)} field ${r(f.top)}-${r(f.bottom)}`;
+  };
   const look = () => {
     requestAnimationFrame(look);
     const v = seen(), r = Math.round;
@@ -134,7 +143,7 @@
     const top = document.querySelector("main")?.getBoundingClientRect();
     const now = `seen ${r(v.height)} from ${r(v.top)} zoom ${v.scale.toFixed(2)} page ${innerHeight} scrolled ${r(scrollY)}` + (list?.clientHeight
       ? ` | chat top ${r(top.top - v.top)} list ${list.clientHeight} end ${r(list.scrollHeight - list.scrollTop - list.clientHeight)} box ${r(box.getBoundingClientRect().top - v.top)}-${r(box.getBoundingClientRect().bottom - v.top)}${panel ? ` panel ${panel.offsetHeight}${panel.hasAttribute("data-open") ? "+" : ""}` : ""}` : " | list")
-      + (document.activeElement?.matches("input,[contenteditable]") ? ` cursor in ${document.activeElement.className.toString().slice(0, 16)}` : "") + (find.composer()?.textContent ? ` "${find.composer().textContent}"` : "") + (find.composer()?.querySelector("img") ? " WITH AN EMOJI" : "");
+      + inForm() + (document.activeElement?.matches("input,[contenteditable]") ? ` cursor in ${document.activeElement.className.toString().slice(0, 16)}` : "") + (find.composer()?.textContent ? ` "${find.composer().textContent}"` : "") + (find.composer()?.querySelector("img") ? " WITH AN EMOJI" : "");
     if (now !== was) line(now);
     was = now;
   };

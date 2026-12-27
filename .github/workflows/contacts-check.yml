@@ -79,7 +79,6 @@ jobs:
       matrix:
         include:
           - { machine: macos-15, phone: "iPhone (16 Pro|17|17 Pro)", code: HEAD }
-          - { machine: macos-15, phone: "iPhone (16 Pro|17|17 Pro)", code: a993c5a }
           - { machine: macos-15, phone: SE, code: HEAD }
           - { machine: macos-26, phone: "iPhone (16 Pro|17|17 Pro)", code: HEAD }
           - { machine: xcode-27, phone: "iPhone (16 Pro|17|17 Pro|18|18 Pro)", code: HEAD }
@@ -146,5 +145,5 @@ jobs:
       - name: Print the pictures
         if: always()
         run: |
-          grep -E "ERROR|REJECTED|VIEW" /tmp/diary.log | cut -c1-300 | tail -60 || true
+          grep -E "ERROR|REJECTED|VIEW| form " /tmp/diary.log | cut -c1-300 | tail -400 || true
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done

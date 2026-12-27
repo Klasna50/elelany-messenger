@@ -62,17 +62,17 @@ final class ContactsWalk: XCTestCase {
         sleep(rest)
     }
 
-    /// Moves what is in "Edit profile" until a finger can get at it, as a person does.
-    func reach(_ name: String) {
-        for pulls in 0..<6 {
+    /// Moves what is in "Edit profile" or the settings until a finger can get at it, as a person does.
+    func reach(_ name: String, in box: String = "ownwindow", by far: CGFloat = 60) {
+        for pulls in 0..<12 {
             usleep(700_000)
             guard let page = page(), isFresh(page) else { continue }
             if page.places[name] != nil {
                 if pulls > 0 { say("   \(name) had to be pulled up \(pulls) times") }
                 return
             }
-            guard let window = page.places["ownwindow"] else { return }
-            at(window[0], window[1] + 50).press(forDuration: 0.05, thenDragTo: at(window[0], window[1] - 70), withVelocity: .slow, thenHoldForDuration: 0.2)
+            guard let middle = page.places[box] else { return }
+            at(middle[0], middle[1] + far).press(forDuration: 0.05, thenDragTo: at(middle[0], middle[1] - far), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         check("\(name) can be reached", false)
     }
@@ -180,13 +180,21 @@ final class ContactsWalk: XCTestCase {
         check("the keyboard is gone as well", !app.keyboards.firstMatch.exists)
         shot("14-closed")
 
+        press("settings", rest: 3)
+        reach("newpassword", in: "settingsbox", by: 150)
+        shot("15-settings")
+        press("newpassword", rest: 3)
+        aboveKeyboard("New password (at least 6 characters)")
+        shot("16-new-password")
+        press("close", rest: 2)
+
         press("contacts")
         press("mira")
         press("write", rest: 4)
         sees("Message opens the chat", "chat")
-        shot("15-chat")
+        shot("17-chat")
         press("back")
         sees("back leads to the contacts", "Contacts")
-        shot("16-contacts-again")
+        shot("18-contacts-again")
     }
 }
