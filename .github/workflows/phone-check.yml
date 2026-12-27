@@ -6,6 +6,9 @@ on:
     inputs:
       what:
         default: safari chrome
+      ports:
+        description: "In Safari: 4173 is this version, 4174 the released one, in this order"
+        default: 4173 4174
       parts:
         description: "In Chrome: walk, nested"
         default: walk
@@ -90,7 +93,7 @@ jobs:
         run: |
           nohup node phone-check/serve.mjs sites phone-check > /tmp/serve.log 2>&1 &
           sleep 2
-          for port in 4173 4174; do
+          for port in ${{ inputs.ports }}; do
             rm -f /tmp/where-*.json; echo $port > /tmp/this-site
             # A fresh Safari can take minutes to show its first page.
             for try in 1 2 3 4; do
@@ -107,6 +110,8 @@ jobs:
         if: always()
         run: |
           cat /tmp/serve.log
+          grep -E "GET / " /tmp/requests.log | cut -c1-120
+          ls -lt ~/Library/Logs/DiagnosticReports | head -12
           grep -E "BEGIN|ERROR|REJECTED|focus|form|view|scroll|TAP|VIEW" /tmp/diary.log | cut -c1-260 | tail -900
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
 

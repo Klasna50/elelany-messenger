@@ -108,6 +108,14 @@ final class SafariWalk: XCTestCase {
             sleep(2)
         }
         if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
+        if top > 80 { // a line of Safari's own above the page, which is gone while the keyboard is up
+            shot("00-line-above-the-page")
+            at(379, 78).tap()
+            sleep(2)
+            at(245, 102).tap()
+            sleep(2)
+            if let tapped = page()?.tapped, tapped.count == 2 { top = 102 - tapped[1] }
+        }
         say("\(site) the page begins at \(top), seen \(page()?.height ?? 0)")
         shot("01-list")
         if place(of: "dismiss") != nil { press("dismiss") }
