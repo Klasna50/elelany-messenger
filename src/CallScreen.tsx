@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { SystemBars, SystemBarsStyle } from "@capacitor/core";
 import { CallPhoneIcon } from "./callIcons";
 import type { CallSound, SoundPlace } from "./phoneCall";
+import { isPhoneApp } from "./platform";
 import { usePressOutside } from "./pressOutside";
 
 // The call on a phone, laid out like WhatsApp's: the other person fills the screen, the own picture is a small
@@ -205,6 +207,13 @@ export function CallScreen({
 
   // Android's back button. While it rings there is nothing to go back to.
   usePressOutside(!small, () => true, () => (choosingSound ? setChoosingSound(false) : status !== "ringing" && onSmall(true)));
+
+  // The phone's own clock and signs above the dark screen.
+  useEffect(() => {
+    if (!isPhoneApp || small) return;
+    void SystemBars.setStyle({ style: SystemBarsStyle.Dark });
+    return () => void SystemBars.setStyle({ style: SystemBarsStyle.Light });
+  }, [small]);
 
   const talking = status === "in-call";
   // Before somebody answers, the own picture fills the screen.

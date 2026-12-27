@@ -2876,6 +2876,7 @@ export default function App() {
   const callStateChannelRef = useRef<RTCDataChannel | null>(null);
   const callRepairTimersRef = useRef<number[]>([]);
   const openingCameraRef = useRef(false);
+  const callFacingRef = useRef<"user" | "environment">("user");
   // The call that was accepted on its notification, before the app knew of it.
   const acceptedCallIdRef = useRef("");
   const loadedConversationIdsRef = useRef<Set<string>>(new Set());
@@ -9075,6 +9076,7 @@ export default function App() {
     setCallMuted(false);
     setCallCameraOff(false);
     setCallFacing("user");
+    callFacingRef.current = "user";
     setCallSmall(false);
     setRemoteCameraOff(false);
   };
@@ -9126,6 +9128,7 @@ export default function App() {
     }
 
     localStreamRef.current = stream;
+    stream.getTracks().forEach(reopenWhenTaken);
     setLocalStreamVersion((value) => value + 1);
     setCallMuted(false);
     setCallCameraOff(mode === "voice");
@@ -9146,6 +9149,10 @@ export default function App() {
     const stateChannel = pc.createDataChannel("state", { negotiated: true, id: 1 });
     callStateChannelRef.current = stateChannel;
     stateChannel.onopen = sendCallState;
+    // The other side has hung up. This arrives at once, also in the background, where the page looks for signals once a minute only.
+    stateChannel.onclose = () => {
+      if (peerConnectionRef.current === pc) resetCallUi();
+    };
     stateChannel.onmessage = (event) => {
       try {
         setRemoteCameraOff(JSON.parse(String(event.data)).camera === false);
@@ -9615,12 +9622,14 @@ export default function App() {
       let shown = facing;
       const track = await open(facing).catch((error) => {
         if (!before) throw error;
-        shown = callFacing;
-        return open(callFacing);
+        shown = callFacingRef.current;
+        return open(shown);
       });
       if (endedCalls !== endedCallsRef.current) return track.stop();
       if (before) stream.removeTrack(before);
       stream.addTrack(track);
+      reopenWhenTaken(track);
+      callFacingRef.current = shown;
       setCallFacing(shown);
       setCallCameraOff(false);
       setCallMode("video");
@@ -9645,8 +9654,44 @@ export default function App() {
     }
   };
 
+  /** Opens the microphone again when the phone has taken it away, and carries on with it in the same call. */
+  const reopenMicrophone = async (before: MediaStreamTrack) => {
+    const stream = localStreamRef.current;
+    if (!stream?.getTracks().includes(before)) return;
+    const endedCalls = endedCallsRef.current;
+    const track = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0];
+    if (endedCalls !== endedCallsRef.current || !stream.getTracks().includes(before)) return track.stop();
+    track.enabled = before.enabled;
+    stream.removeTrack(before);
+    stream.addTrack(track);
+    reopenWhenTaken(track);
+    setLocalStreamVersion((value) => value + 1);
+    await peerConnectionRef.current?.getSenders().find((one) => one.track === before)?.replaceTrack(track);
+  };
+
+  /** A phone may end the microphone or camera while the app is in the background, or for another app. A track says nothing when the app ends it itself. */
+  const reopenWhenTaken = (track: MediaStreamTrack) => {
+    const reopen = async () => {
+      if (track.kind === "audio") return reopenMicrophone(track);
+      // The camera waits until the app is in front. If it is switched off, its button opens it.
+      if (document.visibilityState === "hidden") throw new Error("In the background");
+      if (track.enabled && localStreamRef.current?.getTracks().includes(track)) await openCallCamera(callFacingRef.current);
+    };
+    track.addEventListener("ended", () => {
+      reopen().catch((error) => {
+        console.warn(`The ${track.kind === "audio" ? "microphone" : "camera"} comes back with the app`, error);
+        const onVisible = () => {
+          if (document.visibilityState === "hidden") return;
+          document.removeEventListener("visibilitychange", onVisible);
+          reopen().catch((failure) => console.error(failure));
+        };
+        document.addEventListener("visibilitychange", onVisible);
+      });
+    });
+  };
+
   const toggleCallCamera = () => {
-    if (!localStreamRef.current?.getVideoTracks().length) return void openCallCamera("user");
+    if (localStreamRef.current?.getVideoTracks()[0]?.readyState !== "live") return void openCallCamera(callFacingRef.current);
     const nextOff = !callCameraOff;
     localStreamRef.current?.getVideoTracks().forEach((track) => {
       track.enabled = !nextOff;
