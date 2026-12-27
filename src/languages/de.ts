@@ -725,6 +725,12 @@ const words = {
   Discard: "Verwerfen",
   "Keep editing": "Weiter bearbeiten",
   "Whole screen": "Ganzer Bildschirm",
+  Profile: "Profil",
+  Privacy: "Privatsphäre",
+  "Search settings": "Einstellungen durchsuchen",
+  "App and updates": "App und Updates",
+  "How do you like the new look?": "Wie gefällt dir das neue Aussehen?",
+  "Very nice, and easy to read!": "Sehr schön und gut zu lesen!",
 };
 
 export default words;

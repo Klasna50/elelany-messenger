@@ -727,6 +727,12 @@ const words: Words = {
   Discard: "버리기",
   "Keep editing": "계속 편집",
   "Whole screen": "전체 화면",
+  Profile: "프로필",
+  Privacy: "개인정보 보호",
+  "Search settings": "설정 검색",
+  "App and updates": "앱 및 업데이트",
+  "How do you like the new look?": "새로운 디자인 어때요?",
+  "Very nice, and easy to read!": "아주 예쁘고 읽기 편해요!",
 };
 
 export default words;

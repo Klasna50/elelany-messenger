@@ -727,6 +727,12 @@ const words: Words = {
   Discard: "Sil",
   "Keep editing": "Düzenlemeye devam et",
   "Whole screen": "Tüm ekran",
+  Profile: "Profil",
+  Privacy: "Gizlilik",
+  "Search settings": "Ayarlarda ara",
+  "App and updates": "Uygulama ve güncellemeler",
+  "How do you like the new look?": "Yeni görünümü nasıl buldun?",
+  "Very nice, and easy to read!": "Çok güzel ve okuması kolay!",
 };
 
 export default words;

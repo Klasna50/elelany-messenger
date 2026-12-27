@@ -727,6 +727,12 @@ const words: Words = {
   Discard: "Descartar",
   "Keep editing": "Seguir editando",
   "Whole screen": "Pantalla completa",
+  Profile: "Perfil",
+  Privacy: "Privacidad",
+  "Search settings": "Buscar en ajustes",
+  "App and updates": "Aplicación y actualizaciones",
+  "How do you like the new look?": "¿Qué te parece el nuevo aspecto?",
+  "Very nice, and easy to read!": "¡Muy bonito y fácil de leer!",
 };
 
 export default words;

@@ -409,3 +409,9 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - NUMBERS count by themselves, and count again when one is removed.
 - PHONES take a quick stroke for scrolling and swallowed the next tap, for example on a tool. `touchstart` on the picture is prevented for that, which needs a listener that is not passive (React's are).
 - CHOOSING THE AREA: `electron/snip.html` in the desktop app, `src/ScreenshotAreaPicker.tsx` in a browser. Both have "Whole screen" (Enter). A click without pulling no longer cancels.
+
+## Settings: a new window (not released yet)
+- Asked for by Klasna on 2026-12-27 ("our pop up settings page is outdated"). `src/SettingsWindow.tsx` is the shell: on computers a list with search beside the chosen page, on phones a full screen of its own whose pages open one by one. The pages stand in `settingsPages` in `src/App.tsx`, built from `SettingsSection`, `SettingsRow`, `SettingsButton` and `SettingsChoice`.
+- A new setting goes on one of the pages, and its name into that page's `finds`, or the search does not know it.
+- "Notifications" is only listed where there is something to set: on the Mac and in the phone apps.
+- No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
