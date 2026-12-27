@@ -12144,7 +12144,7 @@ export default function App() {
 
           <MacNotificationsHint />
 
-          {onXiaomi && notifications === "on" && phoneTab === "messages" ? (
+          {onXiaomi && notifications === "on" && phoneTab === "messages" && !settingsOpen ? (
             <XiaomiHint
               onShow={() => openSettings("notifications")}
             />
