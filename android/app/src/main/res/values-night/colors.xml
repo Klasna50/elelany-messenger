@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark ground in src/index.css -->
+    <color name="launch_background">#11171D</color>
+    <color name="behind_bars">#11171D</color>
+</resources>

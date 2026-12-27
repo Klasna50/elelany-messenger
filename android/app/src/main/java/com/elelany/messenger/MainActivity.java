@@ -7,6 +7,7 @@ import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
@@ -31,10 +32,25 @@ public class MainActivity extends BridgeActivity {
         if (cameBack) getIntent().replaceExtras((Bundle) null);
 
         bridgeBuilder.addWebViewListener(new NewPageWhenItIsGone());
+        Appearance.apply(this);
+        registerPlugin(Appearance.class);
         registerPlugin(PhoneNotifications.class);
         registerPlugin(PhoneCall.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        showBackground();
+    }
+
+    /** The phone or somebody in the settings has changed between light and dark. */
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        showBackground();
+    }
+
+    /** Behind the page until it is there. The colour behind Android's bars is in styles.xml. */
+    private void showBackground() {
+        if (getBridge() != null) getBridge().getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
     }
 
     /**

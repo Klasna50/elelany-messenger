@@ -10,10 +10,12 @@ const {
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   dialog,
   net,
   ShareMenu,
   Notification,
+  systemPreferences,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
@@ -39,6 +41,45 @@ ipcMain.on("elelany:set-words", (_event, next) => {
     setTrayMenu();
     setTrayToolTip();
   }
+});
+
+// ---------------------------------------------------------------------
+// Light, dark or like the computer, as chosen in the settings (src/appearance.ts).
+// Kept in a file as well, so that a dark window does not open white.
+// ---------------------------------------------------------------------
+
+function appearanceFile() {
+  return path.join(app.getPath("userData"), "appearance.json");
+}
+
+function useAppearance(appearance) {
+  nativeTheme.themeSource = appearance === "light" || appearance === "dark" ? appearance : "system";
+}
+
+function loadAppearance() {
+  try {
+    useAppearance(JSON.parse(fs.readFileSync(appearanceFile(), "utf8")).appearance);
+  } catch {
+    // Nothing chosen yet: like the computer.
+  }
+}
+
+// The dark one is the ground in src/index.css.
+function windowColor() {
+  return nativeTheme.shouldUseDarkColors ? "#11171d" : "#ffffff";
+}
+
+ipcMain.on("elelany:set-appearance", (_event, appearance) => {
+  useAppearance(appearance);
+  try {
+    fs.writeFileSync(appearanceFile(), JSON.stringify({ appearance }));
+  } catch {
+    // Only the first moment of the next start depends on it.
+  }
+});
+
+nativeTheme.on("updated", () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(windowColor());
 });
 
 // ---------------------------------------------------------------------
@@ -134,6 +175,7 @@ function isChatFileDownload(url) {
 }
 
 function createMainWindow() {
+  loadAppearance();
   const winState = loadWindowState();
   mainWindow = new BrowserWindow({
     width: winState.width,
@@ -144,7 +186,7 @@ function createMainWindow() {
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     show: false,
-    backgroundColor: "#ffffff",
+    backgroundColor: windowColor(),
     // macOS: hide the OS title bar entirely and float the traffic lights in the
     // app's own top-left corner. A draggable strip is injected below so the
     // window can still be moved.
@@ -168,6 +210,8 @@ function createMainWindow() {
       spellcheck: true,
     },
   });
+
+  answerScreenRequests(mainWindow.webContents.session);
 
   // macOS uses the native spell-checker (its own languages); on Windows/Linux
   // Electron's Hunspell needs a language set, so seed it from the app locale.
@@ -526,11 +570,49 @@ ipcMain.handle("elelany:capture-window", async () => {
 });
 
 // ---------------------------------------------------------------------
+// Sharing the screen in a call: the page shows what there is, and the answer
+// to its getDisplayMedia() is what was chosen there.
+// ---------------------------------------------------------------------
+
+let screensToChoose = [];
+let chosenScreen = null;
+
+ipcMain.handle("elelany:list-screens", async () => {
+  try {
+    // On a Mac this also makes the system ask for permission the first time.
+    screensToChoose = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 400, height: 250 } });
+  } catch {
+    return null;
+  }
+  if (process.platform === "darwin" && systemPreferences.getMediaAccessStatus("screen") !== "granted") return null;
+  return screensToChoose
+    .filter((source) => !source.thumbnail.isEmpty())
+    .map((source) => ({ id: source.id, name: source.name, screen: source.id.startsWith("screen:"), picture: source.thumbnail.toDataURL() }));
+});
+
+ipcMain.handle("elelany:choose-screen", (_event, id) => {
+  chosenScreen = screensToChoose.find((source) => source.id === id) || null;
+});
+
+ipcMain.on("elelany:open-screen-settings", () => {
+  if (process.platform === "darwin") void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+});
+
+function answerScreenRequests(session) {
+  session.setDisplayMediaRequestHandler((_request, answer) => {
+    const video = chosenScreen;
+    chosenScreen = null;
+    if (video) answer({ video });
+    else answer(null); // nothing was chosen, so nothing is shown
+  });
+}
+
+// ---------------------------------------------------------------------
 // Screenshot: native drag-to-select snipping across the screen
 // ---------------------------------------------------------------------
 
 ipcMain.handle("snip:get-image", () => pendingSnipImage);
-ipcMain.handle("snip:get-hint", () => [say("Drag to select an area"), say("Esc to cancel")]);
+ipcMain.handle("snip:get-words", () => ({ hint: say("Drag to select an area"), all: say("Whole screen"), cancel: say("Cancel") }));
 
 function showSnipOverlay(display, imageDataUrl) {
   return new Promise((resolve) => {

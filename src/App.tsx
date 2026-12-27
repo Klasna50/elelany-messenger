@@ -4,9 +4,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, membersText, t, tAny, useLanguage, type TextKey } from "./language";
+import { AppearanceSetting } from "./AppearanceSetting";
+import { useDark } from "./appearance";
+import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
+import { ScreenshotAreaPicker } from "./ScreenshotAreaPicker";
+import { ScreenshotEditor } from "./ScreenshotEditor";
 import { supabase } from "./supabaseClient";
 import type { ContactRequestRow, Conversation, MessageRow, Profile, ReactionRow } from "./types";
 import { ANIMATED_EMOJI_META } from "./animatedEmojiMeta";
@@ -19,6 +24,8 @@ import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attac
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { CallScreen } from "./CallScreen";
+import { CallWindow } from "./CallWindow";
+import { askForScreen, openCallMedia, playOnChosenSpeaker, rememberDevice, type CallDeviceKind } from "./callDevices";
 import { useCalls } from "./calls";
 import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
@@ -37,6 +44,7 @@ import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
+import { keepMenuInList, placeReactionPanel } from "./reactionPanel";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -213,21 +221,6 @@ const ACCENT_EFFECTS: Array<{ id: AccentEffect; label: TextKey; helper: TextKey;
 type RichTextPicker = "textColor" | "overlayColor" | "textSize";
 type RichTextIconSize = "small" | "normal" | "large";
 type RichTextToolbarMode = "hidden" | "text" | "emoji" | "all";
-type ScreenshotEditorTool = "select" | "crop" | "pen" | "highlight" | "line" | "rectangle" | "arrow" | "text" | "eraser";
-type ScreenshotRect = { x: number; y: number; width: number; height: number };
-
-type ScreenshotPointerState = {
-  active: boolean;
-  mode: ScreenshotEditorTool;
-  startX: number;
-  startY: number;
-  lastX: number;
-  lastY: number;
-  baseImageData: ImageData | null;
-};
-
-const SCREENSHOT_PAINT_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#0ea5e9", "#6366f1", "#a855f7", "#ec4899", "#0f172a", "#ffffff"];
-
 const RICH_TEXT_ICON_SIZE_OPTIONS: Array<{ id: RichTextIconSize; label: TextKey; helper: TextKey }> = [
   { id: "small", label: "Small", helper: "Compact toolbar icons" },
   { id: "normal", label: "Normal", helper: "Balanced default size" },
@@ -273,6 +266,11 @@ const RICH_TEXT_COLORS = [
   "#9333ea",
   "#db2777",
 ];
+
+const COMPOSER_COLORS_ON_DARK = RICH_TEXT_COLORS.map((color) => {
+  const rgb = `rgb(${[1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)).join(", ")})`;
+  return `[data-theme="dark"] .composer-copy [style*="color: ${rgb}"]:not([style*="background-color: rgb"], [style*="background-color: rgb"] *) { color: ${readableOnDark(color)} !important; }`;
+}).join("\n");
 
 const RICH_TEXT_OVERLAY_COLORS = [
   "#fef3c7",
@@ -434,18 +432,6 @@ function RichToolbarMenuIcon() {
 }
 
 
-function CallMicIcon({ muted }: { muted?: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 3.8a2.8 2.8 0 0 0-2.8 2.8v5a2.8 2.8 0 0 0 5.6 0v-5A2.8 2.8 0 0 0 12 3.8Z" />
-      <path d="M5.6 10.8a6.4 6.4 0 0 0 12.8 0" />
-      <path d="M12 17.2v3" />
-      <path d="M8.8 20.2h6.4" />
-      {muted ? <path d="m4.8 4.8 14.4 14.4" /> : null}
-    </svg>
-  );
-}
-
 function PaperclipModernIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
@@ -545,6 +531,12 @@ function TwemojiText({ value, className = "" }: { value: string; className?: str
   return <span className={className}>{renderTextWithTwemoji(value)}</span>;
 }
 
+/** The emoji as the device itself draws it, as a picture that takes any size. */
+function ownEmojiPicture(emoji: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><text x="18" y="29" font-size="29" text-anchor="middle">${escapeHtml(emoji)}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[-0.12em]", loading = "lazy" }: { emoji: string; className?: string; loading?: "lazy" | "eager" }) {
   return (
     <img
@@ -563,7 +555,9 @@ function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[
           return;
         }
 
-        img.style.display = "none";
+        // Without a way to the pictures, the device's own emoji stands in.
+        const own = ownEmojiPicture(emoji);
+        if (img.src !== own) img.src = own;
       }}
     />
   );
@@ -764,7 +758,7 @@ function AvatarCircle({
       {showPresence ? (
         <span
           className={`absolute bottom-0 right-0 rounded-full border-2 border-white shadow-sm ${dotClass}`}
-          style={{ backgroundColor: online ? "#22c55e" : "#cbd5e1" }}
+          style={{ backgroundColor: online ? "#22c55e" : "rgb(var(--slate-300))" }}
           title={online ? t("Online") : t("Offline")}
           aria-label={online ? t("Online") : t("Offline")}
         />
@@ -892,8 +886,6 @@ const CALL_RING_MS = 60_000;
 const CALL_SETTLED: Array<CallSignalRow["type"]> = ["call-accepted", "call-declined", "call-ended"];
 // How long to keep checking often after live updates missed a message.
 const MISSED_MESSAGE_CAUTION_MS = 2 * 60_000;
-// Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
-const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
 // How long a call that has lost its connection looks for a new way before it ends.
 const CALL_LOST_MS = 40_000;
 const CALL_VIDEO: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -1040,6 +1032,7 @@ function sanitizePastedStyle(styleText: string): string {
     let value = declaration.slice(idx + 1).trim();
     if (!prop || !value || !PASTE_ALLOWED_STYLE_PROPS.has(prop)) continue;
     if (/url\(|expression\(|javascript:|@import|[<>]/i.test(value)) continue;
+    if (prop === "color" && isPaleGray(value)) continue;
     if (prop === "font-size") {
       const size = parseFloat(value);
       if (!Number.isFinite(size)) continue;
@@ -1764,7 +1757,7 @@ function isMessengerTabActive(): boolean {
 
 function SplashScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4 dark:bg-ground dark:bg-none">
       <div className="flex flex-col items-center gap-4">
         <div className="flex h-16 w-16 animate-pulse items-center justify-center rounded-3xl bg-orange-300 text-[28px] font-bold text-white shadow-lg">E</div>
         <div className="text-[15px] font-medium text-slate-400">{t("Loading Elelany…")}</div>
@@ -1997,8 +1990,8 @@ function AuthScreen() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4">
-      <div className="w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-rose-50 p-4 dark:bg-ground dark:bg-none">
+      <div className="w-full max-w-md rounded-[28px] border border-orange-100 bg-white/96 p-6 shadow-xl dark:bg-white">
         <div className="mb-6">
           <div className="mb-2 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[19px] font-bold text-orange-600">E</div>
           <h1 className="text-[25px] font-semibold text-slate-900">Elelany Messenger</h1>
@@ -2129,12 +2122,23 @@ function MessageBubble({
   const messageRootRef = useRef<HTMLDivElement | null>(null);
   const actionBarRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const bubbleColumnRef = useRef<HTMLDivElement | null>(null);
+  const reactionPanelRef = useRef<HTMLDivElement | null>(null);
 
   // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
-  // buttons below the message, and the id of whoever reacted shows their name.
+  // emojis and the buttons of the message, and the id of whoever reacted shows their name.
   const [tapped, setTapped] = useState("");
   const toggleTapped = (what: string) => setTapped((current) => (current === what ? "" : what));
   usePressOutside(tapped !== "", (target) => messageRootRef.current?.contains(target), () => setTapped(""), { alsoTaps: true });
+
+  const reactionsOpen = pickerOpen || (tapped === "message" && !actionsOpen);
+
+  // On every change of its size, too.
+  useLayoutEffect(() => {
+    const [panel, root, bubble, buttons] = [reactionPanelRef.current, messageRootRef.current, bubbleColumnRef.current, actionBarRef.current];
+    if (!reactionsOpen || !panel || !root || !bubble || !buttons) return;
+    placeReactionPanel({ panel, message: root, bubble, buttons, forFinger: tapped === "message", mine: message.sender_id === currentUserId });
+  }, [reactionsOpen, reactionCustomizeOpen, reactionEmojis.length, tapped]);
 
   const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
   const closePopups = () => {
@@ -2224,13 +2228,17 @@ function MessageBubble({
 
   const mine = message.sender_id === currentUserId;
   const language = useLanguage();
+  const dark = useDark();
   const senderName = message.profiles?.display_name || t("User");
   const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const messageHtml = useMemo(
-    () => safeMessageHtml(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))))),
-    [rawMessageHtml, language, videoPreviewVersion]
+    () => {
+      const html = enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))));
+      return safeMessageHtml(dark ? messageColorsOnDark(html) : html);
+    },
+    [rawMessageHtml, language, videoPreviewVersion, dark]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
@@ -2263,13 +2271,17 @@ function MessageBubble({
         messageRef?.(node);
       }}
       data-message-id={message.id}
-      className={`group my-2 flex flex-wrap items-start gap-2 max-md:relative ${mine ? "justify-end" : "justify-start"}`}
+      className={`group relative my-2 flex flex-wrap items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
-        if (onTouchScreen() && !isRepeatedTap() && !(event.target as Element).closest("a, button")) toggleTapped("message");
+        const byFinger = onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch";
+        if (byFinger && !isRepeatedTap() && !(event.target as Element).closest("a, button, [data-reaction-panel]")) {
+          setReactionCustomizeOpen(false);
+          toggleTapped("message");
+        }
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
-      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac]">
+      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872]">
         {formatDateTime(message.created_at)}
       </div>
 
@@ -2279,7 +2291,7 @@ function MessageBubble({
         </div>
       ) : null}
 
-      <div className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
+      <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
         {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500">{senderName}</div> : null}
 
         {isAnimatedEmojiOnlyMessage ? (
@@ -2327,7 +2339,7 @@ function MessageBubble({
         )}
 
         {reactions.length ? (
-          <div className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
+          <div data-reactions className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
             {reactions.map((reaction) => {
               const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
               const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
@@ -2402,53 +2414,74 @@ function MessageBubble({
           )}
 
           {!localPending ? (
-            <div ref={actionBarRef} className={`relative ${pickerOpen ? "max-md:static" : ""} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
+            <div ref={actionBarRef} className={`${reactionsOpen ? "" : "relative"} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
               <button
                 type="button"
                 onClick={() => {
                   setActionsOpen(false);
                   setPickerOpen((value) => !value);
                 }}
-                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700"
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
                 aria-label={t("Add reaction")}
                 title={t("Reaction")}
               >
                 <EmojiModernIcon />
               </button>
 
-              {/* The reaction panel opens to the right of the bar on both sides:
-                  on sent messages the bar now sits at the bubble's left edge, so
-                  opening leftward would run off the message area. A phone has no
-                  room on either side: there it opens above the bar, centred on the
-                  whole message row. */}
-              {pickerOpen ? (
-                <div className="absolute left-full top-1/2 z-30 ml-2 w-[324px] -translate-y-1/2 max-md:bottom-10 max-md:left-1/2 max-md:top-auto max-md:ml-0 max-md:-translate-x-1/2 max-md:translate-y-0 rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl">
+              {/* A finger gets the emojis with the tap on the message, a mouse with
+                  the button above. placeReactionPanel says where they stand. */}
+              {reactionsOpen ? (
+                <div
+                  ref={reactionPanelRef}
+                  data-reaction-panel
+                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[324px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
+                >
                   <div className="flex flex-wrap items-center gap-1">
                     {reactionEmojis.map((emoji) => (
                       <button
                         key={emoji}
                         type="button"
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50"
+                        aria-label={t("React with {emoji}", { emoji })}
+                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-9"
                         onClick={() => {
                           onReact(message.id, emoji);
+                          setTapped("");
                           setPickerOpen(false);
                           setActionsOpen(false);
                           setReactionCustomizeOpen(false);
                         }}
                       >
-                        <TwemojiImage emoji={emoji} className="h-[23px] w-[23px] shrink-0" />
+                        <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
                       </button>
                     ))}
 
                     <button
                       type="button"
-                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
+                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-9 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
                       title={t("Choose your quick reactions")}
                       aria-label={t("Choose your quick reactions")}
                     >
                       +
                     </button>
+
+                    {/* For a finger the pencil is here, where it is always in sight: the
+                        buttons below a long message can lie behind the message box. */}
+                    {editable ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closePopups();
+                          setTapped("");
+                          onStartEdit(message);
+                        }}
+                        className="hidden h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 touch:inline-flex [&_svg]:h-5 [&_svg]:w-5"
+                        aria-label={t("Edit message")}
+                        title={t("Edit message")}
+                      >
+                        <MessageEditMiniIcon />
+                      </button>
+                    ) : null}
                   </div>
 
                   {reactionCustomizeOpen ? (
@@ -2498,7 +2531,7 @@ function MessageBubble({
                     setPickerOpen(false);
                     onStartEdit(message);
                   }}
-                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700"
+                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
                   aria-label={t("Edit message")}
                   title={t("Edit message")}
                 >
@@ -2520,7 +2553,7 @@ function MessageBubble({
               </button>
 
               {actionsOpen ? (
-                <div className="absolute bottom-full left-0 z-30 mb-2 min-w-[156px] overflow-hidden rounded-[18px] border border-emerald-100 bg-white shadow-xl">
+                <div ref={(menu) => menu && keepMenuInList(menu)} className="absolute bottom-full left-0 z-30 mb-2 w-max min-w-[156px] overflow-hidden rounded-[18px] border border-emerald-100 bg-white shadow-xl">
                   <button
                     type="button"
                     onClick={() => {
@@ -2765,9 +2798,14 @@ export default function App() {
   // When the talk began, 0 before that.
   const [callSince, setCallSince] = useState(0);
   const [callReconnecting, setCallReconnecting] = useState(false);
-  // On a phone: the chats are in front, and the call is a small tile above them.
+  // The chats are in front, and the call is a small window above them.
   const [callSmall, setCallSmall] = useState(false);
   const [remoteCameraOff, setRemoteCameraOff] = useState(false);
+  const [remoteMuted, setRemoteMuted] = useState(false);
+  const [remoteSharing, setRemoteSharing] = useState(false);
+  // The own screen while the other side sees it in place of the camera.
+  const [callScreenTrack, setCallScreenTrack] = useState<MediaStreamTrack | null>(null);
+  const callScreenTrackRef = useRef<MediaStreamTrack | null>(null);
   const [localStreamVersion, setLocalStreamVersion] = useState(0);
   const [remoteStreamVersion, setRemoteStreamVersion] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -2831,17 +2869,9 @@ export default function App() {
   const [attachmentStatus, setAttachmentStatus] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [isAttachmentDragOver, setIsAttachmentDragOver] = useState(false);
-  const [screenshotEditorOpen, setScreenshotEditorOpen] = useState(false);
+  /** The picture in the screenshot editor, empty when it is closed. */
   const [screenshotImage, setScreenshotImage] = useState("");
-  const [screenshotStatus, setScreenshotStatus] = useState("");
-  const [screenshotTool, setScreenshotTool] = useState<ScreenshotEditorTool>("select");
-  const [screenshotCrop, setScreenshotCrop] = useState<ScreenshotRect | null>(null);
-  const [screenshotBaseImage, setScreenshotBaseImage] = useState("");
-  const [screenshotHistory, setScreenshotHistory] = useState<string[]>([]);
-  const [screenshotPaintColor, setScreenshotPaintColor] = useState("#ef4444");
-  const [screenshotBrushSize, setScreenshotBrushSize] = useState(5);
-  const [screenshotSnippingActive, setScreenshotSnippingActive] = useState(false);
-  const [screenshotSnipRect, setScreenshotSnipRect] = useState<ScreenshotRect | null>(null);
+  /** In a browser: the captured screen, while a part of it is chosen. */
   const [screenshotSnipSourceImage, setScreenshotSnipSourceImage] = useState("");
   const [sidebarWidth, setSidebarWidth] = useState(390);
   // Phones show one pane at a time: the chat list, or an open conversation.
@@ -2884,10 +2914,6 @@ export default function App() {
   const stickerPackInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const screenshotCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const screenshotPointerRef = useRef<ScreenshotPointerState | null>(null);
-  const screenshotSnipPointerRef = useRef<{ active: boolean; startX: number; startY: number } | null>(null);
-  const screenshotSnipStageRef = useRef<HTMLDivElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
@@ -2898,8 +2924,6 @@ export default function App() {
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   // The message that a chat is being opened at, until the chat has got there.
   const pendingActivityFocusRef = useRef<{ conversationId: string; messageId: string; activityId: string; found?: boolean } | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -2974,18 +2998,8 @@ export default function App() {
   }, [callId, callMode, callStatus, callConversation, callRemoteName]);
 
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
-    }
-    // Switching the camera off and on brings a new <video>, which needs the picture again.
-  }, [localStreamVersion, callStatus, callCameraOff]);
-
-  useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
-    }
-
     if (remoteAudioRef.current) {
+      if (!onPhoneLayout()) playOnChosenSpeaker(remoteAudioRef.current);
       remoteAudioRef.current.srcObject = remoteStreamRef.current;
       if (remoteStreamRef.current && callStatus !== "ringing") {
         remoteAudioRef.current.play().catch(() => undefined);
@@ -3026,7 +3040,7 @@ export default function App() {
     sendCallState();
     document.addEventListener("visibilitychange", sendCallState);
     return () => document.removeEventListener("visibilitychange", sendCallState);
-  }, [callStatus, callCameraOff]);
+  }, [callStatus, callCameraOff, callMuted, callScreenTrack]);
 
   // Nobody answers. A caller's device that has fallen silent must not ring forever either.
   useEffect(() => {
@@ -3148,7 +3162,8 @@ export default function App() {
         newChatOpen ||
         groupComposerOpen ||
         chatSearchOpen ||
-        screenshotEditorOpen ||
+        screenshotImage ||
+        screenshotSnipSourceImage ||
         editingMessage ||
         openPicker ||
         richTextPicker !== null ||
@@ -3168,7 +3183,8 @@ export default function App() {
     newChatOpen,
     groupComposerOpen,
     chatSearchOpen,
-    screenshotEditorOpen,
+    screenshotImage,
+    screenshotSnipSourceImage,
     editingMessage,
     openPicker,
     richTextPicker,
@@ -3176,7 +3192,9 @@ export default function App() {
     chatSortMenuOpen,
   ]);
 
-  const themeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const dark = useDark();
+  const lightThemeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
@@ -3185,10 +3203,6 @@ export default function App() {
   const showRichTextTools = richTextToolbarMode === "text" || richTextToolbarMode === "all";
   const showEmojiSetTools = richTextToolbarMode === "emoji" || richTextToolbarMode === "all";
   const showAttachmentTool = richTextToolbarMode === "all";
-  const nativeScreenSnipAvailable = typeof window !== "undefined" && Boolean(
-    (window as unknown as { elelany?: { startScreenSnip?: unknown }; electronAPI?: { startScreenSnip?: unknown } }).elelany?.startScreenSnip ||
-    (window as unknown as { elelany?: { startScreenSnip?: unknown }; electronAPI?: { startScreenSnip?: unknown } }).electronAPI?.startScreenSnip
-  );
   const builtInStickers = useMemo<AnySticker[]>(
     () =>
       [...FLOWER_STICKERS, ...FLOWER_STICKERS_2, ...STICKERS].map((sticker) => ({
@@ -3680,6 +3694,8 @@ export default function App() {
     const handleMediaLoad = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLImageElement || (target instanceof HTMLElement && target.dataset.linkPreview))) return;
+      // Emojis to react with are for the message they belong to, which may stand further up. It must not jump away.
+      if (target.closest("[data-reaction-panel], [data-reactions]")) return;
       if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
@@ -4540,7 +4556,7 @@ export default function App() {
     onHangUp: () => void endCall(true),
   });
 
-  const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !(callSmall && phoneLayout));
+  const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !callSmall && (phoneLayout || callStatus !== "ringing"));
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
   const notifications = usePhoneNotifications({
@@ -7883,91 +7899,6 @@ export default function App() {
     });
   };
 
-  const normalizeScreenshotRect = (startX: number, startY: number, endX: number, endY: number): ScreenshotRect => ({
-    x: Math.min(startX, endX),
-    y: Math.min(startY, endY),
-    width: Math.abs(endX - startX),
-    height: Math.abs(endY - startY),
-  });
-
-  const drawScreenshotSelectionOverlay = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, rect: ScreenshotRect) => {
-    if (rect.width <= 2 || rect.height <= 2) return;
-
-    ctx.save();
-    ctx.fillStyle = "rgba(15,23,42,0.38)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.clearRect(rect.x, rect.y, rect.width, rect.height);
-    ctx.strokeStyle = "#fb923c";
-    ctx.lineWidth = Math.max(2, Math.round(Math.min(canvas.width, canvas.height) * 0.002));
-    ctx.setLineDash([12, 8]);
-    ctx.strokeRect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2);
-    ctx.fillStyle = "rgba(251,146,60,0.95)";
-    ctx.fillRect(rect.x, Math.max(0, rect.y - 30), 146, 24);
-    ctx.font = "700 14px Lato, Arial, sans-serif";
-    ctx.fillStyle = "white";
-    ctx.fillText(`${Math.round(rect.width)} × ${Math.round(rect.height)}`, rect.x + 10, Math.max(18, rect.y - 13));
-    ctx.restore();
-  };
-
-  const drawScreenshotArrow = (ctx: CanvasRenderingContext2D, fromX: number, fromY: number, toX: number, toY: number, color: string, width: number) => {
-    const angle = Math.atan2(toY - fromY, toX - fromX);
-    const headLength = Math.max(18, width * 5);
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = width;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(fromX, fromY);
-    ctx.lineTo(toX, toY);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(toX, toY);
-    ctx.lineTo(toX - headLength * Math.cos(angle - Math.PI / 6), toY - headLength * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(toX - headLength * Math.cos(angle + Math.PI / 6), toY - headLength * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-
-  const rememberScreenshotHistory = (dataUrl?: string) => {
-    const current = dataUrl || screenshotCanvasRef.current?.toDataURL("image/png") || screenshotImage;
-    if (!current) return;
-    setScreenshotHistory((history) => [...history.slice(-17), current]);
-  };
-
-  const renderScreenshotCanvas = async (source = screenshotImage, crop?: ScreenshotRect | null) => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas || !source) return;
-
-    const image = await loadScreenshotImage(source);
-    canvas.width = Math.max(1, image.width);
-    canvas.height = Math.max(1, image.height);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-    if (crop && crop.width > 6 && crop.height > 6) {
-      drawScreenshotSelectionOverlay(ctx, canvas, crop);
-    }
-  };
-
-  useEffect(() => {
-    if (!screenshotEditorOpen || !screenshotImage) return;
-    void renderScreenshotCanvas();
-  }, [screenshotEditorOpen, screenshotImage]);
-
-  const waitForNextPaint = () =>
-    new Promise<void>((resolve) => {
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-    });
-
   const captureAppDomSnapshotDataUrl = async () => {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
@@ -7975,7 +7906,7 @@ export default function App() {
     const clone = document.documentElement.cloneNode(true) as HTMLElement;
 
     clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-    clone.querySelectorAll("script, .screenshot-window-snipper, .screenshot-editor-canvas").forEach((node) => node.remove());
+    clone.querySelectorAll("script, .shot-editor").forEach((node) => node.remove());
 
     const clonedBody = clone.querySelector("body") as HTMLElement | null;
     if (clonedBody) {
@@ -8022,7 +7953,6 @@ export default function App() {
       throw new Error(t("Screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus(t("Choose the Elelany window if the system asks for screen permission."));
     let stream: MediaStream | null = null;
 
     try {
@@ -8065,7 +7995,6 @@ export default function App() {
       throw new Error(t("Full-screen screenshot capture is not available in this environment."));
     }
 
-    setScreenshotStatus(t("Choose Entire Screen to snip outside the Elelany window."));
     let stream: MediaStream | null = null;
 
     try {
@@ -8132,26 +8061,6 @@ export default function App() {
   };
   void captureVisibleWindowDataUrl;
 
-  const cropScreenshotDataUrl = async (source: string, crop: ScreenshotRect, sourceCssWidth: number, sourceCssHeight: number) => {
-    const image = await loadScreenshotImage(source);
-    const scaleX = image.width / Math.max(1, sourceCssWidth);
-    const scaleY = image.height / Math.max(1, sourceCssHeight);
-    const sourceX = Math.max(0, Math.round(crop.x * scaleX));
-    const sourceY = Math.max(0, Math.round(crop.y * scaleY));
-    const sourceWidth = Math.max(1, Math.round(crop.width * scaleX));
-    const sourceHeight = Math.max(1, Math.round(crop.height * scaleY));
-
-    const outputCanvas = document.createElement("canvas");
-    outputCanvas.width = Math.min(sourceWidth, Math.max(1, image.width - sourceX));
-    outputCanvas.height = Math.min(sourceHeight, Math.max(1, image.height - sourceY));
-    const outputCtx = outputCanvas.getContext("2d");
-    if (!outputCtx) throw new Error(t("Could not crop screenshot."));
-    outputCtx.imageSmoothingEnabled = true;
-    outputCtx.imageSmoothingQuality = "high";
-    outputCtx.drawImage(image, sourceX, sourceY, outputCanvas.width, outputCanvas.height, 0, 0, outputCanvas.width, outputCanvas.height);
-    return outputCanvas.toDataURL("image/png");
-  };
-
   const openScreenshotCapture = async () => {
     if (!activeConversation) {
       setMessageActionStatus(t("Select a chat first before adding a screenshot."));
@@ -8160,15 +8069,8 @@ export default function App() {
 
     setOpenPicker(null);
     setRichTextPicker(null);
-    setScreenshotEditorOpen(false);
     setScreenshotImage("");
-    setScreenshotBaseImage("");
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotSnipRect(null);
     setScreenshotSnipSourceImage("");
-    setScreenshotSnippingActive(false);
     editingPhotoRef.current = false;
 
     const nativeSnippingWindow = window as unknown as {
@@ -8179,16 +8081,10 @@ export default function App() {
 
     if (!nativeScreenSnip) {
       try {
-        setScreenshotStatus(t("Choose a screen or window, then drag-select the area to capture."));
-        const fallbackImage = await captureWholeScreenDataUrl();
-        setScreenshotSnipSourceImage(fallbackImage);
-        setScreenshotSnipRect(null);
-        setScreenshotSnippingActive(true);
-        setScreenshotStatus(t("Drag to select the screenshot area."));
+        setScreenshotSnipSourceImage(await captureWholeScreenDataUrl());
       } catch (error) {
         console.error(error);
         const message = error instanceof Error ? error.message : t("Screenshot capture could not start in this browser preview.");
-        setScreenshotStatus("");
         setMessageActionStatus(message);
         window.setTimeout(() => setMessageActionStatus(""), 5200);
       }
@@ -8196,345 +8092,23 @@ export default function App() {
     }
 
     try {
-      setScreenshotStatus(t("Select any area of your screen. Press Esc to cancel."));
       const result = await nativeScreenSnip();
       const selectedImage = typeof result === "string" ? result : result?.dataUrl;
 
-      if (!selectedImage?.startsWith("data:image/")) {
-        setScreenshotStatus(t("Screenshot cancelled."));
-        window.setTimeout(() => setScreenshotStatus(""), 2200);
-        return;
-      }
-
-      setScreenshotImage(selectedImage);
-      setScreenshotBaseImage(selectedImage);
-      setScreenshotHistory([]);
-      setScreenshotCrop(null);
-      setScreenshotTool("pen");
-      setScreenshotEditorOpen(true);
-      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
+      if (selectedImage?.startsWith("data:image/")) setScreenshotImage(selectedImage);
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : t("Could not start native screen snipping.");
-      setScreenshotStatus("");
       setMessageActionStatus(message);
       window.setTimeout(() => setMessageActionStatus(""), 5200);
     }
   };
 
-  const getScreenshotSnipPoint = (event: React.PointerEvent<HTMLElement>) => {
-    const stage = screenshotSnipStageRef.current;
-    const bounds = stage?.getBoundingClientRect();
-
-    if (!bounds) {
-      return { x: Math.min(Math.max(event.clientX, 0), window.innerWidth), y: Math.min(Math.max(event.clientY, 0), window.innerHeight) };
-    }
-
-    return {
-      x: Math.min(Math.max(event.clientX - bounds.left, 0), bounds.width),
-      y: Math.min(Math.max(event.clientY - bounds.top, 0), bounds.height),
-    };
-  };
-
-  const finishScreenshotWindowSnip = async (selection: ScreenshotRect) => {
-    if (selection.width < 10 || selection.height < 10) {
-      setScreenshotSnipRect(null);
-      setScreenshotStatus(t("Drag a larger area to take a screenshot."));
-      return;
-    }
-
-    const stageBounds = screenshotSnipStageRef.current?.getBoundingClientRect();
-    const sourceImage = screenshotSnipSourceImage;
-    const sourceCssWidth = stageBounds?.width || window.innerWidth;
-    const sourceCssHeight = stageBounds?.height || window.innerHeight;
-
-    setScreenshotSnippingActive(false);
-    setScreenshotSnipRect(null);
-    setScreenshotSnipSourceImage("");
-    setScreenshotStatus(t("Preparing selected screenshot area…"));
-    await waitForNextPaint();
-
-    try {
-      if (!sourceImage) throw new Error(t("No screen image was captured. Try the screenshot button again."));
-      const selectedImage = await cropScreenshotDataUrl(sourceImage, selection, sourceCssWidth, sourceCssHeight);
-      setScreenshotImage(selectedImage);
-      setScreenshotBaseImage(selectedImage);
-      setScreenshotHistory([]);
-      setScreenshotCrop(null);
-      setScreenshotTool("pen");
-      setScreenshotEditorOpen(true);
-      setScreenshotStatus(t("Selected area captured. Use the Paint-style tools, then paste it into the composer."));
-    } catch (error) {
-      console.error(error);
-      setScreenshotEditorOpen(false);
-      const message = error instanceof Error ? error.message : t("Could not capture the selected area.");
-      setMessageActionStatus(message);
-      window.setTimeout(() => setMessageActionStatus(""), 3600);
-    }
-  };
-
-  const handleScreenshotSnipPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!screenshotSnippingActive) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const point = getScreenshotSnipPoint(event);
-    screenshotSnipPointerRef.current = { active: true, startX: point.x, startY: point.y };
-    setScreenshotSnipRect({ x: point.x, y: point.y, width: 0, height: 0 });
-  };
-
-  const handleScreenshotSnipPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = screenshotSnipPointerRef.current;
-    if (!screenshotSnippingActive || !state?.active) return;
-    event.preventDefault();
-    const point = getScreenshotSnipPoint(event);
-    setScreenshotSnipRect(normalizeScreenshotRect(state.startX, state.startY, point.x, point.y));
-  };
-
-  const handleScreenshotSnipPointerUp = async (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = screenshotSnipPointerRef.current;
-    if (!screenshotSnippingActive || !state?.active) return;
-    event.preventDefault();
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    const point = getScreenshotSnipPoint(event);
-    screenshotSnipPointerRef.current = null;
-    await finishScreenshotWindowSnip(normalizeScreenshotRect(state.startX, state.startY, point.x, point.y));
-  };
-
-  const cancelScreenshotSnip = () => {
-    screenshotSnipPointerRef.current = null;
-    setScreenshotSnippingActive(false);
-    setScreenshotSnipRect(null);
-    setScreenshotSnipSourceImage("");
-    setScreenshotStatus("");
-  };
-
-  useEffect(() => {
-    if (!screenshotSnippingActive) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancelScreenshotSnip();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [screenshotSnippingActive]);
-
-  const getScreenshotCanvasPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.min(Math.max(((event.clientX - rect.left) / rect.width) * canvas.width, 0), canvas.width),
-      y: Math.min(Math.max(((event.clientY - rect.top) / rect.height) * canvas.height, 0), canvas.height),
-    };
-  };
-
-  const applyScreenshotCropFromRect = async (crop: ScreenshotRect, options: { makeBaseImage?: boolean; resetHistory?: boolean } = {}) => {
-    const { makeBaseImage = true, resetHistory = true } = options;
-    if (!screenshotImage || crop.width < 8 || crop.height < 8) {
-      setScreenshotStatus(t("Drag with your mouse first to choose an area."));
-      return;
-    }
-
-    const image = await loadScreenshotImage(screenshotImage);
-    const canvas = screenshotCanvasRef.current;
-    const scaleX = canvas ? image.width / canvas.width : 1;
-    const scaleY = canvas ? image.height / canvas.height : 1;
-    const sourceX = Math.max(0, Math.round(crop.x * scaleX));
-    const sourceY = Math.max(0, Math.round(crop.y * scaleY));
-    const sourceWidth = Math.max(1, Math.round(crop.width * scaleX));
-    const sourceHeight = Math.max(1, Math.round(crop.height * scaleY));
-
-    const outputCanvas = document.createElement("canvas");
-    outputCanvas.width = sourceWidth;
-    outputCanvas.height = sourceHeight;
-    const outputCtx = outputCanvas.getContext("2d");
-    if (!outputCtx) return;
-
-    outputCtx.imageSmoothingEnabled = true;
-    outputCtx.imageSmoothingQuality = "high";
-    outputCtx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
-
-    const nextImage = outputCanvas.toDataURL("image/png");
-    setScreenshotImage(nextImage);
-    if (makeBaseImage) setScreenshotBaseImage(nextImage);
-    if (resetHistory) setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotStatus(t("Selected area is ready. Use the Paint-style tools, then paste it into the composer."));
-  };
-
-  const handleScreenshotPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!screenshotImage) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const canvas = screenshotCanvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    const point = getScreenshotCanvasPoint(event);
-
-    if (!canvas || !ctx) return;
-
-    if (screenshotTool === "text") {
-      const text = window.prompt(t("Text to add on the screenshot:"));
-      if (!text?.trim()) return;
-      rememberScreenshotHistory(canvas.toDataURL("image/png"));
-      ctx.save();
-      ctx.font = `800 ${Math.max(18, screenshotBrushSize * 5)}px Lato, Arial, sans-serif`;
-      ctx.lineWidth = Math.max(3, screenshotBrushSize);
-      ctx.strokeStyle = "rgba(255,255,255,0.92)";
-      ctx.fillStyle = screenshotPaintColor;
-      ctx.strokeText(text.trim(), point.x, point.y);
-      ctx.fillText(text.trim(), point.x, point.y);
-      ctx.restore();
-      setScreenshotImage(canvas.toDataURL("image/png"));
-      setScreenshotStatus(t("Text added. You can keep editing or paste it into the composer."));
-      return;
-    }
-
-    const shouldRemember = !["select", "crop"].includes(screenshotTool);
-    if (shouldRemember) rememberScreenshotHistory(canvas.toDataURL("image/png"));
-
-    screenshotPointerRef.current = {
-      active: true,
-      mode: screenshotTool,
-      startX: point.x,
-      startY: point.y,
-      lastX: point.x,
-      lastY: point.y,
-      baseImageData: ctx.getImageData(0, 0, canvas.width, canvas.height),
-    };
-
-    if (screenshotTool === "select" || screenshotTool === "crop") {
-      setScreenshotCrop({ x: point.x, y: point.y, width: 0, height: 0 });
-    }
-  };
-
-  const handleScreenshotPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const state = screenshotPointerRef.current;
-    const canvas = screenshotCanvasRef.current;
-    if (!state?.active || !canvas) return;
-    const point = getScreenshotCanvasPoint(event);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    if (state.mode === "select" || state.mode === "crop") {
-      const nextCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      setScreenshotCrop(nextCrop);
-      if (state.baseImageData) ctx.putImageData(state.baseImageData, 0, 0);
-      drawScreenshotSelectionOverlay(ctx, canvas, nextCrop);
-      return;
-    }
-
-    if (["line", "rectangle", "arrow"].includes(state.mode)) {
-      if (state.baseImageData) ctx.putImageData(state.baseImageData, 0, 0);
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = screenshotBrushSize;
-      ctx.strokeStyle = screenshotPaintColor;
-
-      if (state.mode === "line") {
-        ctx.beginPath();
-        ctx.moveTo(state.startX, state.startY);
-        ctx.lineTo(point.x, point.y);
-        ctx.stroke();
-      }
-
-      if (state.mode === "rectangle") {
-        const rect = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-        ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
-      }
-
-      ctx.restore();
-
-      if (state.mode === "arrow") {
-        drawScreenshotArrow(ctx, state.startX, state.startY, point.x, point.y, screenshotPaintColor, screenshotBrushSize);
-      }
-
-      return;
-    }
-
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = state.mode === "highlight" ? Math.max(14, screenshotBrushSize * 4) : state.mode === "eraser" ? Math.max(14, screenshotBrushSize * 5) : screenshotBrushSize;
-    ctx.strokeStyle = state.mode === "highlight" ? "rgba(251,191,36,0.5)" : state.mode === "eraser" ? "#ffffff" : screenshotPaintColor;
-    ctx.beginPath();
-    ctx.moveTo(state.lastX, state.lastY);
-    ctx.lineTo(point.x, point.y);
-    ctx.stroke();
-    ctx.restore();
-
-    state.lastX = point.x;
-    state.lastY = point.y;
-  };
-
-  const handleScreenshotPointerUp = async (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const state = screenshotPointerRef.current;
-    const canvas = screenshotCanvasRef.current;
-    if (!state?.active || !canvas) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    screenshotPointerRef.current = null;
-
-    if (state.mode === "select") {
-      const point = getScreenshotCanvasPoint(event);
-      const finalCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      await applyScreenshotCropFromRect(finalCrop, { makeBaseImage: true, resetHistory: true });
-      return;
-    }
-
-    if (state.mode === "crop") {
-      const point = getScreenshotCanvasPoint(event);
-      const finalCrop = normalizeScreenshotRect(state.startX, state.startY, point.x, point.y);
-      setScreenshotCrop(finalCrop);
-      setScreenshotStatus(t("Crop area selected. Click Apply crop, or keep editing without applying it."));
-      return;
-    }
-
-    setScreenshotImage(canvas.toDataURL("image/png"));
-    setScreenshotStatus(t("Edit applied. You can keep editing or paste it into the composer."));
-  };
-
-  const applyScreenshotCrop = async () => {
-    if (!screenshotCrop || screenshotCrop.width < 8 || screenshotCrop.height < 8) {
-      setScreenshotStatus(t("Drag on the screenshot first to choose a crop area."));
-      return;
-    }
-
-    rememberScreenshotHistory();
-    await applyScreenshotCropFromRect(screenshotCrop, { makeBaseImage: false, resetHistory: false });
-  };
-
-  const undoScreenshotEdit = () => {
-    setScreenshotHistory((history) => {
-      const previous = history[history.length - 1];
-      if (!previous) return history;
-      setScreenshotImage(previous);
-      setScreenshotStatus(t("Last edit undone."));
-      return history.slice(0, -1);
-    });
-    setScreenshotCrop(null);
-  };
-
-  const clearScreenshotEdits = () => {
-    if (!screenshotBaseImage) return;
-    rememberScreenshotHistory();
-    setScreenshotImage(screenshotBaseImage);
-    setScreenshotCrop(null);
-    setScreenshotStatus(t("Edits cleared. The selected screenshot area is back to its original state."));
-  };
-
-  const pasteScreenshotToComposer = () => {
-    const canvas = screenshotCanvasRef.current;
-    if (!canvas || !screenshotImage) return;
-    // Photos stay JPEG: as PNG they would be many times larger.
+  const pasteScreenshotToComposer = (dataUrl: string) => {
     const isPhoto = editingPhotoRef.current;
-    const dataUrl = isPhoto ? canvas.toDataURL("image/jpeg", 0.88) : canvas.toDataURL("image/png");
     const fileName = `${isPhoto ? "photo" : "screenshot"}-${new Date().toISOString().replace(/[:.]/g, "-")}.${isPhoto ? "jpg" : "png"}`;
     insertHtmlIntoEditor(buildScreenshotComposerHtml(dataUrl, fileName));
-    setScreenshotEditorOpen(false);
     setScreenshotImage("");
-    setScreenshotBaseImage("");
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotStatus("");
     setAttachmentStatus(isPhoto ? t("Photo added to composer. Click Send when ready.") : t("Screenshot added to composer. Click Send when ready."));
     window.setTimeout(() => setAttachmentStatus(""), 2400);
   };
@@ -9139,6 +8713,9 @@ export default function App() {
   };
 
   const stopCallMedia = () => {
+    callScreenTrackRef.current?.stop();
+    callScreenTrackRef.current = null;
+    setCallScreenTrack(null);
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     remoteStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
@@ -9212,6 +8789,8 @@ export default function App() {
     callFacingRef.current = "user";
     setCallSmall(false);
     setRemoteCameraOff(false);
+    setRemoteMuted(false);
+    setRemoteSharing(false);
   };
 
   const sendCallSignal = async (
@@ -9250,10 +8829,7 @@ export default function App() {
     }
 
     const endedCalls = endedCallsRef.current;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: mode === "video" ? { ...CALL_VIDEO, facingMode: "user" } : false,
-    });
+    const stream = await openCallMedia({ audio: true, video: mode === "video" ? { ...CALL_VIDEO, facingMode: "user" } : undefined }, !onPhoneLayout());
 
     if (endedCalls !== endedCallsRef.current) {
       stream.getTracks().forEach((track) => track.stop());
@@ -9278,7 +8854,7 @@ export default function App() {
     const stream = await ensureLocalCallStream(mode);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
-    // Tells whether the camera is on. Versions before 1.1.61 take no notice.
+    // Tells what is on. Versions before 1.1.61 take no notice, and some later ones only know of the camera.
     const stateChannel = pc.createDataChannel("state", { negotiated: true, id: 1 });
     callStateChannelRef.current = stateChannel;
     stateChannel.onopen = sendCallState;
@@ -9288,7 +8864,10 @@ export default function App() {
     };
     stateChannel.onmessage = (event) => {
       try {
-        setRemoteCameraOff(JSON.parse(String(event.data)).camera === false);
+        const state = JSON.parse(String(event.data));
+        setRemoteCameraOff(state.camera === false);
+        setRemoteMuted(state.muted === true);
+        setRemoteSharing(state.screen === true);
       } catch {
         // Something newer than this version knows.
       }
@@ -9355,8 +8934,12 @@ export default function App() {
     const channel = callStateChannelRef.current;
     if (channel?.readyState !== "open") return;
     const camera = localStreamRef.current?.getVideoTracks()[0];
-    // In the background a phone takes the camera away.
-    channel.send(JSON.stringify({ camera: Boolean(camera?.enabled) && document.visibilityState !== "hidden" }));
+    const microphone = localStreamRef.current?.getAudioTracks()[0];
+    const screen = Boolean(callScreenTrackRef.current);
+    // In the background a phone takes the camera away. A computer keeps it on.
+    const resting = document.visibilityState === "hidden" && (isPhoneApp || onTouchScreen());
+    // "camera" is true for a shared screen as well, so that older versions show it.
+    channel.send(JSON.stringify({ camera: screen || (Boolean(camera?.enabled) && !resting), muted: microphone?.enabled === false, screen }));
   };
 
   /** Offers the connection anew in the middle of a call, for a camera that has come on or for another way to the other side. */
@@ -9749,6 +9332,18 @@ export default function App() {
     setCallMuted(nextMuted);
   };
 
+  /** What the other side sees: the camera, the own screen or nothing. */
+  const sendPicture = async (track: MediaStreamTrack | null) => {
+    const pc = peerConnectionRef.current;
+    if (!pc) return;
+    const sending = pc.getTransceivers().find((one) => one.receiver.track.kind === "video" && one.direction.includes("send"));
+    if (sending) return sending.sender.replaceTrack(track);
+    if (!track || !localStreamRef.current) return;
+    // The same stream as the sound: older versions show and play only the newest stream.
+    pc.addTrack(track, localStreamRef.current);
+    await offerAgain(pc);
+  };
+
   /** Switches to the other camera, or one on in a voice call. */
   const openCallCamera = async (facing: "user" | "environment") => {
     const stream = localStreamRef.current;
@@ -9757,7 +9352,7 @@ export default function App() {
     const endedCalls = endedCallsRef.current;
     const before = stream.getVideoTracks()[0];
     const open = async (wanted: "user" | "environment") =>
-      (await navigator.mediaDevices.getUserMedia({ video: { ...CALL_VIDEO, facingMode: wanted } })).getVideoTracks()[0];
+      (await openCallMedia({ video: { ...CALL_VIDEO, facingMode: wanted } }, !onPhoneLayout())).getVideoTracks()[0];
     try {
       before?.stop(); // many phones open only one camera at a time
       let shown = facing;
@@ -9777,19 +9372,12 @@ export default function App() {
       callModeRef.current = "video";
       setLocalStreamVersion((value) => value + 1);
 
-      const pc = peerConnectionRef.current;
-      const sender = before && pc?.getSenders().find((one) => one.track === before);
-      if (sender) await sender.replaceTrack(track);
-      else if (pc) {
-        // The same stream as the sound: older versions show and play only the newest stream.
-        pc.addTrack(track, stream);
-        await offerAgain(pc);
-      }
+      // While the screen is shared, the camera waits until that is over.
+      if (!callScreenTrackRef.current) await sendPicture(track);
     } catch (error) {
       console.error(error);
       if (endedCalls !== endedCallsRef.current) return;
-      setCallError(t("The camera could not be opened."));
-      window.setTimeout(() => endedCalls === endedCallsRef.current && setCallError(""), 4000);
+      showCallProblem(t("The camera could not be opened."));
     } finally {
       openingCameraRef.current = false;
     }
@@ -9800,7 +9388,7 @@ export default function App() {
     const stream = localStreamRef.current;
     if (!stream?.getTracks().includes(before)) return;
     const endedCalls = endedCallsRef.current;
-    const track = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0];
+    const track = (await openCallMedia({ audio: true }, !onPhoneLayout())).getAudioTracks()[0];
     if (endedCalls !== endedCallsRef.current || !stream.getTracks().includes(before)) return track.stop();
     track.enabled = before.enabled;
     stream.removeTrack(before);
@@ -9838,6 +9426,66 @@ export default function App() {
       track.enabled = !nextOff;
     });
     setCallCameraOff(nextOff);
+  };
+
+  const chooseCallDevice = async (kind: CallDeviceKind, id: string) => {
+    rememberDevice(kind, id);
+    if (kind === "audiooutput") return playOnChosenSpeaker(remoteAudioRef.current);
+    const track = localStreamRef.current?.getTracks().find((one) => one.kind === (kind === "audioinput" ? "audio" : "video"));
+    if (kind === "videoinput") {
+      if (!callCameraOff) return openCallCamera(callFacingRef.current);
+      track?.stop(); // the camera button opens the new one
+      return;
+    }
+    if (!track) return;
+    try {
+      await reopenMicrophone(track);
+      track.stop();
+    } catch (error) {
+      console.error(error);
+      showCallProblem(t("The microphone could not be opened."));
+    }
+  };
+
+  const showCallProblem = (problem: string) => {
+    const endedCalls = endedCallsRef.current;
+    setCallError(problem);
+    window.setTimeout(() => endedCalls === endedCallsRef.current && setCallError(""), 4000);
+  };
+
+  /** `source` is what was chosen in the desktop app. A browser asks by itself. */
+  const shareCallScreen = async (source?: string) => {
+    const endedCalls = endedCallsRef.current;
+    let track: MediaStreamTrack;
+    try {
+      track = await askForScreen(source);
+    } catch (error) {
+      // Closing the browser's window without a choice is no fault.
+      if ((error as DOMException)?.name !== "NotAllowedError" && endedCalls === endedCallsRef.current) showCallProblem(t("The screen could not be shared."));
+      console.warn("The screen is not shared", error);
+      return;
+    }
+    if (endedCalls !== endedCallsRef.current || callScreenTrackRef.current) return track.stop();
+    callScreenTrackRef.current = track;
+    setCallScreenTrack(track);
+    // The shared window was closed, or the browser's own "Stop sharing" was pressed.
+    track.addEventListener("ended", () => void stopSharingScreen(track));
+    try {
+      await sendPicture(track);
+    } catch (error) {
+      console.error(error);
+      if (endedCalls !== endedCallsRef.current) return;
+      await stopSharingScreen(track);
+      showCallProblem(t("The screen could not be shared."));
+    }
+  };
+
+  const stopSharingScreen = async (track = callScreenTrackRef.current) => {
+    if (!track || track !== callScreenTrackRef.current) return;
+    track.stop();
+    callScreenTrackRef.current = null;
+    setCallScreenTrack(null);
+    await sendPicture(localStreamRef.current?.getVideoTracks()[0] || null).catch((error) => console.error(error));
   };
 
   const removeOwnReaction = async (messageId: string) => {
@@ -10026,12 +9674,6 @@ export default function App() {
     });
     editingPhotoRef.current = true;
     setScreenshotImage(source);
-    setScreenshotBaseImage(source);
-    setScreenshotHistory([]);
-    setScreenshotCrop(null);
-    setScreenshotTool("pen");
-    setScreenshotEditorOpen(true);
-    setScreenshotStatus(t("Draw on the photo, then paste it into the composer to send it."));
   };
 
   const pendingUploadsForActiveConversation = useMemo(
@@ -10555,8 +10197,8 @@ export default function App() {
 
         .elelany-lato .message-copy::selection,
         .elelany-lato .message-copy *::selection {
-          background: color-mix(in srgb, var(--accent-200) 72%, #ffffff);
-          color: #0f172a;
+          background: color-mix(in srgb, var(--accent-200) 72%, rgb(var(--surface)));
+          color: rgb(var(--slate-900));
         }
 
         .elelany-lato .message-copy img,
@@ -10645,7 +10287,7 @@ export default function App() {
         }
 
         .elelany-lato .composer-toolbar .rich-editor-active {
-          background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
           color: var(--accent-700) !important;
           box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
         }
@@ -10654,7 +10296,7 @@ export default function App() {
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .composer-toolbar .rich-editor-tool:hover,
           .elelany-lato .composer-toolbar .composer-media-tool:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
             color: var(--accent-700) !important;
             box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08) !important;
           }
@@ -10671,9 +10313,9 @@ export default function App() {
           transform: translateX(-50%) translateY(4px);
           white-space: nowrap;
           border-radius: 999px;
-          border: 1px solid color-mix(in srgb, var(--accent-100) 75%, white);
-          background: rgba(255,255,255,0.96);
-          color: #334155;
+          border: 1px solid color-mix(in srgb, var(--accent-100) 75%, rgb(var(--surface)));
+          background: rgb(var(--surface) / 0.96);
+          color: rgb(var(--slate-700));
           box-shadow: 0 12px 30px rgba(15,23,42,0.14);
           padding: 6px 10px;
           font-size: 12px;
@@ -10700,13 +10342,13 @@ export default function App() {
         }
 
         .elelany-lato .rich-editor-popover {
-          border-color: color-mix(in srgb, var(--accent-100) 82%, white) !important;
-          box-shadow: 0 24px 68px rgba(15,23,42,0.16), 0 0 0 1px rgba(255,255,255,0.78) inset !important;
+          border-color: color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
+          box-shadow: 0 24px 68px rgba(15,23,42,0.16), 0 0 0 1px rgb(var(--surface) / 0.78) inset !important;
         }
 
         .elelany-lato .rich-editor-popover-header {
-          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 92%, white), rgba(255,255,255,0.96), #fff7ed) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 55%, white) !important;
+          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 92%, rgb(var(--surface))), rgb(var(--surface) / 0.96), rgb(var(--orange-50))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 55%, rgb(var(--surface))) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
@@ -10714,15 +10356,15 @@ export default function App() {
           .elelany-lato .rich-editor-popover-close:hover,
           .elelany-lato .rich-editor-size-choice:hover,
           .elelany-lato .rich-editor-mode-choice:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-            border-color: color-mix(in srgb, var(--accent-100) 92%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 72%, rgb(var(--surface))) !important;
+            border-color: color-mix(in srgb, var(--accent-100) 92%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .rich-editor-popover-body {
           background:
             radial-gradient(circle at top left, color-mix(in srgb, var(--accent-50) 70%, transparent), transparent 38%),
-            linear-gradient(180deg, rgba(255,255,255,0.98), rgba(248,250,252,0.92)) !important;
+            linear-gradient(180deg, rgb(var(--surface) / 0.98), rgb(var(--slate-50) / 0.92)) !important;
         }
 
         .elelany-lato .rich-editor-swatch-grid {
@@ -10731,23 +10373,23 @@ export default function App() {
 
         .elelany-lato .rich-editor-swatch-card {
           background:
-            linear-gradient(145deg, rgba(255,255,255,0.9), rgba(255,255,255,0.42)),
+            linear-gradient(145deg, rgb(var(--surface) / 0.9), rgb(var(--surface) / 0.42)),
             var(--swatch-color) !important;
-          border-color: rgba(255,255,255,0.78) !important;
-          box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255,255,255,0.65) !important;
+          border-color: rgb(var(--surface) / 0.78) !important;
+          box-shadow: 0 10px 24px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgb(var(--surface) / 0.65) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .rich-editor-swatch-card:hover {
             transform: translateY(-2px) scale(1.02);
-            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, white) !important;
+            box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14), 0 0 0 3px color-mix(in srgb, var(--accent-100) 70%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .rich-editor-swatch-sample {
-          background: rgba(255,255,255,0.78);
-          color: #0f172a;
-          box-shadow: inset 0 0 0 1px rgba(255,255,255,0.65);
+          background: rgb(var(--surface) / 0.78);
+          color: rgb(var(--slate-900));
+          box-shadow: inset 0 0 0 1px rgb(var(--surface) / 0.65);
         }
 
 
@@ -10769,11 +10411,11 @@ export default function App() {
           gap: 2px;
           overflow: hidden;
           border-radius: 14px;
-          border: 1px solid rgba(255,255,255,0.9);
+          border: 1px solid rgb(var(--surface) / 0.9);
           background:
-            radial-gradient(circle at 28% 18%, rgba(255,255,255,0.96), rgba(255,255,255,0.50) 38%, transparent 64%),
-            linear-gradient(145deg, color-mix(in srgb, var(--swatch-color) 20%, white), rgba(255,255,255,0.94));
-          box-shadow: 0 7px 16px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.9);
+            radial-gradient(circle at 28% 18%, rgb(var(--surface) / 0.96), rgb(var(--surface) / 0.50) 38%, transparent 64%),
+            linear-gradient(145deg, color-mix(in srgb, var(--swatch-color) 20%, rgb(var(--surface))), rgb(var(--surface) / 0.94));
+          box-shadow: 0 7px 16px rgba(15,23,42,0.08), inset 0 1px 0 rgb(var(--surface) / 0.9);
           padding: 4px 3px 6px;
           text-align: center;
           transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
@@ -10794,8 +10436,8 @@ export default function App() {
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .rich-editor-palette-choice:hover {
             transform: translateY(-1px);
-            border-color: color-mix(in srgb, var(--swatch-color) 48%, white);
-            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, white);
+            border-color: color-mix(in srgb, var(--swatch-color) 48%, rgb(var(--surface)));
+            box-shadow: 0 12px 26px rgba(15,23,42,0.13), 0 0 0 2px color-mix(in srgb, var(--swatch-color) 18%, rgb(var(--surface)));
           }
         }
 
@@ -10808,9 +10450,9 @@ export default function App() {
           justify-content: center;
           overflow: hidden;
           border-radius: 999px;
-          border: 1.5px solid rgba(255,255,255,0.96);
-          color: #0f172a;
-          box-shadow: 0 4px 9px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.6);
+          border: 1.5px solid rgb(var(--surface) / 0.96);
+          color: rgb(var(--slate-900));
+          box-shadow: 0 4px 9px rgba(15,23,42,0.12), inset 0 1px 0 rgb(var(--surface) / 0.6);
           font-size: 8px;
           font-weight: 950;
         }
@@ -10819,7 +10461,7 @@ export default function App() {
           content: "";
           position: absolute;
           inset: 0;
-          background: radial-gradient(circle at 28% 24%, rgba(255,255,255,0.88), transparent 34%);
+          background: radial-gradient(circle at 28% 24%, rgb(var(--surface) / 0.88), transparent 34%);
           pointer-events: none;
         }
 
@@ -10827,9 +10469,9 @@ export default function App() {
           position: relative;
           z-index: 1;
           border-radius: 5px;
-          background: rgba(255,255,255,0.72);
+          background: rgb(var(--surface) / 0.72);
           padding: 0 1px;
-          color: #334155;
+          color: rgb(var(--slate-700));
           line-height: 1.1;
         }
 
@@ -10841,7 +10483,7 @@ export default function App() {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          color: #475569;
+          color: rgb(var(--slate-600));
           font-size: 7.5px;
           font-weight: 900;
           letter-spacing: -0.02em;
@@ -10904,8 +10546,8 @@ export default function App() {
           align-items: center !important;
           justify-content: center !important;
           border-radius: 5px !important;
-          background: rgba(255,255,255,0.82) !important;
-          color: #0f172a !important;
+          background: rgb(var(--surface) / 0.82) !important;
+          color: rgb(var(--slate-900)) !important;
           font-size: 9px !important;
           font-weight: 950 !important;
           line-height: 1 !important;
@@ -10918,12 +10560,12 @@ export default function App() {
         }
 
         .elelany-lato .rich-editor-reset-card {
-          background: linear-gradient(135deg, rgba(255,255,255,0.98), color-mix(in srgb, var(--accent-50) 68%, white)) !important;
+          background: linear-gradient(135deg, rgb(var(--surface) / 0.98), color-mix(in srgb, var(--accent-50) 68%, rgb(var(--surface)))) !important;
         }
 
         .elelany-lato .rich-editor-mode-selected {
-          background-color: color-mix(in srgb, var(--accent-50) 72%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-200) 76%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 72%, rgb(var(--surface))) !important;
+          border-color: color-mix(in srgb, var(--accent-200) 76%, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .rich-editor-reset-label,
@@ -10980,7 +10622,7 @@ export default function App() {
         .elelany-lato .rich-editor-swatch-card:focus-visible,
         .elelany-lato .rich-editor-swatch:focus-visible {
           transform: translateY(-1px) !important;
-          box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+          box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
           outline: none !important;
         }
 
@@ -10989,7 +10631,7 @@ export default function App() {
           .elelany-lato .rich-editor-swatch-card:hover,
           .elelany-lato .rich-editor-swatch:hover {
             transform: translateY(-1px) !important;
-            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, white) !important;
+            box-shadow: 0 5px 12px rgba(15,23,42,0.16), 0 0 0 3px color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
             outline: none !important;
           }
         }
@@ -11003,49 +10645,43 @@ export default function App() {
         }
 
         .elelany-lato .composer-action-banner {
-          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 86%, white), rgba(255,255,255,0.96)) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 82%, white) !important;
-          color: #475569 !important;
-          box-shadow: 0 12px 34px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.76);
+          background: linear-gradient(135deg, color-mix(in srgb, var(--accent-50) 86%, rgb(var(--surface))), rgb(var(--surface) / 0.96)) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 82%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
+          box-shadow: 0 12px 34px rgba(15,23,42,0.08), inset 0 1px 0 rgb(var(--surface) / 0.76);
         }
 
         .elelany-lato .composer-action-banner-title {
-          color: #334155 !important;
+          color: rgb(var(--slate-700)) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .composer-action-banner-close:hover {
-            background-color: color-mix(in srgb, var(--accent-100) 62%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-100) 62%, rgb(var(--surface))) !important;
           }
         }
 
         .elelany-lato .message-forward-dialog {
-          background: linear-gradient(145deg, #ffffff, color-mix(in srgb, var(--accent-50) 70%, white)) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 84%, white) !important;
-          color: #475569 !important;
+          background: linear-gradient(145deg, rgb(var(--surface)), color-mix(in srgb, var(--accent-50) 70%, rgb(var(--surface)))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 84%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
         }
 
         .elelany-lato .message-forward-preview {
-          background-color: color-mix(in srgb, var(--accent-50) 78%, white) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 76%, white) !important;
-          color: #475569 !important;
+          background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 76%, rgb(var(--surface))) !important;
+          color: rgb(var(--slate-600)) !important;
         }
 
         .elelany-lato .message-forward-chat {
-          border-color: color-mix(in srgb, var(--accent-100) 64%, #e2e8f0) !important;
+          border-color: color-mix(in srgb, var(--accent-100) 64%, rgb(var(--slate-200))) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato .message-forward-chat:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 76%, white) !important;
-            border-color: color-mix(in srgb, var(--accent-200) 86%, white) !important;
+            background-color: color-mix(in srgb, var(--accent-50) 76%, rgb(var(--surface))) !important;
+            border-color: color-mix(in srgb, var(--accent-200) 86%, rgb(var(--surface))) !important;
           }
-        }
-
-        .elelany-lato .screenshot-editor-canvas {
-          touch-action: none;
-          cursor: crosshair;
-          image-rendering: auto;
         }
 
         .elelany-lato img[data-twemoji="true"],
@@ -11184,37 +10820,37 @@ export default function App() {
 
         .elelany-lato.app-bg,
         .elelany-lato .app-bg {
-          background: #f8fafc !important;
+          background: rgb(var(--page)) !important;
           transition: background 0.24s ease;
         }
 
         .elelany-lato.app-bg > div {
           /* Same gray as the sidebar, so the floating message card sits on one
              even gray ground. */
-          background: #f4f4f4 !important;
+          background: rgb(var(--ground)) !important;
           transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
         }
 
         .elelany-lato:not(.accent-effect-plain) .mine-message-bubble {
           background:
             linear-gradient(135deg,
-              color-mix(in srgb, var(--app-gradient-a) 76%, white),
-              color-mix(in srgb, var(--app-gradient-b) 58%, white),
-              color-mix(in srgb, var(--app-gradient-c) 62%, white)
+              color-mix(in srgb, var(--app-gradient-a) 76%, rgb(var(--surface))),
+              color-mix(in srgb, var(--app-gradient-b) 58%, rgb(var(--surface))),
+              color-mix(in srgb, var(--app-gradient-c) 62%, rgb(var(--surface)))
             ) !important;
-          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, white) !important;
+          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, rgb(var(--surface))) !important;
           box-shadow: 0 4px 14px rgba(15, 23, 42, 0.055) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .other-message-bubble {
-          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, white) !important;
+          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, rgb(var(--surface))) !important;
           /* Received bubbles: a very light gray instead of white. */
-          background: #fafbfc !important;
+          background: rgb(var(--bubble)) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-surface {
-          background: #ffffff !important;
-          border-color: #e5e7eb !important;
+          background: rgb(var(--surface)) !important;
+          border-color: rgb(var(--frame)) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar {
@@ -11224,30 +10860,30 @@ export default function App() {
         }
 
         .elelany-lato:not(.accent-effect-plain) .composer-toolbar button[data-open="true"] {
-          background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+          background: color-mix(in srgb, var(--app-gradient-b) 38%, rgb(var(--surface))) !important;
           color: var(--accent-700) !important;
         }
 
         @media (hover: hover) and (pointer: fine) {
           .elelany-lato:not(.accent-effect-plain) .composer-toolbar button:hover {
-            background: color-mix(in srgb, var(--app-gradient-b) 38%, white) !important;
+            background: color-mix(in srgb, var(--app-gradient-b) 38%, rgb(var(--surface))) !important;
             color: var(--accent-700) !important;
           }
         }
 
         .elelany-lato:not(.accent-effect-plain) .activity-message-highlight {
-          outline-color: color-mix(in srgb, var(--app-gradient-b) 72%, white) !important;
+          outline-color: color-mix(in srgb, var(--app-gradient-b) 72%, rgb(var(--surface))) !important;
           box-shadow:
-            0 0 0 13px color-mix(in srgb, var(--app-gradient-a) 66%, white),
+            0 0 0 13px color-mix(in srgb, var(--app-gradient-a) 66%, rgb(var(--surface))),
             0 18px 42px rgba(15, 23, 42, 0.20) !important;
         }
 
         .elelany-lato .message-flow-surface {
-          background-color: #fffaf5 !important;
+          background-color: rgb(var(--surface)) !important;
         }
 
         .elelany-lato .message-flow-surface {
-          background: #ffffff !important;
+          background: rgb(var(--surface)) !important;
           background-image: none !important;
         }
 
@@ -11301,7 +10937,7 @@ export default function App() {
         }
 
         .elelany-lato .bg-emerald-50\/90 {
-          background-color: color-mix(in srgb, var(--accent-50) 90%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 90%, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .active-chat-row {
@@ -11330,10 +10966,10 @@ export default function App() {
         }
 
         .elelany-lato .message-copy {
-          color: #334155;
+          color: rgb(var(--slate-700));
         }
         .elelany-lato .mine-message-bubble {
-          background-color: color-mix(in srgb, var(--accent-50) 55%, white) !important;
+          background-color: color-mix(in srgb, var(--accent-50) 55%, rgb(var(--surface))) !important;
           border-color: transparent !important;
           border-width: 0 !important;
           box-shadow: 0 1px 2px rgb(15 23 42 / 0.045) !important;
@@ -11342,13 +10978,13 @@ export default function App() {
         .elelany-lato .other-message-bubble {
           border-color: var(--accent-50) !important;
           /* Received bubbles: a very light gray instead of white. */
-          background-color: #fafbfc !important;
+          background-color: rgb(var(--bubble)) !important;
         }
 
         .elelany-lato .composer-surface {
-          background-color: #ffffff !important;
+          background-color: rgb(var(--surface)) !important;
           /* Very thin, very light gray frame with little rounded corners. */
-          border: 1px solid #e5e7eb !important;
+          border: 1px solid rgb(var(--frame)) !important;
           border-radius: 12px !important;
         }
 
@@ -11487,7 +11123,7 @@ export default function App() {
           outline: 4px solid color-mix(in srgb, var(--accent-400) 86%, #ffffff) !important;
           outline-offset: 7px !important;
           box-shadow:
-            0 0 0 13px color-mix(in srgb, var(--accent-100) 78%, white),
+            0 0 0 13px color-mix(in srgb, var(--accent-100) 78%, rgb(var(--surface))),
             0 18px 42px rgba(15, 23, 42, 0.22) !important;
           animation: elelany-activity-pulse 1.05s ease-in-out 5;
         }
@@ -11503,6 +11139,22 @@ export default function App() {
           }
         }
 
+        /* On dark ground the mix with the surface would leave hardly any colour. */
+        [data-theme="dark"] .elelany-lato .mine-message-bubble {
+          background: var(--accent-100) !important;
+        }
+
+        [data-theme="dark"] .elelany-lato:not(.accent-effect-plain) .mine-message-bubble {
+          background: linear-gradient(135deg, var(--app-gradient-a), var(--app-gradient-b), var(--app-gradient-c)) !important;
+          border-color: transparent !important;
+        }
+
+        /* Words in the message box keep the colour that is sent. Here they only look lighter, as in messageColorsOnDark. */
+        [data-theme="dark"] .composer-copy [style*="background-color: rgb"] {
+          color: #1f2937;
+        }
+        ${COMPOSER_COLORS_ON_DARK}
+
       `}</style>
 
       <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
@@ -11510,9 +11162,9 @@ export default function App() {
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
           the composer up too far. */}
-      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-[#f4f4f4] [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
+      <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-ground [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
-          className={`group/list relative shrink-0 overflow-hidden bg-[#f4f4f4] md:flex ${
+          className={`group/list relative shrink-0 overflow-hidden bg-ground md:flex ${
             mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
           }`}
           style={{ width: `${sidebarWidth}px` }}
@@ -11952,7 +11604,7 @@ export default function App() {
                                 {unread ? (
                                   <span
                                     className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold text-white"
-                                    style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "#cbd5e1" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
+                                    style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "rgb(var(--slate-300))" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
                                   >{unreadCount}</span>
                                 ) : null}
                               </div>
@@ -12147,7 +11799,7 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className="relative bg-[#f4f4f4] p-4 max-md:p-0">
+          <div className="relative bg-ground p-4 max-md:p-0">
             <button
               type="button"
               className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
@@ -12219,6 +11871,7 @@ export default function App() {
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-5">
                 <LanguageSetting />
+                <AppearanceSetting />
 
                 <div className="mb-4">
                   <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Theme color")}</div>
@@ -12249,7 +11902,7 @@ export default function App() {
                         onClick={() => setAccentEffect(effect.id)}
                         title={t(effect.helper)}
                       >
-                        <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: effect.swatch }} />
+                        <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }} />
                         <span className="min-w-0">
                           <span className="block truncate text-[13px] font-bold text-slate-700">{t(effect.label)}</span>
                           <span className="block truncate text-[11px] text-slate-500">{t(effect.helper)}</span>
@@ -12501,7 +12154,7 @@ export default function App() {
           />
         </aside>
 
-        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#ffffff] md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
+        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
           {/* Nothing selected: a clean prompt instead of an empty chat frame. */}
           {!activeConversation ? (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white px-8 text-center">
@@ -13103,7 +12756,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={!activeConversation}
-                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotEditorOpen ? "rich-editor-active" : ""}`}
+                      className={`rich-editor-tool inline-flex max-md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-white/80 hover:text-slate-950 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${screenshotImage ? "rich-editor-active" : ""}`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setRichTextToolbarMenuOpen(false);
@@ -13112,7 +12765,7 @@ export default function App() {
                         void openScreenshotCapture();
                       }}
                       aria-label={t("Screenshot")}
-                      title={nativeScreenSnipAvailable ? t("Screenshot") : t("Screenshot")}
+                      title={t("Screenshot")}
                     >
                       <RichScreenshotIcon />
                     </button>
@@ -13783,8 +13436,8 @@ export default function App() {
             problem={callError}
             reconnecting={callReconnecting}
             since={callSince}
-            myTrack={(!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
-            mirrored={callFacing === "user"}
+            myTrack={callScreenTrack || (!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
+            mirrored={callFacing === "user" && !callScreenTrack}
             theirTrack={(!remoteCameraOff && remoteStreamRef.current?.getVideoTracks()[0]) || null}
             muted={callMuted}
             sound={callOnPhone.sound}
@@ -13799,353 +13452,52 @@ export default function App() {
             onSound={(id) => void callOnPhone.chooseSound(id)}
           />
         ) : callStatus !== "idle" ? (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 max-md:pb-[max(16px,env(safe-area-inset-bottom))] max-md:pt-[max(16px,env(safe-area-inset-top))]">
-            {/* The pictures get what the screen leaves, and show the upper part, where the face is. A phone's camera is upright, and
-                its picture used to push the buttons off the screen. */}
-            <div className="grid max-h-full w-full max-w-[760px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[28px] bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <div className="min-w-0">
-                  <div className="truncate text-[18px] font-bold text-slate-900">
-                    {callMode === "video" ? t("Video call") : t("Voice call")} · {callRemoteName || callConversation?.title || "Elelany"}
-                  </div>
-                  <div className="truncate text-[14px] text-slate-500">
-                    {callStatus === "calling"
-                      ? t("Calling…")
-                      : callStatus === "ringing"
-                        ? t("Incoming call")
-                        : callStatus === "connecting"
-                          ? t("Connecting…")
-                          : t("In call")}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => endCall(true)}
-                  className="ml-3 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200"
-                  aria-label={t("Close call")}
-                >
-                  ✕
-                </button>
-              </div>
-
-              <div className="min-h-0 bg-slate-950 p-4">
-                <div className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-1 gap-3 md:grid-cols-2">
-                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
-                    {callMode === "video" && remoteStreamRef.current ? (
-                      <video ref={remoteVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
-                    ) : (
-                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
-                        <AvatarCircle imageUrl={null} label={callRemoteName || t("User")} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">{callRemoteName || t("Waiting for user")}</div>
-                        <div className="text-[13px] text-white/60">
-                          {callStatus === "in-call" ? t("Audio connected") : callStatus === "ringing" ? t("Waiting for your answer") : t("Waiting for answer")}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      {t("Remote")}
-                    </div>
-                  </div>
-
-                  <div className="relative flex items-center justify-center overflow-hidden rounded-3xl bg-slate-800">
-                    {callMode === "video" && localStreamRef.current && !callCameraOff ? (
-                      <video ref={localVideoRef} autoPlay muted playsInline poster={EMPTY_POSTER} className="h-full min-h-[220px] w-full object-cover object-[50%_30%]" />
-                    ) : (
-                      <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 text-white">
-                        <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" online showPresence />
-                        <div className="text-[17px] font-semibold">{t("You")}</div>
-                        <div className="text-[13px] text-white/60">{callMuted ? t("Microphone muted") : callMode === "voice" ? t("Voice only") : t("Your camera is off")}</div>
-                      </div>
-                    )}
-
-                    <div className="absolute left-3 top-3 rounded-full bg-black/35 px-2 py-1 text-[12px] font-semibold text-white/80">
-                      {t("You")}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {callError ? (
-                <div className="border-t border-rose-100 bg-rose-50 px-5 py-3 text-[14px] font-medium text-rose-600">
-                  {callError}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center justify-center gap-3 px-5 py-4">
-                {callStatus === "ringing" ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={acceptCall}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-emerald-600"
-                    >
-                      <CallPhoneIcon /> {t("Accept")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => endCall(true)}
-                      className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
-                    >
-                      {t("Decline")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={toggleCallMute}
-                      className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-[14px] font-bold transition ${
-                        callMuted ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      <CallMicIcon muted={callMuted} /> {callMuted ? t("Unmute") : t("Mute")}
-                    </button>
-
-                    {callMode === "video" ? (
-                      <button
-                        type="button"
-                        onClick={toggleCallCamera}
-                        className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-[14px] font-bold transition ${
-                          callCameraOff ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                        }`}
-                      >
-                        <CallVideoIcon /> {callCameraOff ? t("Camera on") : t("Camera off")}
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => endCall(true)}
-                      className="rounded-2xl bg-rose-500 px-5 py-3 text-[15px] font-bold text-white transition hover:bg-rose-600"
-                    >
-                      {t("End call")}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
+          <CallWindow
+            status={callStatus}
+            video={callMode === "video"}
+            name={callRemoteName || callConversation?.title || "Elelany"}
+            picture={getAvatarUrl(conversations.find((item) => item.conversation.id === callConversation?.id)?.otherUser)}
+            problem={callError}
+            reconnecting={callReconnecting}
+            since={callSince}
+            myTrack={(!callCameraOff && localStreamRef.current?.getVideoTracks()[0]) || null}
+            myMicrophone={localStreamRef.current?.getAudioTracks()[0] || null}
+            myScreen={callScreenTrack}
+            theirTrack={(!remoteCameraOff && remoteStreamRef.current?.getVideoTracks()[0]) || null}
+            theyShare={remoteSharing}
+            theyAreMuted={remoteMuted}
+            muted={callMuted}
+            small={callSmall}
+            onSmall={setCallSmall}
+            onAccept={() => void acceptCall()}
+            onEnd={() => void endCall(true)}
+            onMute={toggleCallMute}
+            onCamera={toggleCallCamera}
+            onDevice={(kind, id) => void chooseCallDevice(kind, id)}
+            onShare={(source) => void shareCallScreen(source)}
+            onStopSharing={() => void stopSharingScreen()}
+          />
         ) : null}
 
-
-        {screenshotSnippingActive ? (
-          <div className="screenshot-window-snipper fixed inset-0 z-[95] select-none overflow-hidden bg-slate-950/90">
-            <div className="pointer-events-none absolute left-1/2 top-5 z-20 -translate-x-1/2 rounded-2xl border border-orange-100 bg-white/95 px-5 py-3 text-center shadow-2xl backdrop-blur">
-              <div className="text-[15px] font-black text-slate-900">{t("Drag to select screenshot area")}</div>
-              <div className="mt-0.5 text-[12px] font-semibold text-slate-500">{t("You can select anywhere from the captured screen preview. Release to open Paint editor. Press Esc to cancel.")}</div>
-            </div>
-            <button
-              type="button"
-              className="absolute right-5 top-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/95 text-slate-500 shadow-xl transition hover:bg-orange-50 hover:text-slate-900"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={cancelScreenshotSnip}
-              aria-label={t("Cancel screenshot selection")}
-            >
-              ✕
-            </button>
-            <div className="absolute inset-0 flex items-center justify-center p-3">
-              {screenshotSnipSourceImage ? (
-                <div
-                  ref={screenshotSnipStageRef}
-                  className="relative inline-block cursor-crosshair overflow-hidden rounded-[18px] border border-white/25 bg-slate-900 shadow-2xl"
-                  onPointerDown={handleScreenshotSnipPointerDown}
-                  onPointerMove={handleScreenshotSnipPointerMove}
-                  onPointerUp={handleScreenshotSnipPointerUp}
-                  onPointerCancel={handleScreenshotSnipPointerUp}
-                >
-                  <img
-                    src={screenshotSnipSourceImage}
-                    alt={t("Captured screen preview")}
-                    draggable={false}
-                    className="block max-h-[calc(100vh-24px)] max-w-[calc(100vw-24px)] select-none object-contain"
-                  />
-                  {screenshotSnipRect && screenshotSnipRect.width > 0 && screenshotSnipRect.height > 0 ? (
-                    <div
-                      className="pointer-events-none absolute rounded-[14px] border-2 border-orange-300 bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]"
-                      style={{
-                        left: screenshotSnipRect.x,
-                        top: screenshotSnipRect.y,
-                        width: screenshotSnipRect.width,
-                        height: screenshotSnipRect.height,
-                      }}
-                    >
-                      <div className="absolute -top-8 left-0 rounded-full bg-orange-300 px-3 py-1 text-[12px] font-black text-white shadow-lg">
-                        {Math.round(screenshotSnipRect.width)} × {Math.round(screenshotSnipRect.height)}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="rounded-3xl border border-orange-100 bg-white/95 px-6 py-5 text-center shadow-2xl">
-                  <div className="text-[15px] font-black text-slate-900">{t("Preparing screenshot preview…")}</div>
-                  <div className="mt-1 text-[13px] font-semibold text-slate-500">{t("Choose Entire Screen if the system asks for permission.")}</div>
-                </div>
-              )}
-            </div>
-          </div>
+        {screenshotSnipSourceImage ? (
+          <ScreenshotAreaPicker
+            source={screenshotSnipSourceImage}
+            onPick={(picture) => {
+              setScreenshotSnipSourceImage("");
+              setScreenshotImage(picture);
+            }}
+            onCancel={() => setScreenshotSnipSourceImage("")}
+          />
         ) : null}
 
-        {screenshotEditorOpen ? (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm max-md:p-0">
-            <div className="flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[30px] max-md:h-full max-md:max-h-none max-md:rounded-none border border-orange-100 bg-white shadow-2xl">
-              <div className="flex items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 via-white to-amber-50 px-5 py-4 max-md:shrink-0 max-md:pt-[max(16px,env(safe-area-inset-top))]">
-                <div>
-                  <div className="text-[18px] font-black text-slate-900">{editingPhotoRef.current ? t("Draw on photo") : t("Screenshot Paint editor")}</div>
-                  <div className="mt-0.5 text-[13px] font-medium text-slate-500 max-md:hidden">
-                    {t("Draw, mark, crop, add text, erase, undo, then paste into the composer.")}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-orange-100 bg-white text-slate-500 shadow-sm transition hover:bg-orange-50 hover:text-slate-900"
-                  onClick={() => {
-                    setScreenshotEditorOpen(false);
-                    setScreenshotImage("");
-                    setScreenshotBaseImage("");
-                    setScreenshotHistory([]);
-                    setScreenshotCrop(null);
-                  }}
-                  aria-label={t("Close screenshot editor")}
-                >
-                  ✕
-                </button>
-              </div>
-
-              {screenshotTool !== "select" ? (
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3 max-md:shrink-0">
-                  {/* On a phone the tools are one row that scrolls sideways. */}
-                  <div className="contents max-md:flex max-md:w-full max-md:gap-2 max-md:overflow-x-auto max-md:[&>*]:shrink-0">
-                  {([
-                    ["pen", "Pen"],
-                    ["highlight", "Highlighter"],
-                    ["line", "Line"],
-                    ["rectangle", "Rectangle"],
-                    ["arrow", "Arrow"],
-                    ["text", "Text"],
-                    ["eraser", "Eraser"],
-                    ["crop", "Crop"],
-                  ] as Array<[ScreenshotEditorTool, TextKey]>).map(([tool, label]) => (
-                    <button
-                      key={tool}
-                      type="button"
-                      className={`rounded-2xl border px-3 py-2 text-[13px] font-bold transition ${screenshotTool === tool ? "border-orange-200 bg-orange-50 text-orange-700 shadow-sm" : "border-slate-100 bg-white text-slate-600 hover:bg-slate-50"}`}
-                      onClick={() => {
-                        setScreenshotTool(tool);
-                        setScreenshotCrop(null);
-                        setScreenshotStatus(tool === "text" ? t("Click on the screenshot where you want to place text.") : tool === "crop" ? t("Drag over the area you want to keep, then click Apply crop.") : t("Ready."));
-                        void renderScreenshotCanvas();
-                      }}
-                    >
-                      {t(label)}
-                    </button>
-                  ))}
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotCrop}
-                    onClick={applyScreenshotCrop}
-                  >
-                    {t("Apply crop")}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotHistory.length}
-                    onClick={undoScreenshotEdit}
-                  >
-                    {t("Undo")}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-100 bg-white px-3 py-2 text-[13px] font-bold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!screenshotBaseImage}
-                    onClick={clearScreenshotEdits}
-                  >
-                    {t("Clear edits")}
-                  </button>
-                  </div>
-
-                  <div className="ml-auto flex flex-wrap items-center gap-2 rounded-2xl max-md:ml-0 max-md:gap-1.5 border border-slate-100 bg-slate-50 px-3 py-2">
-                    <span className="text-[12px] font-black uppercase tracking-[0.14em] text-slate-400">{t("Color")}</span>
-                    {SCREENSHOT_PAINT_COLORS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={`h-6 w-6 rounded-full border shadow-sm transition ${screenshotPaintColor === color ? "scale-110 border-orange-300 ring-2 ring-orange-100" : "border-white hover:scale-105"}`}
-                        style={{ backgroundColor: color, "--swatch-color": color } as React.CSSProperties}
-                        onClick={() => setScreenshotPaintColor(color)}
-                        aria-label={t("Paint color {color}", { color })}
-                      />
-                    ))}
-                  </div>
-
-                  <label className="flex min-w-[190px] items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50 px-3 py-2 text-[13px] font-bold text-slate-600">
-                    {t("Size")}
-                    <input
-                      type="range"
-                      min="2"
-                      max="18"
-                      step="1"
-                      value={screenshotBrushSize}
-                      onChange={(event) => setScreenshotBrushSize(Number(event.target.value))}
-                      className="w-24 accent-orange-400"
-                    />
-                    <span className="w-6 text-right text-[12px] text-slate-500">{screenshotBrushSize}</span>
-                  </label>
-                </div>
-              ) : null}
-
-              <div className="min-h-[300px] flex-1 overflow-auto bg-slate-100/70 p-4 max-md:min-h-0">
-                <div className="flex min-h-[300px] items-center justify-center rounded-[24px] border border-dashed border-slate-200 bg-white/70 p-3">
-                  {screenshotImage ? (
-                    <canvas
-                      ref={screenshotCanvasRef}
-                      className="screenshot-editor-canvas max-h-[68vh] max-w-full rounded-2xl bg-white shadow-lg"
-                      style={{ cursor: screenshotTool === "text" ? "text" : screenshotTool === "eraser" ? "cell" : "crosshair" }}
-                      onPointerDown={handleScreenshotPointerDown}
-                      onPointerMove={handleScreenshotPointerMove}
-                      onPointerUp={handleScreenshotPointerUp}
-                      onPointerCancel={handleScreenshotPointerUp}
-                    />
-                  ) : (
-                    <div className="max-w-md rounded-3xl bg-white p-6 text-center shadow-sm">
-                      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-600"><RichScreenshotIcon /></div>
-                      <div className="text-[16px] font-bold text-slate-800">{t("Preparing screenshot")}</div>
-                      <div className="mt-1 text-[13px] text-slate-500">{t("Select an area from the Elelany window first.")}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 max-md:shrink-0 max-md:pb-[max(16px,env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between">
-                <div className="text-[13px] font-medium text-slate-500">{screenshotStatus || t("Ready.")}</div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  {editingPhotoRef.current ? null : (
-                  <button
-                    type="button"
-                    className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-bold text-slate-600 transition hover:bg-slate-50"
-                    onClick={openScreenshotCapture}
-                  >
-                    {t("Retake")}
-                  </button>
-                  )}
-                  <button
-                    type="button"
-                    className="rounded-2xl bg-orange-300 px-4 py-2 text-[14px] font-bold text-white transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:bg-slate-300"
-                    disabled={!screenshotImage || screenshotTool === "select"}
-                    onClick={pasteScreenshotToComposer}
-                  >
-                    {t("Paste to composer")}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+        {screenshotImage ? (
+          <ScreenshotEditor
+            source={screenshotImage}
+            isPhoto={editingPhotoRef.current}
+            onClose={() => setScreenshotImage("")}
+            onRetake={() => void openScreenshotCapture()}
+            onDone={pasteScreenshotToComposer}
+          />
         ) : null}
 
         {forwardingMessage ? (

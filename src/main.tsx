@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import InstallPrompt from "./InstallPrompt";
+import { startAppearance } from "./appearance";
 import { startLanguage } from "./language";
 import { isPhoneApp, isWebsite } from "./platform";
 import "./index.css";
@@ -29,6 +30,8 @@ if (isPhoneApp || /iPhone|iPod/.test(navigator.userAgent)) viewport.content += "
 // phone apps. Not for iPhones: they learn this with iOS 27.3, and in its beta a text
 // field stays behind the keyboard that way (webkit.org/b/259770).
 if (!isPhoneApp && onAndroid) viewport.content += ", interactive-widget=resizes-content";
+
+startAppearance();
 
 // The language first, or the app would start in English and then change.
 void startLanguage().then(() =>

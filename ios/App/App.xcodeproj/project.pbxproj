@@ -14,6 +14,7 @@
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		7A3C51E32F0D4B6100C4E1A1 /* PhoneNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3C51E22F0D4B6100C4E1A1 /* PhoneNotifications.swift */; };
+		7A3C51EB2F0D4B6100C4E1A1 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3C51EA2F0D4B6100C4E1A1 /* Appearance.swift */; };
 		7A3C51E52F0D4B6100C4E1A1 /* ring.wav in Resources */ = {isa = PBXBuildFile; fileRef = 7A3C51E42F0D4B6100C4E1A1 /* ring.wav */; };
 		7A3C51E82F0D4B6100C4E1A1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A3C51E72F0D4B6100C4E1A1 /* PrivacyInfo.xcprivacy */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
@@ -32,6 +33,7 @@
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		7A3C51E22F0D4B6100C4E1A1 /* PhoneNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNotifications.swift; sourceTree = "<group>"; };
+		7A3C51EA2F0D4B6100C4E1A1 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
 		7A3C51E42F0D4B6100C4E1A1 /* ring.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ring.wav; sourceTree = "<group>"; };
 		7A3C51E62F0D4B6100C4E1A1 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		7A3C51E72F0D4B6100C4E1A1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -77,6 +79,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				7A3C51E22F0D4B6100C4E1A1 /* PhoneNotifications.swift */,
+				7A3C51EA2F0D4B6100C4E1A1 /* Appearance.swift */,
 				7A3C51E42F0D4B6100C4E1A1 /* ring.wav */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -176,6 +179,7 @@
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				7A3C51E32F0D4B6100C4E1A1 /* PhoneNotifications.swift in Sources */,
+				7A3C51EB2F0D4B6100C4E1A1 /* Appearance.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { SystemBars, SystemBarsStyle } from "@capacitor/core";
+import { showSystemBars } from "./appearance";
 import { CallPhoneIcon } from "./callIcons";
 import { t, type TextKey } from "./language";
 import type { CallSound, SoundPlace } from "./phoneCall";
@@ -7,22 +7,22 @@ import { isPhoneApp } from "./platform";
 import { usePressOutside } from "./pressOutside";
 
 // The call on a phone, laid out like WhatsApp's: the other person fills the screen, the own picture is a small
-// tile, and the buttons lie in a bar at the bottom. Computers have a window instead (src/App.tsx).
+// tile, and the buttons lie in a bar at the bottom. Computers have src/CallWindow.tsx instead.
 
-// Until a video has its first picture, Android's web view shows a large grey play sign.
-const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
+// Until a video has its first picture, Android's web view shows a large grey play sign. An empty picture in the usual size prevents that.
+export const EMPTY_POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
 const BUTTONS_STAY_MS = 5_000;
 
-type Status = "calling" | "ringing" | "connecting" | "in-call";
+export type CallScreenStatus = "calling" | "ringing" | "connecting" | "in-call";
 
-const icon = (paths: ReactNode, className = "h-7 w-7") => (
+export const icon = (paths: ReactNode, className = "h-7 w-7") => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
     {paths}
   </svg>
 );
-const SLASH = <path d="m4 4 16 16" />;
-const MIC = <path d="M12 3.8a2.8 2.8 0 0 0-2.8 2.8v5a2.8 2.8 0 0 0 5.6 0v-5A2.8 2.8 0 0 0 12 3.8ZM5.6 10.8a6.4 6.4 0 0 0 12.8 0M12 17.2v3M8.8 20.2h6.4" />;
-const CAMERA = <path d="M6 6.5h6a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3Zm9 4 4.5-2.7a1 1 0 0 1 1.5.86v6.68a1 1 0 0 1-1.5.86L15 13.5" />;
+export const SLASH = <path d="m4 4 16 16" />;
+export const MIC = <path d="M12 3.8a2.8 2.8 0 0 0-2.8 2.8v5a2.8 2.8 0 0 0 5.6 0v-5A2.8 2.8 0 0 0 12 3.8ZM5.6 10.8a6.4 6.4 0 0 0 12.8 0M12 17.2v3M8.8 20.2h6.4" />;
+export const CAMERA = <path d="M6 6.5h6a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3Zm9 4 4.5-2.7a1 1 0 0 1 1.5.86v6.68a1 1 0 0 1-1.5.86L15 13.5" />;
 const FLIP = <path d="M4 11a8 8 0 0 1 14.2-4L20 9M20 4.5V9h-4.5M20 13a8 8 0 0 1-14.2 4L4 15M4 19.5V15h4.5" />;
 const SOUND: Record<SoundPlace["kind"], ReactNode> = {
   speaker: <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4ZM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />,
@@ -34,7 +34,7 @@ const SOUND_NAME: Record<Exclude<SoundPlace["kind"], "bluetooth">, TextKey> = { 
 const soundName = (kind: SoundPlace["kind"]) => (kind === "bluetooth" ? "Bluetooth" : t(SOUND_NAME[kind]));
 
 /** How long the talk has been going on, as 0:07 or 1:02:03. */
-function useTalkTime(since: number) {
+export function useTalkTime(since: number) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!since) return;
@@ -72,7 +72,7 @@ function Picture({ track, mirrored, whole }: { track: MediaStreamTrack; mirrored
   );
 }
 
-function Face({ picture, name, className }: { picture: string | null; name: string; className: string }) {
+export function Face({ picture, name, className }: { picture: string | null; name: string; className: string }) {
   return (
     <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 font-semibold text-white ${className}`}>
       {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : (name.trim()[0] || "?").toUpperCase()}
@@ -176,7 +176,7 @@ export function CallScreen({
   onFlip,
   onSound,
 }: {
-  status: Status;
+  status: CallScreenStatus;
   video: boolean;
   name: string;
   picture: string | null;
@@ -213,8 +213,8 @@ export function CallScreen({
   // The phone's own clock and signs above the dark screen.
   useEffect(() => {
     if (!isPhoneApp || small) return;
-    void SystemBars.setStyle({ style: SystemBarsStyle.Dark });
-    return () => void SystemBars.setStyle({ style: SystemBarsStyle.Light });
+    showSystemBars(true);
+    return () => showSystemBars();
   }, [small]);
 
   const talking = status === "in-call";
@@ -247,7 +247,7 @@ export function CallScreen({
         <span className="max-w-full truncate text-[12px] font-semibold tabular-nums">{line}</span>
       </span>
     );
-    if (miniature) return <div className="fixed inset-0 z-[90] bg-[#0f191e] text-white" data-call-screen="miniature">{inside}</div>;
+    if (miniature) return <div className="always-light-colors fixed inset-0 z-[90] bg-[#0f191e] text-white" data-call-screen="miniature">{inside}</div>;
     return (
       <div className="pointer-events-none fixed inset-0 z-50" data-call-screen="small">
         <Movable
@@ -257,7 +257,7 @@ export function CallScreen({
           low="calc(env(safe-area-inset-bottom, 0px) + 96px)"
           onTap={() => onSmall(false)}
           label={t("Back to the call")}
-          className={`pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
+          className={`always-light-colors pointer-events-auto overflow-hidden rounded-2xl bg-[#0f191e] text-white shadow-2xl ring-1 ring-black/10 ${shown ? "h-[168px] w-[104px]" : "h-[104px] w-[96px]"}`}
         >
           {inside}
         </Movable>
@@ -268,7 +268,7 @@ export function CallScreen({
   const hides = `transition duration-200 ${buttonsHidden ? "pointer-events-none opacity-0" : ""}`;
   return (
     <div
-      className="fixed inset-0 z-50 touch-manipulation select-none overflow-hidden bg-[#0f191e] text-white"
+      className="always-light-colors fixed inset-0 z-50 touch-manipulation select-none overflow-hidden bg-[#0f191e] text-white"
       data-call-screen="large"
       onClick={(event) => {
         if (buttonsHidden || (event.target as Element).closest("button")) setTouches((count) => count + 1);

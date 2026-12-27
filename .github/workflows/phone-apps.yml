@@ -83,12 +83,18 @@ jobs:
           "$adb" shell am start -W -n com.elelany.messenger/.MainActivity
           sleep 25
           "$adb" exec-out screencap -p > android.png
+          # The phone turns dark while the app is open, and the app has to follow.
+          "$adb" shell cmd uimode night yes
+          sleep 6
+          "$adb" exec-out screencap -p > android-dark.png
           "$adb" logcat -d > android.log
           "$adb" shell pidof com.elelany.messenger
           # A small copy in the log, to look at without downloading anything.
           python3 -m pip install --quiet --break-system-packages pillow
           python3 -c "from PIL import Image; i = Image.open('android.png').convert('RGB'); i.thumbnail((360, 900)); i.save('small.jpg', quality=60)"
           echo "SCREEN $(base64 -w0 small.jpg)"
+          python3 -c "from PIL import Image; i = Image.open('android-dark.png').convert('RGB'); i.thumbnail((360, 900)); i.save('small.jpg', quality=60)"
+          echo "DARK $(base64 -w0 small.jpg)"
 
       - name: Show what went wrong
         if: failure()
@@ -100,6 +106,7 @@ jobs:
           name: android-screen
           path: |
             android.png
+            android-dark.png
             android.log
             emulator.log
 
@@ -144,6 +151,12 @@ jobs:
           # A small copy in the log, to look at without downloading anything.
           sips -s format jpeg -s formatOptions 60 --resampleWidth 360 ios.png --out small.jpg > /dev/null
           echo "SCREEN $(base64 -i small.jpg | tr -d '\n')"
+          # The phone turns dark while the app is open, and the app has to follow.
+          xcrun simctl ui "$phone" appearance dark
+          sleep 6
+          xcrun simctl io "$phone" screenshot ios-dark.png
+          sips -s format jpeg -s formatOptions 60 --resampleWidth 360 ios-dark.png --out small.jpg > /dev/null
+          echo "DARK $(base64 -i small.jpg | tr -d '\n')"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -151,4 +164,5 @@ jobs:
           name: ios-screen
           path: |
             ios.png
+            ios-dark.png
             xcodebuild.log

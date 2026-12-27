@@ -36,7 +36,7 @@ function Icon({ name, filled }: { name: keyof typeof ICONS; filled?: boolean }) 
 }
 
 const TOP_BUTTON =
-  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-800 transition hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-400";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-800 transition hover:bg-shade/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-400";
 const BOTTOM_BUTTON =
   "h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 text-[15px] font-medium text-slate-800 shadow-sm transition hover:bg-slate-50";
 
@@ -272,7 +272,7 @@ export function AttachmentViewer(props: Props) {
       className="attachment-viewer fixed inset-0 z-[39] flex flex-col bg-white text-slate-900 outline-none"
     >
       <div
-        className="relative z-10 flex shrink-0 items-center gap-0.5 border-b border-slate-300 bg-[#f1f2f4] px-1 pb-1.5 pt-1.5 sm:gap-1 sm:px-3"
+        className="relative z-10 flex shrink-0 items-center gap-0.5 border-b border-slate-300 bg-[#f1f2f4] dark:bg-ground px-1 pb-1.5 pt-1.5 sm:gap-1 sm:px-3"
         // The Mac app's window buttons float over the top of the page.
         style={{ paddingTop: onMacDesktop ? 34 : "max(6px, env(safe-area-inset-top))" }}
       >
@@ -463,7 +463,7 @@ export function AttachmentViewer(props: Props) {
                 aria-current={entry.key === item.key}
                 onClick={() => setCurrentKey(entry.key)}
                 className={`h-10 shrink-0 overflow-hidden rounded-md bg-slate-100 ${entry.key === item.key ? "w-14" : "w-10 border border-slate-200"}`}
-                style={entry.key === item.key ? { boxShadow: "0 0 0 1.5px #fff, 0 0 0 3.5px var(--accent-400, #fb923c)" } : undefined}
+                style={entry.key === item.key ? { boxShadow: "0 0 0 1.5px rgb(var(--surface)), 0 0 0 3.5px var(--accent-400, #fb923c)" } : undefined}
               >
                 <Thumbnail item={entry} />
               </button>

@@ -1,7 +1,7 @@
 {
   "name": "elelany-messenger",
   "private": true,
-  "version": "1.1.65",
+  "version": "1.1.67",
   "type": "module",
   "description": "Elelany Messenger desktop app",
   "author": {
@@ -93,7 +93,7 @@
       "extendInfo": {
         "NSCameraUsageDescription": "Elelany uses your camera for video calls.",
         "NSMicrophoneUsageDescription": "Elelany uses your microphone for voice and video calls.",
-        "NSScreenCaptureUsageDescription": "Elelany needs screen recording access to take screenshots you share in chats."
+        "NSScreenCaptureUsageDescription": "Elelany needs screen recording access to take screenshots and to share your screen in calls."
       }
     },
     "dmg": {
