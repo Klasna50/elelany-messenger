@@ -1,6 +1,7 @@
 package com.elelany.messenger;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
@@ -31,6 +32,7 @@ public class MainActivity extends BridgeActivity {
 
         bridgeBuilder.addWebViewListener(new NewPageWhenItIsGone());
         registerPlugin(PhoneNotifications.class);
+        registerPlugin(PhoneCall.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
@@ -48,6 +50,19 @@ public class MainActivity extends BridgeActivity {
         Runnable drawAgain = () -> webView.evaluateJavascript(TINY_CHANGE, null);
         drawAgain.run();
         webView.postDelayed(drawAgain, 700);
+    }
+
+    /** A video call goes on in a small window above other apps, see PhoneCall. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        PhoneCall.leaving(this);
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean small, Configuration configuration) {
+        super.onPictureInPictureModeChanged(small, configuration);
+        PhoneCall.miniature(small);
     }
 
     /**
