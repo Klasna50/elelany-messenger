@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
+import type { TextKey } from "./language";
 
 export const WEB_APP_URL = "https://elelany-messenger.netlify.app";
 
@@ -7,7 +8,7 @@ export const WEB_APP_URL = "https://elelany-messenger.netlify.app";
 export const isPhoneApp = Capacitor.isNativePlatform();
 
 /** Where new versions come from, for the phone apps' settings. Both are test versions for now. Change this once they are in the stores. */
-export const phoneUpdatesText = Capacitor.getPlatform() === "ios" ? "Updates come from TestFlight." : "Test version. New ones are sent to you.";
+export const phoneUpdatesText: TextKey = Capacitor.getPlatform() === "ios" ? "Updates come from TestFlight." : "Test version. New ones are sent to you.";
 
 /** Running from the website itself. The desktop and phone apps load the same
  *  files from inside the app, at addresses nobody else can open. */

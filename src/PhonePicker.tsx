@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type SyntheticEvent } from "react";
 import { isKeyboardUp, isTyping, keyboardCover, keyboardTop, makesRoomForKeyboard } from "./keyboardSpace";
+import { t, type TextKey } from "./language";
 import { PickerIcon } from "./pickerIcons";
 
 export type PickerTab = "emojis" | "stickers" | "animated";
@@ -8,7 +9,7 @@ export type PickerItem = { id: string; label: string; src?: string; emoji?: stri
  *  their own. `hint` is what an empty section says. */
 export type PickerSection = { id: string; label: string; icon?: string; items: PickerItem[]; hint?: string };
 
-const TABS: { id: PickerTab; label: string; cell: number; picture: string }[] = [
+const TABS: { id: PickerTab; label: TextKey; cell: number; picture: string }[] = [
   { id: "emojis", label: "Emojis", cell: 42, picture: "h-[30px] w-[30px]" },
   { id: "stickers", label: "Stickers", cell: 78, picture: "h-full w-full p-1.5" },
   { id: "animated", label: "Animated", cell: 56, picture: "h-[42px] w-[42px]" },
@@ -80,7 +81,7 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
   }, [notice]);
 
   const hold = (heldTab: PickerTab, id: string) => {
-    setNotice({ text: onHold(heldTab, id) ? "Added to favorites" : "Removed from favorites" });
+    setNotice({ text: onHold(heldTab, id) ? t("Added to favorites") : t("Removed from favorites") });
   };
 
   return (
@@ -121,11 +122,11 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
 
         <div className="phone-picker-tabs flex shrink-0 items-center justify-between px-1.5 pt-1">
           {shownTab === "animated" ? (
-            <button type="button" className={ROUND_BUTTON} aria-label="Search animated emojis" onClick={() => setSearching(true)}>
+            <button type="button" className={ROUND_BUTTON} aria-label={t("Search animated emojis")} onClick={() => setSearching(true)}>
               <PickerIcon name="search" />
             </button>
           ) : shownTab === "stickers" ? (
-            <button type="button" className={ROUND_BUTTON} aria-label={packManager ? "Back to the stickers" : "Add a sticker pack"} onClick={onManagePacks}>
+            <button type="button" className={ROUND_BUTTON} aria-label={packManager ? t("Back to the stickers") : t("Add a sticker pack")} onClick={onManagePacks}>
               <PickerIcon name={packManager ? "close" : "add"} />
             </button>
           ) : <span className="w-11" />}
@@ -140,7 +141,7 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
                 className={`h-[34px] rounded-full px-4 text-[14px] font-semibold ${id === shownTab ? "bg-white text-[var(--accent-700)] shadow-sm" : "text-slate-500"}`}
                 onClick={() => onTab(id)}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
@@ -178,7 +179,7 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
   const shown = useMemo(() => {
     if (!words) return sections;
     const found = sections.filter(({ id }) => id !== "recent" && id !== "favorites").flatMap(({ items }) => items.filter(({ label, search }) => (search || label).toLowerCase().includes(words)));
-    return [{ id: "results", label: "Results", items: found, hint: "Nothing found." }];
+    return [{ id: "results", label: t("Results"), items: found, hint: t("Nothing found.") }];
   }, [sections, words]);
 
   // Hundreds of pictures: drawn again only when they change.
@@ -263,11 +264,11 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}
-            placeholder="Search animated emojis"
-            aria-label="Search animated emojis"
+            placeholder={t("Search animated emojis")}
+            aria-label={t("Search animated emojis")}
             className="h-9 min-w-0 flex-1 rounded-full bg-white px-4 text-[16px] text-slate-700 outline-none placeholder:text-slate-400"
           />
-          <button type="button" className="h-9 shrink-0 px-2 text-[15px] font-semibold text-slate-500" onClick={onStopSearching}>Cancel</button>
+          <button type="button" className="h-9 shrink-0 px-2 text-[15px] font-semibold text-slate-500" onClick={onStopSearching}>{t("Cancel")}</button>
         </div>
       ) : (
         <div ref={stripRef} className="flex shrink-0 gap-0.5 overflow-x-auto px-1.5 pb-1 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -316,7 +317,7 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
           if (id && !held.current) onPick(tab, id);
         }}
       >
-        {loading ? <p className="px-1.5 pt-3 text-[14px] text-slate-400">Loading animated emojis…</p> : grids}
+        {loading ? <p className="px-1.5 pt-3 text-[14px] text-slate-400">{t("Loading animated emojis…")}</p> : grids}
       </div>
     </div>
   );
@@ -339,7 +340,7 @@ function BackspaceButton({ onPress }: { onPress: () => void }) {
     <button
       type="button"
       className={ROUND_BUTTON}
-      aria-label="Delete"
+      aria-label={t("Delete")}
       onPointerDown={() => press(420)}
       onPointerUp={stop}
       onPointerCancel={stop}

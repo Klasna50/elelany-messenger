@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t, useLanguage } from "./language";
 
 // A small, dismissible "add to home screen" banner for the web app. It renders
 // nothing in the Electron desktop app, when already installed, or once
@@ -31,6 +32,7 @@ function isIos(): boolean {
 }
 
 export default function InstallPrompt() {
+  useLanguage();
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
   const [dismissed, setDismissed] = useState(() => {
@@ -88,18 +90,18 @@ export default function InstallPrompt() {
       <div className="flex items-start gap-3">
         <img src="/pwa-192.png" alt="" className="h-10 w-10 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-semibold text-slate-900">Install Elelany</div>
+          <div className="text-[14px] font-semibold text-slate-900">{t("Install Elelany")}</div>
           {showIosHint ? (
             <div className="mt-0.5 text-[13px] text-slate-500">
-              Tap the Share icon, then <span className="font-medium text-slate-700">Add to Home Screen</span>.
+              {t("Tap the Share icon, then “Add to Home Screen”.")}
             </div>
           ) : (
-            <div className="mt-0.5 text-[13px] text-slate-500">Add it to your home screen for a full-screen app.</div>
+            <div className="mt-0.5 text-[13px] text-slate-500">{t("Add it to your home screen for a full-screen app.")}</div>
           )}
         </div>
         <button
           onClick={close}
-          aria-label="Dismiss"
+          aria-label={t("Dismiss")}
           className="shrink-0 rounded-full p-1 text-[15px] leading-none text-slate-400 hover:bg-slate-100"
         >
           ✕
@@ -111,7 +113,7 @@ export default function InstallPrompt() {
           onClick={install}
           className="mt-2 w-full rounded-xl bg-orange-300 px-3 py-2 text-[14px] font-semibold text-white hover:bg-orange-400"
         >
-          Install
+          {t("Install")}
         </button>
       ) : null}
     </div>

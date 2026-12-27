@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
@@ -170,7 +171,7 @@ export function openKeyboard(focus: () => void) {
   const field = document.createElement("div");
   field.className = FIELD_AT_THE_TOP;
   field.contentEditable = "true";
-  field.ariaLabel = "Message";
+  field.ariaLabel = t("Message");
   document.body.append(field);
   field.focus({ preventScroll: true });
 
