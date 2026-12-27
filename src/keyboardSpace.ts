@@ -220,6 +220,10 @@ if (onTouchScreen()) {
   window.visualViewport?.addEventListener("resize", onResize);
 }
 
+// Going on to a field with a lower keyboard, such as the one for email addresses, an iPhone leaves the app's page
+// standing that much below the top. No finger can pull it there, so it goes back at once.
+if (isPhoneApp) window.addEventListener("scroll", () => window.scrollY < 0 && window.scrollTo(0, 0));
+
 let keyboardIsThere = false;
 
 /** Calls `then` once the keyboard has come up and is at rest. Returns what calls it off again. */

@@ -44,15 +44,15 @@ export function PhoneTabBar({
 }) {
   return (
     <nav className="absolute inset-x-6 bottom-[var(--tab-bar-gap)] z-30 flex rounded-full border border-white/70 bg-white/80 p-1 shadow-[0_8px_28px_rgba(15,23,42,0.16)] backdrop-blur-xl md:hidden group-has-[input:focus]/list:hidden">
-      <Tab label={t("Messages")} badge={unreadMessages} active={tab === "messages"} onClick={() => onTab("messages")}>
+      <Tab label={t("Messages")} badge={unreadMessages} active={!settingsOpen && tab === "messages"} onClick={() => onTab("messages")}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
         </svg>
       </Tab>
-      <Tab label={t("Calls")} badge={missedCalls} active={tab === "calls"} onClick={() => onTab("calls")}>
+      <Tab label={t("Calls")} badge={missedCalls} active={!settingsOpen && tab === "calls"} onClick={() => onTab("calls")}>
         <CallPhoneIcon className="h-[23px] w-[23px]" />
       </Tab>
-      <Tab label={t("Contacts")} badge={contactRequests} active={tab === "contacts"} onClick={() => onTab("contacts")}>
+      <Tab label={t("Contacts")} badge={contactRequests} active={!settingsOpen && tab === "contacts"} onClick={() => onTab("contacts")}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="9" cy="8" r="3.5" />
           <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.4c2.4.7 4 2.8 4 5.6" />

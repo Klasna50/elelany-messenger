@@ -738,6 +738,12 @@ const words: Words = {
   Discard: "破棄",
   "Keep editing": "編集を続ける",
   "Whole screen": "画面全体",
+  Profile: "プロフィール",
+  Privacy: "プライバシー",
+  "Search settings": "設定を検索",
+  "App and updates": "アプリとアップデート",
+  "How do you like the new look?": "新しいデザインはどうですか？",
+  "Very nice, and easy to read!": "とてもきれいで読みやすいです！",
 };
 
 export default words;

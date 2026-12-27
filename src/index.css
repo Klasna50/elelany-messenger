@@ -331,3 +331,17 @@ body {
 :root[data-theme="dark"] [data-message-context] [style*="color"] {
   color: rgb(var(--slate-800)) !important;
 }
+
+/* A page of the settings on a phone, opened from their list. */
+@media (prefers-reduced-motion: no-preference) {
+  .settings-page-in {
+    animation: settings-page-in 0.2s ease-out;
+  }
+
+  @keyframes settings-page-in {
+    from {
+      transform: translateX(28px);
+      opacity: 0;
+    }
+  }
+}

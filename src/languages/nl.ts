@@ -738,6 +738,12 @@ const words: Words = {
   Discard: "Weggooien",
   "Keep editing": "Verder bewerken",
   "Whole screen": "Hele scherm",
+  Profile: "Profiel",
+  Privacy: "Privacy",
+  "Search settings": "Instellingen zoeken",
+  "App and updates": "App en updates",
+  "How do you like the new look?": "Wat vind je van het nieuwe uiterlijk?",
+  "Very nice, and easy to read!": "Heel mooi en goed leesbaar!",
 };
 
 export default words;

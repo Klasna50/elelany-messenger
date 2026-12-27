@@ -738,6 +738,12 @@ const words: Words = {
   Discard: "放弃",
   "Keep editing": "继续编辑",
   "Whole screen": "整个屏幕",
+  Profile: "个人资料",
+  Privacy: "隐私",
+  "Search settings": "搜索设置",
+  "App and updates": "应用与更新",
+  "How do you like the new look?": "你觉得新外观怎么样？",
+  "Very nice, and easy to read!": "很漂亮，也很好读！",
 };
 
 export default words;

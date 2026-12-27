@@ -1,11 +1,11 @@
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as PhoneApp } from "@capacitor/app";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
-import { dateText, membersText, t, tAny, useLanguage, type TextKey } from "./language";
-import { AppearanceSetting } from "./AppearanceSetting";
-import { useDark } from "./appearance";
+import { dateText, LANGUAGES, membersText, t, tAny, useLanguage, type TextKey } from "./language";
+import { APPEARANCES, AppearanceSetting } from "./AppearanceSetting";
+import { useAppearance, useDark } from "./appearance";
 import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
@@ -32,7 +32,7 @@ import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
 import { ContactProfile } from "./ContactProfile";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
-import { deleteBefore, insertHtmlAt } from "./composerCaret";
+import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
@@ -43,6 +43,7 @@ import { notificationsText, openNotificationSettings, stopPhoneNotifications, us
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
+import { SettingsButton, SettingsChoice, SettingsRow, SettingsSection, SettingsWindow, type SettingsPage, type SettingsPageId } from "./SettingsWindow";
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
 import { keepMenuInList, placeReactionPanel } from "./reactionPanel";
@@ -106,6 +107,7 @@ type ComposerContext = {
 
 // Marks the step in the browser history that an open chat takes on a phone.
 const CHAT_STEP = "elelanyChat";
+const SETTINGS_STEP = "elelanySettings";
 
 type CallMode = "voice" | "video";
 type CallStatus = "idle" | "calling" | "ringing" | "connecting" | "in-call";
@@ -766,6 +768,15 @@ function AvatarCircle({
       ) : null}
     </div>
   );
+}
+
+const SETTINGS_FIELD = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[15px] outline-none focus:border-[var(--accent-400)]";
+const SETTINGS_SAVE = "min-h-[40px] shrink-0 rounded-full bg-[var(--accent-700)] px-5 text-[14px] font-bold text-white transition hover:opacity-90 disabled:opacity-50 dark:text-[rgb(var(--ground))]";
+
+/** Fetches what is saved each time the page is opened. */
+function ProfileSettings({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
+  useEffect(onOpen, []);
+  return children;
 }
 
 const REACTION_EMOJIS = ["❤️", "👍", "😂", "😍", "🙏", "🔥"];
@@ -2443,7 +2454,7 @@ function MessageBubble({
                         key={emoji}
                         type="button"
                         aria-label={t("React with {emoji}", { emoji })}
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-9"
+                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
                         onClick={() => {
                           onReact(message.id, emoji);
                           setTapped("");
@@ -2458,31 +2469,13 @@ function MessageBubble({
 
                     <button
                       type="button"
-                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-9 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
+                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-10 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
                       title={t("Choose your quick reactions")}
                       aria-label={t("Choose your quick reactions")}
                     >
                       +
                     </button>
-
-                    {/* For a finger the pencil is here, where it is always in sight: the
-                        buttons below a long message can lie behind the message box. */}
-                    {editable ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closePopups();
-                          setTapped("");
-                          onStartEdit(message);
-                        }}
-                        className="hidden h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 touch:inline-flex [&_svg]:h-5 [&_svg]:w-5"
-                        aria-label={t("Edit message")}
-                        title={t("Edit message")}
-                      >
-                        <MessageEditMiniIcon />
-                      </button>
-                    ) : null}
                   </div>
 
                   {reactionCustomizeOpen ? (
@@ -2603,6 +2596,21 @@ function MessageBubble({
                     <span>{t("Copy Message")}</span>
                     <span>⧉</span>
                   </button>
+                  {/* Only for a finger: a mouse has the pencil right beside the "…". */}
+                  {editable ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closePopups();
+                        setTapped("");
+                        onStartEdit(message);
+                      }}
+                      className="hidden w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50 touch:flex"
+                    >
+                      <span>{t("Edit")}</span>
+                      <span className="inline-flex items-center [&_svg]:h-[18px] [&_svg]:w-[18px]"><MessageEditMiniIcon /></span>
+                    </button>
+                  ) : null}
                   {deletable ? (
                     <button
                       type="button"
@@ -2766,6 +2774,8 @@ export default function App() {
   const [activityFeed, setActivityFeed] = useState<ActivityFeedItem[]>([]);
   const [activityViewedAt, setActivityViewedAt] = useState<string>("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
+  const appearance = useAppearance();
   const [koalaHovered, setKoalaHovered] = useState(false);
   const [koalaPlayCount, setKoalaPlayCount] = useState(0);
   const [koalaAnimationReady, setKoalaAnimationReady] = useState(false);
@@ -2909,7 +2919,6 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedEditorRangeRef = useRef<Range | null>(null);
   const preloadedAnimatedEmojiImagesRef = useRef<HTMLImageElement[]>([]);
-  const settingsWindowRef = useRef<HTMLDivElement | null>(null);
   const pickerToolbarRef = useRef<HTMLDivElement | null>(null);
   const profileEditPopupRef = useRef<HTMLDivElement | null>(null);
   const stickerPackInputRef = useRef<HTMLInputElement | null>(null);
@@ -3135,6 +3144,27 @@ export default function App() {
     showPane("chat");
   };
 
+  // A page of the settings is a step too, their list is not: it is a tab like the others.
+  const showSettingsPage = (page: SettingsPageId | null) => {
+    if (onPhoneLayout()) {
+      const step = window.history.state?.[SETTINGS_STEP];
+      if (!page && step) return window.history.back(); // goToHistoryStepRef shows the list
+      if (page && !step) window.history.pushState({ [SETTINGS_STEP]: page }, "");
+    }
+    setSettingsPage(page);
+  };
+
+  const openSettings = (page: SettingsPageId | null = null) => {
+    setSettingsOpen(true);
+    showSettingsPage(page);
+  };
+
+  const closeSettings = () => {
+    // Or the way back from a chat opened next would lead into the settings.
+    if (window.history.state?.[SETTINGS_STEP]) window.history.replaceState(null, "");
+    setSettingsOpen(false);
+  };
+
   const showListPane = () => {
     showPane("list");
     if (window.history.state?.[CHAT_STEP]) window.history.back();
@@ -3339,7 +3369,7 @@ export default function App() {
       // Arriving from a "reset password" email: drop the user straight into the
       // place where they can set a new one.
       if (event === "PASSWORD_RECOVERY") {
-        setSettingsOpen(true);
+        openSettings("account");
         setPasswordStatus(t("Choose a new password below to finish resetting it."));
       }
 
@@ -4347,14 +4377,13 @@ export default function App() {
 
   const composerWindowOpen = openPicker !== null || richTextPicker !== null || richTextToolbarMenuOpen;
   const closeFloatingWindows = () => {
-    setSettingsOpen(false);
+    closeSettings();
     setOpenPicker(null);
     setRichTextPicker(null);
     setRichTextToolbarMenuOpen(false);
     setStickerManagerOpen(false);
   };
 
-  usePressOutside(settingsOpen, (target) => settingsWindowRef.current?.contains(target), closeFloatingWindows);
   const phonePickerOpen = phoneLayout && openPicker !== null;
   usePressOutside(composerWindowOpen && !phonePickerOpen, (target) => pickerToolbarRef.current?.contains(target), closeFloatingWindows);
   // On a phone the picker is no window over the chat but part of writing, like the keyboard.
@@ -4664,7 +4693,7 @@ export default function App() {
     const open = () => {
       setTappedNews(null);
       setProfileContactId("");
-      setSettingsOpen(false);
+      closeSettings();
       if (window.history.state?.[VIEWER_STEP]) window.history.back();
       if (tappedNews.call) return void openTappedCall(tappedNews);
 
@@ -7162,13 +7191,17 @@ export default function App() {
   // In "Edit profile" while that is open, which would cover half of it under the name.
   const profileStatus = profileNameSaving ? t("Saving name...") : avatarUploading ? t("Uploading avatar...") : profileNameStatus || avatarStatus;
 
-  const startEditingProfileName = () => {
+  const loadProfileDraft = () => {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
     setAvatarStatus("");
-    setProfileNameEditing(true);
     setOwnDetails(null);
     void loadContactDetails(currentUserId).then(setOwnDetails);
+  };
+
+  const startEditingProfileName = () => {
+    loadProfileDraft();
+    setProfileNameEditing(true);
   };
 
   const cancelEditingProfileName = () => {
@@ -8359,7 +8392,14 @@ export default function App() {
     setStickerManagerOpen(false);
     setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
 
-    window.setTimeout(() => openKeyboard(focusEditor), 0);
+    window.setTimeout(
+      () =>
+        openKeyboard(() => {
+          focusEditor();
+          if (editorRef.current) putCursorAtEnd(editorRef.current);
+        }),
+      0,
+    );
   };
 
   const deleteMessage = async (message: MessageRow) => {
@@ -9636,6 +9676,13 @@ export default function App() {
   goToHistoryStepRef.current = (step) => {
     const conversationId = activeConversationIdRef.current;
 
+    // Back to the list of the settings, or forward to the page that was just left.
+    if (onPhoneLayout()) {
+      const page = (step?.[SETTINGS_STEP] as SettingsPageId | undefined) ?? null;
+      setSettingsPage(page);
+      if (page) return setSettingsOpen(true);
+    }
+
     if (step?.[VIEWER_STEP]) {
       // Forward to the file that was just closed, unless it is gone by now.
       const key = lastAttachmentKeyRef.current;
@@ -10094,6 +10141,272 @@ export default function App() {
         </div>
       ) : null}
     </div>
+  ) : null;
+
+  const signOut = () => {
+    closeSettings();
+    clearRememberedLogin();
+    void supabase.auth.signOut({ scope: "local" });
+  };
+
+  const profileFields = (
+    <>
+      <label className="mb-1 block text-[13px] font-semibold text-slate-500">{t("Display name")}</label>
+      <input
+        className="mb-3 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+        value={profileNameDraft}
+        onChange={(event) => setProfileNameDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
+          if (event.key === "Enter") saveProfileName();
+          if (event.key === "Escape") cancelEditingProfileName();
+        }}
+        // On a phone the keyboard would hide the other fields at once.
+        autoFocus={profileNameEditing && !onTouchScreen()}
+      />
+
+      {ownDetails ? (
+        <div className="mb-3 border-t border-slate-100 pt-3">
+          <div className="text-[13px] font-semibold text-slate-500">{t("Contact info (optional)")}</div>
+          <p className="mb-2 text-[12px] text-slate-500">{t("People you share a chat or group with can see what you enter here.")}</p>
+          {([
+            ["about", t("About you"), "text", 200],
+            ["phone", t("Phone number"), "tel", 40],
+            ["email", t("Email address"), "email", 254],
+          ] as const).map(([field, label, type, maxLength]) => (
+            <input
+              key={field}
+              type={type}
+              maxLength={maxLength}
+              placeholder={label}
+              aria-label={label}
+              className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
+              value={ownDetails[field]}
+              onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
+                if (event.key === "Enter") saveProfileName();
+                if (event.key === "Escape") cancelEditingProfileName();
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+
+  const settingsPages: SettingsPage[] = [
+    {
+      id: "profile",
+      label: t("Profile"),
+      finds: [t("Display name"), t("Change profile photo"), t("Contact info")],
+      content: (
+        <ProfileSettings onOpen={loadProfileDraft}>
+          <SettingsSection>
+            <div className="flex flex-col items-center gap-3 px-4 pb-2 pt-6">
+              <AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="xl" />
+              <SettingsButton onClick={() => avatarInputRef.current?.click()}>{t("Change photo")}</SettingsButton>
+            </div>
+            <div className="p-4">
+              {profileFields}
+              <div className="flex items-center justify-end gap-3">
+                <p className="min-w-0 flex-1 break-words text-[13px] text-slate-500">{profileStatus}</p>
+                <button type="button" className={SETTINGS_SAVE} onClick={saveProfileName} disabled={profileNameSaving}>
+                  {t("Save")}
+                </button>
+              </div>
+            </div>
+          </SettingsSection>
+        </ProfileSettings>
+      ),
+    },
+    {
+      id: "account",
+      label: t("Account"),
+      finds: [t("Signed in as"), t("Change password")],
+      content: (
+        <>
+          <SettingsSection>
+            <SettingsRow title={session?.user.email} text={t("Signed in as")} />
+          </SettingsSection>
+          <SettingsSection title={t("Change password")}>
+            {/* No form: on phones src/secondTap.ts holds back what a click does by itself, such as sending one. */}
+            <div className="space-y-3 p-4" onKeyDown={(event) => event.key === "Enter" && (event.target as Element).matches("input") && void changePassword()}>
+              <input type="password" autoComplete="new-password" className={SETTINGS_FIELD} placeholder={t("New password (at least 6 characters)")} aria-label={t("New password (at least 6 characters)")} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+              <input type="password" autoComplete="new-password" className={SETTINGS_FIELD} placeholder={t("Confirm new password")} aria-label={t("Confirm new password")} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+              <div className="flex items-center justify-end gap-3">
+                <p className={`min-w-0 flex-1 text-[13px] ${passwordStatus === "Password updated." ? "text-emerald-600" : "text-rose-600"}`}>{tAny(passwordStatus)}</p>
+                <button type="button" className={SETTINGS_SAVE} onClick={changePassword} disabled={passwordSaving}>
+                  {passwordSaving ? t("Updating…") : t("Update password")}
+                </button>
+              </div>
+            </div>
+          </SettingsSection>
+        </>
+      ),
+    },
+    {
+      id: "privacy",
+      label: t("Privacy"),
+      finds: [t("Blocked users"), t("Hidden chats")],
+      content: (
+        <>
+          <SettingsSection title={t("Blocked users")}>
+            {blockedUsers.map((item) => (
+              <SettingsRow key={item.id} title={item.profile?.display_name || t("Blocked user")}>
+                <SettingsButton onClick={() => unblockUser(item.id)}>{t("Unblock")}</SettingsButton>
+              </SettingsRow>
+            ))}
+            {blockedUsers.length ? null : <p className="px-4 py-4 text-[14px] text-slate-500">{t("No blocked users.")}</p>}
+          </SettingsSection>
+          <SettingsSection title={t("Hidden chats")}>
+            {hiddenChats.map((item) => (
+              <SettingsRow key={item.conversation.id} title={item.displayName}>
+                <SettingsButton onClick={() => unhideChat(item.conversation.id)}>{t("Unhide")}</SettingsButton>
+              </SettingsRow>
+            ))}
+            {hiddenChats.length ? null : <p className="px-4 py-4 text-[14px] text-slate-500">{t("No hidden chats.")}</p>}
+          </SettingsSection>
+        </>
+      ),
+    },
+    {
+      id: "appearance",
+      label: t("Appearance"),
+      value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
+      finds: [t("Dark"), t("Light"), t("Theme color"), t("Color style"), t("Text size")],
+      content: (
+        <>
+          <AppearanceSetting />
+          {/* Shows at once what the choices below do. */}
+          <div aria-hidden="true" className="mb-6 flex flex-col gap-2 rounded-2xl border border-slate-200 p-4 text-[15px]">
+            <div className="other-message-bubble max-w-[80%] self-start rounded-2xl rounded-bl-md bg-white px-4 py-2.5 text-slate-700 shadow-sm">{t("How do you like the new look?")}</div>
+            <div className="mine-message-bubble max-w-[80%] self-end rounded-2xl rounded-br-md bg-emerald-100/60 px-4 py-2.5 text-slate-700 shadow-sm">{t("Very nice, and easy to read!")}</div>
+          </div>
+          <SettingsSection title={t("Theme color")} value={t(ACCENT_THEMES.find(({ id }) => id === accentTheme)!.label)}>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] justify-items-center gap-y-1 p-3">
+              {ACCENT_THEMES.map((theme) => (
+                <button key={theme.id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={accentTheme === theme.id} aria-label={t(theme.label)} title={t(theme.label)} onClick={() => setAccentTheme(theme.id)}>
+                  <span
+                    className={`h-7 w-7 rounded-full transition ${accentTheme === theme.id ? "outline outline-[3px] outline-offset-2" : "hover:scale-110"}`}
+                    style={{ backgroundColor: theme.swatch, outlineColor: theme.swatch }}
+                  />
+                </button>
+              ))}
+            </div>
+          </SettingsSection>
+          <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 p-4">
+              {ACCENT_EFFECTS.map((effect) => (
+                <button key={effect.id} type="button" className="group min-w-0 text-center" aria-pressed={accentEffect === effect.id} title={t(effect.helper)} onClick={() => setAccentEffect(effect.id)}>
+                  <span
+                    className={`block h-12 rounded-xl ring-1 ring-inset ring-shade/10 transition ${accentEffect === effect.id ? "outline outline-[3px] outline-offset-2 outline-[var(--accent-500)]" : ""}`}
+                    style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }}
+                  />
+                  <span className={`mt-2 block truncate text-[13px] ${accentEffect === effect.id ? "font-bold text-slate-900" : "text-slate-600"}`}>{t(effect.label)}</span>
+                </button>
+              ))}
+            </div>
+          </SettingsSection>
+          <SettingsSection title={t("Text size")}>
+            <SettingsChoice label={t("Text size")} options={TEXT_SIZE_OPTIONS.map(({ id, label }) => ({ id, label: t(label) }))} chosen={uiTextSize} onChoose={setUiTextSize} />
+          </SettingsSection>
+        </>
+      ),
+    },
+    {
+      id: "chats",
+      label: t("Chats"),
+      finds: [t("Rich text icons"), t("Unread badge color")],
+      content: (
+        <>
+          <SettingsSection title={t("Rich text icons")}>
+            <SettingsChoice label={t("Rich text icons")} options={RICH_TEXT_ICON_SIZE_OPTIONS.map(({ id, label }) => ({ id, label: t(label) }))} chosen={richTextIconSize} onChoose={setRichTextIconSize} />
+          </SettingsSection>
+          <SettingsSection title={t("Unread badge color")}>
+            <div className="grid grid-cols-4 gap-1 p-3">
+              {UNREAD_BADGE_COLOR_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={unreadBadgeColor === option.id}
+                  className={`flex min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-3 text-[13px] transition ${unreadBadgeColor === option.id ? "bg-slate-100 font-bold text-slate-900" : "text-slate-600 hover:bg-slate-50"}`}
+                  onClick={() => setUnreadBadgeColor(option.id)}
+                >
+                  <span className="flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold text-white" style={{ backgroundColor: UNREAD_BADGE_COLOR_VALUES[option.id] }}>
+                    3
+                  </span>
+                  <span>{t(option.label)}</span>
+                </button>
+              ))}
+            </div>
+          </SettingsSection>
+        </>
+      ),
+    },
+    // Windows and the website have nothing to set here so far.
+    ...(hasMacNotifications || notifications !== null
+      ? [
+          {
+            id: "notifications" as const,
+            label: t("Notifications"),
+            finds: [],
+            content: (
+              <>
+                <SettingsSection>
+                  {hasMacNotifications ? (
+                    <SettingsRow title={t("Notifications")} text={t("For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.")}>
+                      <SettingsButton onClick={openMacNotificationSettings}>{t("Change")}</SettingsButton>
+                    </SettingsRow>
+                  ) : null}
+                  {notifications === null ? null : (
+                    <SettingsRow title={t("Notifications")} text={t(notificationsText[notifications])}>
+                      {notifications === "unreachable" ? null : <SettingsButton onClick={openNotificationSettings}>{notifications === "on" ? t("Change") : t("Allow")}</SettingsButton>}
+                    </SettingsRow>
+                  )}
+                </SettingsSection>
+                {onXiaomi && notifications === "on" ? <XiaomiSwitches /> : null}
+              </>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "language",
+      label: t("Language"),
+      value: LANGUAGES.find(({ id }) => id === language)!.name,
+      finds: LANGUAGES.map(({ name }) => name),
+      content: <LanguageSetting />,
+    },
+    {
+      id: "app",
+      label: t("App and updates"),
+      value: appVersion,
+      finds: isPhoneApp ? [] : [t("Check for updates")],
+      content: (
+        <SettingsSection>
+          <div className="flex flex-col items-center px-4 py-8 text-center">
+            <img src={koalaStatic} alt="" draggable={false} className="h-20 w-20 object-contain" />
+            <div className="mt-3 text-[19px] font-bold text-slate-900">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
+            <p className="mb-5 mt-1 text-[14px] text-slate-500">{isPhoneApp ? t(phoneUpdatesText) : updateStatusText || t("Updates install automatically.")}</p>
+            {isPhoneApp ? null : <SettingsButton onClick={checkForUpdatesFromSettings}>{t("Check for updates")}</SettingsButton>}
+          </div>
+        </SettingsSection>
+      ),
+    },
+  ];
+
+  const settingsWindow = settingsOpen ? (
+    <SettingsWindow
+      pages={settingsPages}
+      page={settingsPage}
+      name={currentProfile?.display_name || session?.user.email?.split("@")[0] || t("User")}
+      email={session?.user.email || ""}
+      avatar={<AvatarCircle imageUrl={getAvatarUrl(currentProfile)} label={currentProfile?.display_name || session?.user.email} size="lg" />}
+      onPage={showSettingsPage}
+      onSignOut={signOut}
+      onClose={closeFloatingWindows}
+    />
   ) : null;
 
   return (
@@ -11242,47 +11555,7 @@ export default function App() {
                           </button>
                         </div>
 
-                        <label className="mb-1 block text-[13px] font-semibold text-slate-500">{t("Display name")}</label>
-                        <input
-                          className="mb-3 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                          value={profileNameDraft}
-                          onChange={(event) => setProfileNameDraft(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
-                            if (event.key === "Enter") saveProfileName();
-                            if (event.key === "Escape") cancelEditingProfileName();
-                          }}
-                          // On a phone the keyboard would hide the other fields at once.
-                          autoFocus={!onTouchScreen()}
-                        />
-
-                        {ownDetails ? (
-                          <div className="mb-3 border-t border-slate-100 pt-3">
-                            <div className="text-[13px] font-semibold text-slate-500">{t("Contact info (optional)")}</div>
-                            <p className="mb-2 text-[12px] text-slate-500">{t("People you share a chat or group with can see what you enter here.")}</p>
-                            {([
-                              ["about", t("About you"), "text", 200],
-                              ["phone", t("Phone number"), "tel", 40],
-                              ["email", t("Email address"), "email", 254],
-                            ] as const).map(([field, label, type, maxLength]) => (
-                              <input
-                                key={field}
-                                type={type}
-                                maxLength={maxLength}
-                                placeholder={label}
-                                aria-label={label}
-                                className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-                                value={ownDetails[field]}
-                                onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
-                                onKeyDown={(event) => {
-                                  if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
-                                  if (event.key === "Enter") saveProfileName();
-                                  if (event.key === "Escape") cancelEditingProfileName();
-                                }}
-                              />
-                            ))}
-                          </div>
-                        ) : null}
+                        {profileFields}
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2 px-4 pb-4">
@@ -11311,7 +11584,7 @@ export default function App() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={() => { clearRememberedLogin(); supabase.auth.signOut({ scope: "local" }); }}>
+                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={signOut}>
                   {t("Sign out")}
                 </button>
               </div>
@@ -11804,7 +12077,10 @@ export default function App() {
             <button
               type="button"
               className="elelany-settings-koala flex h-14 w-14 items-center justify-center transition max-md:hidden"
-              onClick={() => setSettingsOpen((value) => !value)}
+              onClick={() => {
+                if (settingsOpen) closeSettings();
+                else openSettings();
+              }}
               onMouseEnter={() => {
                 // Remount the animated image (new key) so its single play starts
                 // from the first frame on every hover.
@@ -11850,296 +12126,16 @@ export default function App() {
             </button>
 
             {contactProfile}
-            {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4 pb-[max(16px,var(--phone-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
-                <div ref={settingsWindowRef} className="flex max-h-[min(86vh,100%)] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
-                {/* Header is a real flex row outside the scroll area, so scrolled
-                    content can never show through or under it. */}
-                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
-                  <div>
-                    <div className="text-[17px] font-bold text-slate-900">{t("Settings")}</div>
-                    <div className="text-[13px] text-slate-500">{t("Customize your interface")}</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
-                    onClick={() => setSettingsOpen(false)}
-                    aria-label={t("Close settings")}
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div className="min-h-0 flex-1 overflow-y-auto p-5">
-                <LanguageSetting />
-                <AppearanceSetting />
-
-                <div className="mb-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Theme color")}</div>
-                  <div className="grid max-h-[190px] grid-cols-4 gap-2 overflow-y-auto pr-1">
-                    {ACCENT_THEMES.map((theme) => (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2 text-center transition ${accentTheme === theme.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
-                        onClick={() => setAccentTheme(theme.id)}
-                        title={t(theme.label)}
-                      >
-                        <span className="h-5 w-5 shrink-0 rounded-full" style={{ backgroundColor: theme.swatch }} />
-                        <span className="truncate text-[12px] font-semibold text-slate-600">{t(theme.label)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mb-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Color style")}</div>
-                  <div className="grid max-h-[238px] grid-cols-2 gap-2 overflow-y-auto pr-1">
-                    {ACCENT_EFFECTS.map((effect) => (
-                      <button
-                        key={effect.id}
-                        type="button"
-                        className={`flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${accentEffect === effect.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
-                        onClick={() => setAccentEffect(effect.id)}
-                        title={t(effect.helper)}
-                      >
-                        <span className="h-8 w-8 shrink-0 rounded-xl shadow-inner" style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }} />
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-bold text-slate-700">{t(effect.label)}</span>
-                          <span className="block truncate text-[11px] text-slate-500">{t(effect.helper)}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Text size")}</div>
-                  <div className="space-y-2">
-                    {TEXT_SIZE_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${uiTextSize === option.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
-                        onClick={() => setUiTextSize(option.id)}
-                      >
-                        <span>
-                          <span className="block font-semibold text-slate-700">{t(option.label)}</span>
-                          <span className="block text-[13px] text-slate-500">{t(option.helper)}</span>
-                        </span>
-                        {uiTextSize === option.id ? <span className="font-bold text-emerald-500">✓</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Rich text icons")}</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {RICH_TEXT_ICON_SIZE_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={`rounded-xl border px-3 py-2 text-center transition ${richTextIconSize === option.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
-                        onClick={() => setRichTextIconSize(option.id)}
-                        title={t(option.helper)}
-                      >
-                        <span className="block font-semibold text-slate-700">{t(option.label)}</span>
-                        <span className="block text-[11px] text-slate-500">{option.id === "small" ? "Aa" : option.id === "large" ? "Aa+" : "Aa"}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Unread badge color")}</div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {UNREAD_BADGE_COLOR_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2 text-center transition ${unreadBadgeColor === option.id ? "border-slate-300 bg-slate-50 shadow-sm" : "border-slate-100 hover:bg-slate-50"}`}
-                        onClick={() => setUnreadBadgeColor(option.id)}
-                        title={t(option.label)}
-                      >
-                        <span
-                          className="flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white"
-                          style={{ backgroundColor: UNREAD_BADGE_COLOR_VALUES[option.id] }}
-                        >
-                          3
-                        </span>
-                        <span className="truncate text-[11px] font-semibold text-slate-600">{t(option.label)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Hidden chats")}</div>
-                  <div className="space-y-2">
-                    {hiddenChats.length ? (
-                      hiddenChats.map((item) => (
-                        <div key={item.conversation.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
-                          <div className="min-w-0">
-                            <div className="truncate text-[14px] font-semibold text-slate-700">{item.displayName}</div>
-                            <div className="truncate text-[12px] text-slate-400">{t("Hidden from chat list")}</div>
-                          </div>
-                          <button
-                            type="button"
-                            className="rounded-lg bg-slate-100 px-2 py-1 text-[12px] font-semibold text-slate-600 transition hover:bg-slate-200"
-                            onClick={() => unhideChat(item.conversation.id)}
-                          >
-                            {t("Unhide")}
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">{t("No hidden chats.")}</div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Blocked users")}</div>
-                  <div className="space-y-2">
-                    {blockedUsers.length ? (
-                      blockedUsers.map((item) => (
-                        <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
-                          <div className="min-w-0">
-                            <div className="truncate text-[14px] font-semibold text-slate-700">{item.profile?.display_name || t("Blocked user")}</div>
-                            <div className="truncate text-[12px] text-slate-400">{t("Blocked private chat")}</div>
-                          </div>
-                          <button
-                            type="button"
-                            className="rounded-lg bg-slate-100 px-2 py-1 text-[12px] font-semibold text-slate-600 transition hover:bg-slate-200"
-                            onClick={() => unblockUser(item.id)}
-                          >
-                            {t("Unblock")}
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-500">{t("No blocked users.")}</div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("Account")}</div>
-
-                  <div className="mb-3 rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-slate-400">{t("Signed in as")}</div>
-                    <div className="truncate text-[14px] font-semibold text-slate-700">{session?.user.email}</div>
-                    <div className="mt-1 text-[12px] text-slate-500">
-                      {t("To change your name or photo, use the pencil button next to your name in the left panel.")}
-                    </div>
-                  </div>
-
-                  <div className="text-[13px] font-semibold text-slate-600">{t("Change password")}</div>
-                  <input
-                    type="password"
-                    className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                    placeholder={t("New password (at least 6 characters)")}
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                  />
-                  <input
-                    type="password"
-                    className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300"
-                    placeholder={t("Confirm new password")}
-                    value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") changePassword();
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="mt-2 w-full rounded-xl bg-emerald-400 px-3 py-2 text-[14px] font-semibold text-white transition hover:bg-emerald-500 disabled:bg-slate-300"
-                    onClick={changePassword}
-                    disabled={passwordSaving}
-                  >
-                    {passwordSaving ? t("Updating…") : t("Update password")}
-                  </button>
-
-                  {passwordStatus ? (
-                    <div className={`mt-2 text-[13px] font-medium ${passwordStatus === "Password updated." ? "text-emerald-600" : "text-rose-500"}`}>
-                      {tAny(passwordStatus)}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="mb-2 text-[13px] font-bold uppercase tracking-[0.16em] text-slate-400">{t("App")}</div>
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold text-slate-700">Elelany{appVersion ? ` ${appVersion}` : ""}</div>
-                      <div className="leading-snug text-[12px] text-slate-500">{isPhoneApp ? t(phoneUpdatesText) : updateStatusText || t("Updates install automatically.")}</div>
-                    </div>
-                    {isPhoneApp ? null : (
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                        onClick={checkForUpdatesFromSettings}
-                      >
-                        {t("Check for updates")}
-                      </button>
-                    )}
-                  </div>
-                  {hasMacNotifications ? (
-                    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
-                        <div className="leading-snug text-[12px] text-slate-500">
-                          {t("For messages, reactions and calls. Your Mac's settings must allow them, also for the number on the icon.")}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                        onClick={openMacNotificationSettings}
-                      >
-                        {t("Change")}
-                      </button>
-                    </div>
-                  ) : null}
-                  {notifications === null ? null : (
-                    <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
-                          <div className="text-[12px] text-slate-500">{t(notificationsText[notifications])}</div>
-                        </div>
-                        {notifications === "unreachable" ? null : (
-                          <button
-                            type="button"
-                            className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                            onClick={openNotificationSettings}
-                          >
-                            {notifications === "on" ? t("Change") : t("Allow")}
-                          </button>
-                        )}
-                      </div>
-                      {onXiaomi && notifications === "on" ? <XiaomiSwitches /> : null}
-                    </div>
-                  )}
-                </div>
-                </div>
-              </div>
-            </div>
-            ) : null}
+            {settingsWindow}
           </div>
 
           </div>
 
           <MacNotificationsHint />
 
-          {onXiaomi && notifications === "on" && phoneTab === "messages" ? (
+          {onXiaomi && notifications === "on" && phoneTab === "messages" && !settingsOpen ? (
             <XiaomiHint
-              onShow={() => {
-                setSettingsOpen(true);
-                requestAnimationFrame(() => document.querySelector("[data-xiaomi-switches]")?.scrollIntoView({ block: "end" }));
-              }}
+              onShow={() => openSettings("notifications")}
             />
           ) : null}
 
@@ -12149,8 +12145,11 @@ export default function App() {
             contactRequests={incomingContactRequests.length}
             missedCalls={callRows?.filter(({ call }) => isNewMissedCall(call)).length || 0}
             settingsOpen={settingsOpen}
-            onTab={setPhoneTab}
-            onSettings={() => setSettingsOpen(true)}
+            onTab={(tab) => {
+              closeSettings();
+              setPhoneTab(tab);
+            }}
+            onSettings={() => openSettings()}
           />
 
           <div

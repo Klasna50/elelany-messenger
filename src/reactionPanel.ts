@@ -1,3 +1,5 @@
+import { onTouchScreen } from "./platform";
+
 const GAP = 8;
 
 /** The list a message lies in, which cuts off whatever reaches out of it. */
@@ -52,11 +54,16 @@ export function placeReactionPanel({ panel, message, bubble, buttons, forFinger,
   panel.style.top = `${top - from.top}px`;
 }
 
-/** Moves the menu of a short message to the left as far as it would reach out of the list. */
+/** Moves the menu of a message to the left, and for a finger down as well, as far as it would reach out of the list. */
 export function keepMenuInList(menu: HTMLElement) {
   const scroller = scrollerOf(menu);
   if (!scroller) return;
   menu.style.left = "0px";
-  const excess = menu.getBoundingClientRect().right - (scroller.getBoundingClientRect().right - GAP);
+  menu.style.marginBottom = "";
+  const box = menu.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const excess = box.right - (view.right - GAP);
   if (excess > 0) menu.style.left = `${-excess}px`;
+  const hidden = view.top + GAP - box.top;
+  if (onTouchScreen() && hidden > 0) menu.style.marginBottom = `${GAP - hidden}px`;
 }

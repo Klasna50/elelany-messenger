@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { t } from "./language";
 import { openAppSettings, openNotificationSettings } from "./phoneNotifications";
+import { SettingsButton, SettingsRow, SettingsSection } from "./SettingsWindow";
 
 // A Xiaomi phone puts the notifications of a new app into its list and leaves it at
 // that: no banner, nothing on the lock screen, no number on the icon. It also lets a
@@ -19,23 +20,15 @@ export function XiaomiSwitches() {
   ];
 
   return (
-    <div data-xiaomi-switches className="mt-2 border-t border-slate-200 pt-2">
-      <div className="text-[12px] leading-snug text-slate-500">{t("Xiaomi keeps these off for new apps. Only you can switch them on:")}</div>
-      {switches.map(({ what, names, open }) => (
-        <div key={what} className="mt-2 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-slate-700">{what}</div>
-            <div className="text-[12px] leading-snug text-slate-500">{names}</div>
-          </div>
-          <button
-            type="button"
-            className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-            onClick={open}
-          >
-            {t("Open")}
-          </button>
-        </div>
-      ))}
+    <div data-xiaomi-switches className="mt-6">
+      <p className="mb-2 px-1 text-[14px] leading-snug text-slate-600">{t("Xiaomi keeps these off for new apps. Only you can switch them on:")}</p>
+      <SettingsSection>
+        {switches.map(({ what, names, open }) => (
+          <SettingsRow key={what} title={what} text={names}>
+            <SettingsButton onClick={open}>{t("Open")}</SettingsButton>
+          </SettingsRow>
+        ))}
+      </SettingsSection>
     </div>
   );
 }

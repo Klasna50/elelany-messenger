@@ -400,7 +400,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 ## 2026-12-27 — emojis to react with (v1.1.67)
 
 - FAULT: the chat went to its end whenever a picture in it had loaded, and the emojis of the reaction panel are pictures too. So opening the panel at a message a little further up made both jump out of sight. `handleMediaLoad` leaves out `data-reaction-panel` and `data-reactions` now.
-- A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. The pencil of one's own messages stands in the row of emojis there (Klasna missed it, 2026-12-27). Anything else with a `button` or link under the finger keeps its own tap.
+- A tap on a message shows the emojis at once, above the message; the smiley in the buttons is only for a mouse. Editing is only in the "…" menu there, on computers only as the pencil beside the "…" (both Klasna's wish, 2026-12-27). For a finger that menu is kept inside the list at the top too. Anything else with a `button` or link under the finger keeps its own tap.
 - `src/reactionPanel.ts` measures where the panel fits. Before, it ran out of the list at short messages of one's own on computers. The "…" menu of such a message is moved to the left the same way. (Still open: on phones up to 376 px wide a photo or file is wider than the list, so the chat can be pulled sideways a little.)
 - Emoji pictures come from cdn.jsdelivr.net. If they cannot be loaded, the device's own emoji is drawn (`ownEmojiPicture`); before, there was an empty button.
 
@@ -412,3 +412,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - NUMBERS count by themselves, and count again when one is removed.
 - PHONES take a quick stroke for scrolling and swallowed the next tap, for example on a tool. `touchstart` on the picture is prevented for that, which needs a listener that is not passive (React's are).
 - CHOOSING THE AREA: `electron/snip.html` in the desktop app, `src/ScreenshotAreaPicker.tsx` in a browser. Both have "Whole screen" (Enter). A click without pulling no longer cancels.
+
+## 2026-12-27 — a new settings window (v1.1.69)
+- Asked for by Klasna on 2026-12-27 ("our pop up settings page is outdated"). `src/SettingsWindow.tsx` is the shell: on computers a list with search beside the chosen page, on phones a full screen of its own whose pages open one by one. The pages stand in `settingsPages` in `src/App.tsx`, built from `SettingsSection`, `SettingsRow`, `SettingsButton` and `SettingsChoice`.
+- A new setting goes on one of the pages, and its name into that page's `finds`, or the search does not know it.
+- "Notifications" is only listed where there is something to set: on the Mac and in the phone apps.
+- No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
+- BACK: on phones an open page is a step in the browser history (`SETTINGS_STEP`), like a chat. Open pages with `openSettings` or `showSettingsPage` and close with `closeSettings`, never with the setters alone. The list itself is no step, it is a tab like the others.
