@@ -135,16 +135,28 @@ public class NotificationService extends FirebaseMessagingService {
         if (icon != null) conversation.setIcon(icon);
         ShortcutManagerCompat.pushDynamicShortcut(this, conversation.build());
 
-        show(
-            chat,
-            MESSAGE,
-            about(news, MESSAGES)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setStyle(messages)
-                .setShortcutId(chat)
-                .setNumber(messages.getMessages().size())
-                .build()
-        );
+        int count = messages.getMessages().size();
+        Notification notification = about(news, MESSAGES)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setStyle(messages)
+            .setShortcutId(chat)
+            .setNumber(count)
+            .build();
+        setNumberOnXiaomi(notification, count);
+        show(chat, MESSAGE, notification);
+    }
+
+    /**
+     * For the number on the app's icon, Xiaomi's phones do not look at setNumber(): they count a notification as one,
+     * unless told otherwise in this way of their own.
+     */
+    private static void setNumberOnXiaomi(Notification notification, int number) {
+        try {
+            Object extra = Notification.class.getDeclaredField("extraNotification").get(notification);
+            extra.getClass().getDeclaredMethod("setMessageCount", int.class).invoke(extra, number);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            // Somebody else's phone.
+        }
     }
 
     private void showLine(String channel, int id, Bundle news) {

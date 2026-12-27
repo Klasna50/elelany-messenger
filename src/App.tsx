@@ -37,6 +37,7 @@ import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, takeOff } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
+import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
 import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
@@ -4559,7 +4560,7 @@ export default function App() {
   const somethingInFront = settingsOpen || Boolean(profileContactId) || (callStatus !== "idle" && !callSmall && (phoneLayout || callStatus !== "ringing"));
   const chatOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "chat");
   const listOnScreen = !somethingInFront && (!phoneLayout || mobilePane === "list");
-  const notifications = usePhoneNotifications({
+  const { state: notifications, onXiaomi } = usePhoneNotifications({
     userId: currentUserId,
     quietChats: [...mutedConversationIds, ...hiddenConversationIds],
     blockedPeople: blockedUserIds,
@@ -11850,7 +11851,7 @@ export default function App() {
 
             {contactProfile}
             {settingsOpen ? (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/25 p-4 pb-[max(16px,var(--phone-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
                 <div ref={settingsWindowRef} className="flex max-h-[min(86vh,100%)] w-full max-w-[520px] flex-col overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-2xl">
                 {/* Header is a real flex row outside the scroll area, so scrolled
                     content can never show through or under it. */}
@@ -12103,20 +12104,23 @@ export default function App() {
                     </div>
                   ) : null}
                   {notifications === null ? null : (
-                    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
-                        <div className="text-[12px] text-slate-500">{t(notificationsText[notifications])}</div>
+                    <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-semibold text-slate-700">{t("Notifications")}</div>
+                          <div className="text-[12px] text-slate-500">{t(notificationsText[notifications])}</div>
+                        </div>
+                        {notifications === "unreachable" ? null : (
+                          <button
+                            type="button"
+                            className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+                            onClick={openNotificationSettings}
+                          >
+                            {notifications === "on" ? t("Change") : t("Allow")}
+                          </button>
+                        )}
                       </div>
-                      {notifications === "unreachable" ? null : (
-                        <button
-                          type="button"
-                          className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-                          onClick={openNotificationSettings}
-                        >
-                          {notifications === "on" ? t("Change") : t("Allow")}
-                        </button>
-                      )}
+                      {onXiaomi && notifications === "on" ? <XiaomiSwitches /> : null}
                     </div>
                   )}
                 </div>
@@ -12129,6 +12133,15 @@ export default function App() {
           </div>
 
           <MacNotificationsHint />
+
+          {onXiaomi && notifications === "on" && phoneTab === "messages" ? (
+            <XiaomiHint
+              onShow={() => {
+                setSettingsOpen(true);
+                requestAnimationFrame(() => document.querySelector("[data-xiaomi-switches]")?.scrollIntoView({ block: "end" }));
+              }}
+            />
+          ) : null}
 
           <PhoneTabBar
             tab={phoneTab}

@@ -448,7 +448,7 @@ export function AttachmentViewer(props: Props) {
       {allMediaOpen ? null : (
         <div
           className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-300 bg-white px-2 pt-2 sm:flex-nowrap sm:px-3"
-          style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}
+          style={{ paddingBottom: "max(8px, var(--phone-bottom))" }}
         >
           <button type="button" className={BOTTOM_BUTTON} onClick={() => setAllMediaOpen(true)}>{t("All media")}</button>
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] max-sm:order-first max-sm:basis-full">
