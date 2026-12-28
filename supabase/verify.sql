@@ -15,7 +15,7 @@ select * from (
   from (values
     ('profiles'), ('conversations'), ('conversation_members'), ('messages'),
     ('reactions'), ('message_reads'), ('calls'), ('call_signals'),
-    ('push_devices'), ('push_jobs')
+    ('push_devices'), ('push_jobs'), ('chat_unread_marks')
   ) as t(name)
 
   union all
@@ -45,7 +45,7 @@ select * from (
     ) then 'OK' else 'NOT PUBLISHED -> re-run schema.sql' end
   from (values
     ('messages'), ('reactions'), ('message_reads'),
-    ('conversation_members'), ('call_signals')
+    ('conversation_members'), ('call_signals'), ('chat_unread_marks')
   ) as t(name)
 
   union all
@@ -77,7 +77,7 @@ select * from (
   where n.nspname = 'public'
     and c.relname in ('profiles', 'conversations', 'conversation_members', 'messages',
                       'reactions', 'message_reads', 'calls', 'call_signals',
-                      'push_devices', 'push_jobs')
+                      'push_devices', 'push_jobs', 'chat_unread_marks')
 
   union all
 

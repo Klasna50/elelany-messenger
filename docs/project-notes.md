@@ -427,3 +427,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - BACKGROUNDS: `src/chatDoodles.ts` draws them as see-through SVG in one ink, over a color. `src/chatBackground.ts` keeps the choice (`elelany-chat-background`) and the photo (IndexedDB of the same name, as bytes, at most 2048 pixels). The photo is never uploaded.
 - NOTHING MOVES BEHIND THE CHAT: the background is measured for the tallest the message list has been at its width, so a keyboard only covers a part of it. `cover` in CSS would make the photo smaller each time.
 - Small words that stand beside the bubbles (time, name, "Edited") have the class `chat-note`, which gives them a ground of their own on a background. New words there need it too.
+
+## 2026-12-28 — "Mark as unread" on all devices (not released yet)
+- Klasna marked a chat as unread on the phone and the desktop app did not show it. Each device kept these marks in its own localStorage. They are now in the table `chat_unread_marks` (`supabase/unread-marks.sql`), and `src/unreadMarks.ts` keeps the devices in step.
+- Without the table, or without a connection, a mark stays on the device and is sent later. Marks from older versions are taken over once.
+- Rows are never deleted, only set to `unread = false`: Realtime sends deletions to everybody, whatever the rules of the table say. The channel is separate from "private-list-refresh", because a table that the server does not publish would silence the whole channel.
+- A chat that is open on one device and marked on another shows the mark until it is clicked again.
+- Favorites, muted, hidden and blocked are still kept per device.

@@ -33,6 +33,7 @@ import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
 import { ContactProfile } from "./ContactProfile";
+import { useUnreadMarks } from "./unreadMarks";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
@@ -2767,7 +2768,6 @@ export default function App() {
   const [chatSortMenuOpen, setChatSortMenuOpen] = useState(false);
   const chatSortRef = useRef<HTMLDivElement | null>(null);
   usePressOutside(chatSortMenuOpen, (target) => chatSortRef.current?.contains(target), () => setChatSortMenuOpen(false));
-  const [manualUnreadConversationIds, setManualUnreadConversationIds] = useState<string[]>([]);
   const [favoriteConversationIds, setFavoriteConversationIds] = useState<string[]>([]);
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
   const [hiddenConversationIds, setHiddenConversationIds] = useState<string[]>([]);
@@ -3089,7 +3089,7 @@ export default function App() {
   const signedInUserIdRef = useRef<string>("");
   const activityStorageKey = currentUserId ? `elelany-activity-viewed-at-${currentUserId}` : "";
   const chatSortStorageKey = currentUserId ? `elelany-chat-sort-${currentUserId}` : "";
-  const manualUnreadStorageKey = currentUserId ? `elelany-manual-unread-chats-${currentUserId}` : "";
+  const { markedChats: manualUnreadConversationIds, setUnreadMark } = useUnreadMarks(currentUserId);
   const starredMessagesStorageKey = currentUserId ? `elelany-starred-messages-${currentUserId}` : "";
   const favoriteChatsStorageKey = currentUserId ? `elelany-favorite-chats-${currentUserId}` : "";
   const mutedChatsStorageKey = currentUserId ? `elelany-muted-chats-${currentUserId}` : "";
@@ -3866,7 +3866,6 @@ export default function App() {
     setActivityFeed([]);
     setPendingUploads([]);
     setUnreadSeparatorMessageId(null);
-    setManualUnreadConversationIds([]);
     setMutedConversationIds([]);
     setHiddenConversationIds([]);
     setFavoriteConversationIds([]);
@@ -4346,7 +4345,7 @@ export default function App() {
   }, [activityStorageKey]);
 
   useEffect(() => {
-    if (!chatSortStorageKey || !manualUnreadStorageKey) return;
+    if (!chatSortStorageKey) return;
 
     const savedSort = window.localStorage.getItem(chatSortStorageKey) as ChatSortOption | null;
     const validSorts: ChatSortOption[] = ["recent", "unread", "az", "groups", "private"];
@@ -4364,12 +4363,11 @@ export default function App() {
       }
     };
 
-    setManualUnreadConversationIds(loadList(manualUnreadStorageKey));
     if (favoriteChatsStorageKey) setFavoriteConversationIds(loadList(favoriteChatsStorageKey));
     if (mutedChatsStorageKey) setMutedConversationIds(loadList(mutedChatsStorageKey));
     if (hiddenChatsStorageKey) setHiddenConversationIds(loadList(hiddenChatsStorageKey));
     if (blockedUsersStorageKey) setBlockedUserIds(loadList(blockedUsersStorageKey));
-  }, [chatSortStorageKey, manualUnreadStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
+  }, [chatSortStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
 
   usePressOutside(chatActionMenuId !== null, (target) => target.closest("[data-chat-menu]"), () => setChatActionMenuId(null));
 
@@ -4437,11 +4435,6 @@ export default function App() {
   }, [chatSortStorageKey, chatSortOption]);
 
   useEffect(() => {
-    if (!manualUnreadStorageKey) return;
-    window.localStorage.setItem(manualUnreadStorageKey, JSON.stringify(manualUnreadConversationIds));
-  }, [manualUnreadStorageKey, manualUnreadConversationIds]);
-
-  useEffect(() => {
     if (!favoriteChatsStorageKey) return;
     window.localStorage.setItem(favoriteChatsStorageKey, JSON.stringify(favoriteConversationIds));
   }, [favoriteChatsStorageKey, favoriteConversationIds]);
@@ -4462,16 +4455,6 @@ export default function App() {
   }, [blockedUsersStorageKey, blockedUserIds]);
 
   const isChatManuallyUnread = (conversationId: string) => manualUnreadConversationIds.includes(conversationId);
-
-  const markChatAsUnread = (conversationId: string) => {
-    setManualUnreadConversationIds((current) =>
-      current.includes(conversationId) ? current : [conversationId, ...current]
-    );
-  };
-
-  const markChatAsReadLocally = (conversationId: string) => {
-    setManualUnreadConversationIds((current) => current.filter((id) => id !== conversationId));
-  };
 
   const toggleFavoriteChat = (conversationId: string) => {
     setFavoriteConversationIds((current) =>
@@ -4795,7 +4778,7 @@ export default function App() {
       }
     }
 
-    setManualUnreadConversationIds((current) => current.filter((id) => id !== conversationId));
+    setUnreadMark(conversationId, false);
     setFavoriteConversationIds((current) => current.filter((id) => id !== conversationId));
     setMutedConversationIds((current) => current.filter((id) => id !== conversationId));
     setHiddenConversationIds((current) => current.filter((id) => id !== conversationId));
@@ -4945,7 +4928,7 @@ export default function App() {
     // Open the target chat without doing the normal bottom/unread scrolling flow.
     // Activity navigation should prioritize the target message, not the newest message.
     setNewChatOpen(false);
-    markChatAsReadLocally(conversationId);
+    setUnreadMark(conversationId, false);
     activeConversationIdRef.current = conversationId;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(chat.conversation);
@@ -7036,7 +7019,7 @@ export default function App() {
     const hasCachedMessages = cachedMessages.length > 0;
 
     setNewChatOpen(false);
-    markChatAsReadLocally(conversationId);
+    setUnreadMark(conversationId, false);
     activeConversationIdRef.current = conversationId;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(item.conversation);
@@ -9702,7 +9685,7 @@ export default function App() {
       window.history.back();
     } else if (mobilePaneRef.current === "list") {
       showPane("chat");
-      markChatAsReadLocally(conversationId);
+      setUnreadMark(conversationId, false);
       if (conversations.some((item) => item.conversation.id === conversationId && item.unreadCount > 0)) {
         scrollConversationOnOpen(conversationId, []);
       }
@@ -11957,11 +11940,7 @@ export default function App() {
                                 type="button"
                                 className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium text-slate-700 transition hover:bg-slate-50"
                                 onClick={() => {
-                                  if (manuallyUnread) {
-                                    markChatAsReadLocally(item.conversation.id);
-                                  } else {
-                                    markChatAsUnread(item.conversation.id);
-                                  }
+                                  setUnreadMark(item.conversation.id, !manuallyUnread);
                                   setChatActionMenuId(null);
                                 }}
                               >
