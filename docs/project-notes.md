@@ -434,3 +434,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - Rows are never deleted, only set to `unread = false`: Realtime sends deletions to everybody, whatever the rules of the table say. The channel is separate from "private-list-refresh", because a table that the server does not publish would silence the whole channel.
 - A chat that is open on one device and marked on another shows the mark until it is clicked again.
 - Favorites, muted, hidden and blocked are still kept per device.
+
+## 2026-12-28 — sending screenshots
+- In the desktop app no screenshot and no drawn-on photo could be sent ("Failed to set the 'outerHTML' property"). `uploadComposerScreenshots` replaced the picture with `outerHTML` directly inside a template. Browsers allow that only since lately, and Electron 32 has Chrome 128. SO TRY SUCH THINGS IN ELECTRON TOO, a newer Chrome hid it.
+- What was written behind the picture, and a second picture, went into the first one and vanished at sending. The picture in the message box is closed now (`contenteditable="false"`), with an invisible place for the cursor behind it. It is inline, because Backspace does not remove a closed block.
