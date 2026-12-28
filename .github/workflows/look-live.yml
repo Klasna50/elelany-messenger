@@ -50,7 +50,8 @@ jobs:
 
       - name: Does the table for unread marks exist?
         if: always()
-        run: curl -s -w "\n%{http_code} (200 and an empty list, or 401 for no right, is right; 404 means it is missing)\n" -H "apikey: $VITE_SUPABASE_ANON_KEY" "$VITE_SUPABASE_URL/rest/v1/chat_unread_marks?select=unread&limit=1"
+        run: |
+          curl -s -w "\n%{http_code} (200 and an empty list, or 401 for no right, is right; 404 means it is missing)\n" -H "apikey: $VITE_SUPABASE_ANON_KEY" "$VITE_SUPABASE_URL/rest/v1/chat_unread_marks?select=unread&limit=1"
 
       - name: Does it open?
         if: always()
