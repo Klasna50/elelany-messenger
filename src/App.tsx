@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, LANGUAGES, membersText, t, tAny, useLanguage, type TextKey } from "./language";
 import { APPEARANCES, AppearanceSetting } from "./AppearanceSetting";
+import { ChatBackgroundSetting, LookPreview } from "./ChatBackgroundSetting";
 import { useAppearance, useDark } from "./appearance";
+import { useBackgroundOf } from "./chatBackground";
 import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
@@ -715,6 +717,9 @@ const ACCENT_VARS: Record<AccentTheme, React.CSSProperties> = {
   turquoise: makeAccentVars("#f0fdfa", "#ccfbf1", "#99f6e4", "#5eead4", "#2dd4bf", "#0d9488", "#115e59", "#f0fdfa", "#ecfeff"),
   burgundy: makeAccentVars("#fdf2f4", "#fce7ea", "#f9d0d8", "#f2a3b3", "#e11d48", "#9f1239", "#881337", "#fdf2f4", "#fff1f2"),
 };
+
+/** The theme "Monochrome" has no color at all, whatever was chosen for the others. */
+const MONOCHROME_VARS = makeAccentVars("#dadada", "#e4e4e4", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
 
 type ProfileWithAvatar = Profile & {
   avatar_url?: string | null;
@@ -2294,7 +2299,7 @@ function MessageBubble({
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
       <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872]">
-        {formatDateTime(message.created_at)}
+        <span className="chat-note">{formatDateTime(message.created_at)}</span>
       </div>
 
       {!mine ? (
@@ -2304,7 +2309,7 @@ function MessageBubble({
       ) : null}
 
       <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
-        {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500">{senderName}</div> : null}
+        {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500"><span className="chat-note">{senderName}</span></div> : null}
 
         {isAnimatedEmojiOnlyMessage ? (
           <div className={`animated-emoji-message-content mx-5 max-w-[320px] bg-transparent py-5 px-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
@@ -2414,14 +2419,14 @@ function MessageBubble({
                 </span>
               ) : null}
 
-              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
 
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
+              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           ) : (
             <>
-              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
+              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           )}
 
@@ -2927,6 +2932,7 @@ export default function App() {
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesListRef = useBackgroundOf(messagesScrollRef);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const newestRef = useRef<ReturnType<typeof followNewest> | null>(null);
   const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
@@ -3224,7 +3230,8 @@ export default function App() {
   ]);
 
   const dark = useDark();
-  const lightThemeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const monochrome = appearance === "monochrome";
+  const lightThemeStyle = monochrome ? MONOCHROME_VARS : { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
   const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
@@ -10274,40 +10281,46 @@ export default function App() {
       id: "appearance",
       label: t("Appearance"),
       value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
-      finds: [t("Dark"), t("Light"), t("Theme color"), t("Color style"), t("Text size")],
+      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color style"), t("Text size")],
       content: (
         <>
           <AppearanceSetting />
-          {/* Shows at once what the choices below do. */}
-          <div aria-hidden="true" className="mb-6 flex flex-col gap-2 rounded-2xl border border-slate-200 p-4 text-[15px]">
+          <LookPreview>
             <div className="other-message-bubble max-w-[80%] self-start rounded-2xl rounded-bl-md bg-white px-4 py-2.5 text-slate-700 shadow-sm">{t("How do you like the new look?")}</div>
             <div className="mine-message-bubble max-w-[80%] self-end rounded-2xl rounded-br-md bg-emerald-100/60 px-4 py-2.5 text-slate-700 shadow-sm">{t("Very nice, and easy to read!")}</div>
-          </div>
-          <SettingsSection title={t("Theme color")} value={t(ACCENT_THEMES.find(({ id }) => id === accentTheme)!.label)}>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] justify-items-center gap-y-1 p-3">
-              {ACCENT_THEMES.map((theme) => (
-                <button key={theme.id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={accentTheme === theme.id} aria-label={t(theme.label)} title={t(theme.label)} onClick={() => setAccentTheme(theme.id)}>
-                  <span
-                    className={`h-7 w-7 rounded-full transition ${accentTheme === theme.id ? "outline outline-[3px] outline-offset-2" : "hover:scale-110"}`}
-                    style={{ backgroundColor: theme.swatch, outlineColor: theme.swatch }}
-                  />
-                </button>
-              ))}
-            </div>
-          </SettingsSection>
-          <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 p-4">
-              {ACCENT_EFFECTS.map((effect) => (
-                <button key={effect.id} type="button" className="group min-w-0 text-center" aria-pressed={accentEffect === effect.id} title={t(effect.helper)} onClick={() => setAccentEffect(effect.id)}>
-                  <span
-                    className={`block h-12 rounded-xl ring-1 ring-inset ring-shade/10 transition ${accentEffect === effect.id ? "outline outline-[3px] outline-offset-2 outline-[var(--accent-500)]" : ""}`}
-                    style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }}
-                  />
-                  <span className={`mt-2 block truncate text-[13px] ${accentEffect === effect.id ? "font-bold text-slate-900" : "text-slate-600"}`}>{t(effect.label)}</span>
-                </button>
-              ))}
-            </div>
-          </SettingsSection>
+          </LookPreview>
+          <ChatBackgroundSetting />
+          {monochrome ? (
+            <p className="mb-6 px-1 text-[13px] text-slate-500">{t("Monochrome does without a theme color. The other themes have one.")}</p>
+          ) : (
+            <>
+              <SettingsSection title={t("Theme color")} value={t(ACCENT_THEMES.find(({ id }) => id === accentTheme)!.label)}>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] justify-items-center gap-y-1 p-3">
+                  {ACCENT_THEMES.map((theme) => (
+                    <button key={theme.id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={accentTheme === theme.id} aria-label={t(theme.label)} title={t(theme.label)} onClick={() => setAccentTheme(theme.id)}>
+                      <span
+                        className={`h-7 w-7 rounded-full transition ${accentTheme === theme.id ? "outline outline-[3px] outline-offset-2" : "hover:scale-110"}`}
+                        style={{ backgroundColor: theme.swatch, outlineColor: theme.swatch }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </SettingsSection>
+              <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 p-4">
+                  {ACCENT_EFFECTS.map((effect) => (
+                    <button key={effect.id} type="button" className="group min-w-0 text-center" aria-pressed={accentEffect === effect.id} title={t(effect.helper)} onClick={() => setAccentEffect(effect.id)}>
+                      <span
+                        className={`block h-12 rounded-xl ring-1 ring-inset ring-shade/10 transition ${accentEffect === effect.id ? "outline outline-[3px] outline-offset-2 outline-[var(--accent-500)]" : ""}`}
+                        style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }}
+                      />
+                      <span className={`mt-2 block truncate text-[13px] ${accentEffect === effect.id ? "font-bold text-slate-900" : "text-slate-600"}`}>{t(effect.label)}</span>
+                    </button>
+                  ))}
+                </div>
+              </SettingsSection>
+            </>
+          )}
           <SettingsSection title={t("Text size")}>
             <SettingsChoice label={t("Text size")} options={TEXT_SIZE_OPTIONS.map(({ id, label }) => ({ id, label: t(label) }))} chosen={uiTextSize} onChoose={setUiTextSize} />
           </SettingsSection>
@@ -11193,12 +11206,8 @@ export default function App() {
         }
 
         .elelany-lato .message-flow-surface {
-          background-color: rgb(var(--surface)) !important;
-        }
-
-        .elelany-lato .message-flow-surface {
-          background: rgb(var(--surface)) !important;
-          background-image: none !important;
+          /* The chosen chat background, from chatBackground.ts. */
+          background: var(--chat-background, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .message-flow-surface::before {
@@ -11471,7 +11480,7 @@ export default function App() {
 
       `}</style>
 
-      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
+      <div className={`elelany-lato ${textSizeClass} accent-effect-${monochrome ? "plain" : accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
       {/* Full bleed on a phone; the floating card look starts at sm. "dvh"
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
@@ -12503,7 +12512,7 @@ export default function App() {
           </div>
 
           <div
-            ref={messagesScrollRef}
+            ref={messagesListRef}
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
             onClick={(event) => {
@@ -12528,7 +12537,7 @@ export default function App() {
             <div className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
               {activeConversation ? (
                 <>
-                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400">{activeIsGroup ? t("Group chat") : t("Private chat")}</div>
+                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400"><span className="chat-note">{activeIsGroup ? t("Group chat") : t("Private chat")}</span></div>
 
                   {joinedAfterConversationStarted ? (
                     <div className="mb-3 flex justify-center">
@@ -12614,7 +12623,7 @@ export default function App() {
                           />
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 pr-3 text-[12px] leading-none text-slate-400">
-                          <span>{pending.status === "error" ? t("Upload failed") : t("Uploading...")}</span>
+                          <span className="chat-note">{pending.status === "error" ? t("Upload failed") : t("Uploading...")}</span>
                         </div>
                       </div>
                     </div>
