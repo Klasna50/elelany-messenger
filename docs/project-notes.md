@@ -422,20 +422,20 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
 - BACK: on phones an open page is a step in the browser history (`SETTINGS_STEP`), like a chat. Open pages with `openSettings` or `showSettingsPage` and close with `closeSettings`, never with the setters alone. The list itself is no step, it is a tab like the others.
 
-## 2026-12-28 — six more themes and chat backgrounds
+## 2026-12-28 — six more themes and chat backgrounds (v1.1.70)
 - ASKED FOR BY KLASNA (more themes than light, dark and automatic; chat backgrounds, drawn ones and one's own photo). Both on the settings page "Appearance", both kept on the device.
 - THEMES: Gray, Sand, Monochrome (light), Graphite, Midnight, Black (dark). Each is light or dark plus `data-palette` on the root, and `src/index.css` gives that palette its own grays. So everything made for light or dark holds, and the phone and desktop apps are only told light or dark. A new theme needs an entry in `PALETTES` (`appearance.ts`), its colors in `index.css` and its picture in `AppearanceSetting.tsx`. Monochrome replaces the theme color (`MONOCHROME_VARS`).
 - BACKGROUNDS: `src/chatDoodles.ts` draws them as see-through SVG in one ink, over a color. `src/chatBackground.ts` keeps the choice (`elelany-chat-background`) and the photo (IndexedDB of the same name, as bytes, at most 2048 pixels). The photo is never uploaded.
 - NOTHING MOVES BEHIND THE CHAT: the background is measured for the tallest the message list has been at its width, so a keyboard only covers a part of it. `cover` in CSS would make the photo smaller each time.
 - Small words that stand beside the bubbles (time, name, "Edited") have the class `chat-note`, which gives them a ground of their own on a background. New words there need it too.
 
-## 2026-12-28 — "Mark as unread" on all devices (not released yet)
+## 2026-12-28 — "Mark as unread" on all devices (v1.1.70)
 - Klasna marked a chat as unread on the phone and the desktop app did not show it. Each device kept these marks in its own localStorage. They are now in the table `chat_unread_marks` (`supabase/unread-marks.sql`), and `src/unreadMarks.ts` keeps the devices in step.
 - Without the table, or without a connection, a mark stays on the device and is sent later. Marks from older versions are taken over once.
 - Rows are never deleted, only set to `unread = false`: Realtime sends deletions to everybody, whatever the rules of the table say. The channel is separate from "private-list-refresh", because a table that the server does not publish would silence the whole channel.
 - A chat that is open on one device and marked on another shows the mark until it is clicked again.
 - Favorites, muted, hidden and blocked are still kept per device.
 
-## 2026-12-28 — sending screenshots
+## 2026-12-28 — sending screenshots (v1.1.70)
 - In the desktop app no screenshot and no drawn-on photo could be sent ("Failed to set the 'outerHTML' property"). `uploadComposerScreenshots` replaced the picture with `outerHTML` directly inside a template. Browsers allow that only since lately, and Electron 32 has Chrome 128. SO TRY SUCH THINGS IN ELECTRON TOO, a newer Chrome hid it.
 - What was written behind the picture, and a second picture, went into the first one and vanished at sending. The picture in the message box is closed now (`contenteditable="false"`), with an invisible place for the cursor behind it. It is inline, because Backspace does not remove a closed block.
