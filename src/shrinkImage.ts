@@ -16,6 +16,20 @@ type ShrinkOptions = {
 // small text has to stay sharp. GIFs would lose their animation.
 export const CHAT_PHOTO: ShrinkOptions = { maxSide: 2048, types: ["image/jpeg"], minBytes: 500 * 1024 };
 export const PROFILE_PICTURE: ShrinkOptions = { maxSide: 512, types: ["image/jpeg", "image/png"], minBytes: 100 * 1024 };
+// Stickers are kept in localStorage, which holds five million letters for everything. WebP ones may be animated.
+export const STICKER: ShrinkOptions = { maxSide: 512, types: ["image/jpeg", "image/png"], minBytes: 100 * 1024 };
+
+/**
+ * For pictures from the phone's own list (accept="image/*"). Android gives them a new time of writing
+ * now and then, and from that moment on the browser refuses them. So a copy is taken at once.
+ */
+export async function ownCopy(file: File): Promise<File> {
+  try {
+    return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
+  } catch {
+    return file; // Whoever uses it says what is wrong.
+  }
+}
 
 /** Returns a smaller copy, or the original file when shrinking fails or does not help. */
 export async function shrinkImage(file: File, { maxSide, types, minBytes }: ShrinkOptions): Promise<File> {
@@ -25,6 +39,8 @@ export async function shrinkImage(file: File, { maxSide, types, minBytes }: Shri
     // "from-image" keeps phone photos the right way up.
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    // A PNG that is small enough gains nothing, and an animated one would stand still.
+    if (scale === 1 && file.type === "image/png") return file;
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
