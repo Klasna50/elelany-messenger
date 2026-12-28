@@ -67,3 +67,33 @@ export function keepMenuInList(menu: HTMLElement) {
   const hidden = view.top + GAP - box.top;
   if (onTouchScreen() && hidden > 0) menu.style.marginBottom = `${GAP - hidden}px`;
 }
+
+/** For a row that goes on out of sight: a wheel moves it sideways, it fades where there is more, and it shows what is added. */
+export function scrollSideways(row: HTMLElement) {
+  let count = row.childElementCount;
+  const showWhereMore = () => {
+    row.toggleAttribute("data-more-before", row.scrollLeft > 1);
+    row.toggleAttribute("data-more-after", row.scrollLeft < row.scrollWidth - row.clientWidth - 1);
+  };
+  const onWheel = (event: WheelEvent) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    // The chat behind stays where it is, also at the row's ends.
+    event.preventDefault();
+    row.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+  };
+  const changes = new MutationObserver(() => {
+    if (row.childElementCount > count) row.scrollLeft = row.scrollWidth;
+    count = row.childElementCount;
+    showWhereMore();
+  });
+
+  showWhereMore();
+  changes.observe(row, { childList: true });
+  row.addEventListener("scroll", showWhereMore, { passive: true });
+  row.addEventListener("wheel", onWheel, { passive: false });
+  return () => {
+    changes.disconnect();
+    row.removeEventListener("scroll", showWhereMore);
+    row.removeEventListener("wheel", onWheel);
+  };
+}
