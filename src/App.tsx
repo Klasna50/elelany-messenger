@@ -6990,7 +6990,7 @@ export default function App() {
   // While something is searched for in the picker, a tap on a button there or on Send must not take
   // the cursor away: the page would move under the finger, and the tap would miss.
   const keepPickerSearch = (event: React.MouseEvent) => {
-    if (phonePickerOpen && !(event.target as Element).closest("input, .composer-copy")) event.preventDefault();
+    if (phonePickerOpen && !(event.target as Element).closest('input:not([type="file"]), .composer-copy')) event.preventDefault();
   };
 
   const setEditorContent = (html: string) => {
@@ -10129,7 +10129,16 @@ export default function App() {
           placeholder={t("Sticker pack name")}
           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-emerald-300 max-md:text-[16px]"
         />
-        <input ref={stickerPackInputRef} type="file" accept="image/*" multiple onChange={handleStickerPackFiles} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]" />
+        <input
+          ref={stickerPackInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          // On a phone the tap leaves the cursor in the name field (keepPickerSearch), and with it the keyboard.
+          onClick={({ currentTarget }) => document.activeElement !== currentTarget && (document.activeElement as HTMLElement | null)?.blur()}
+          onChange={handleStickerPackFiles}
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px]"
+        />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={saveNewStickerPack} className="rounded-xl bg-emerald-500 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600">{t("Save pack")}</button>
           {newStickerPackStatus ? <span className="text-[12px] text-slate-500">{newStickerPackStatus}</span> : null}
