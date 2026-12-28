@@ -719,7 +719,7 @@ const ACCENT_VARS: Record<AccentTheme, React.CSSProperties> = {
 };
 
 /** The theme "Monochrome" has no color at all, whatever was chosen for the others. */
-const MONOCHROME_VARS = makeAccentVars("#dadada", "#e4e4e4", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
+const MONOCHROME_VARS = makeAccentVars("#c8c8c8", "#ebebeb", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
 
 type ProfileWithAvatar = Profile & {
   avatar_url?: string | null;
@@ -2398,7 +2398,7 @@ function MessageBubble({
               <span
                 // Without reactions the tick rides up so it straddles the bubble's
                 // bottom edge; with reactions it stays put so it can't collide with them.
-                className={`inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
+                className={`chat-tick inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
                 style={{ color: seenIconColor }}
                 title={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
                 aria-label={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}

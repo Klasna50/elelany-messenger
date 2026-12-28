@@ -82,7 +82,7 @@ export function ChatBackgroundSetting() {
         <div className="space-y-4 border-t border-slate-100 p-4">
           <label className="flex items-center gap-4 text-[14px] text-slate-700">
             <span className="shrink-0">{t("Soften the photo")}</span>
-            <input type="range" className="h-8 min-w-0 flex-1 accent-[var(--accent-500)]" min={0} max={MAX_FADE} step={5} value={fade} onChange={(event) => setChatBackground({ fade: Number(event.target.value) })} />
+            <input type="range" className="settings-slider min-w-0 flex-1" min={0} max={MAX_FADE} step={5} value={fade} onChange={(event) => setChatBackground({ fade: Number(event.target.value) })} />
           </label>
           <div className="flex flex-wrap gap-2">
             <SettingsButton onClick={pick}>{t("Change photo")}</SettingsButton>

@@ -158,7 +158,7 @@ const surface = (share: number) => `rgb(var(--surface) / ${share})`;
 
 /** What a drawing lies on. */
 export function groundColor(color: BackgroundColor, dark: boolean): string {
-  if (color === "theme") return dark ? "color-mix(in srgb, var(--accent-50) 45%, rgb(var(--surface)))" : "color-mix(in srgb, var(--accent-100) 70%, rgb(var(--surface)))";
+  if (color === "theme") return dark ? "color-mix(in srgb, var(--accent-50) 30%, rgb(var(--surface)))" : "color-mix(in srgb, var(--accent-100) 70%, rgb(var(--surface)))";
   const light = BACKGROUND_COLORS.find(({ id }) => id === color)!.color;
   return dark ? darkTint(light, 0.17) : light;
 }

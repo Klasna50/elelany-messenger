@@ -132,7 +132,7 @@
   --page: 250 250 250;
   --surface: 255 255 255;
   --ground: 243 243 243;
-  --bubble: 246 246 246;
+  --bubble: 255 255 255;
   --frame: 222 222 222;
   --slate-50: 249 249 249;
   --slate-100: 243 243 243;
@@ -149,6 +149,15 @@
   --deep-slate-800: 38 38 38;
   --deep-slate-900: 20 20 20;
   --deep-slate-950: 0 0 0;
+  --orange-50: 248 248 248;
+  --orange-100: 240 240 240;
+  --orange-200: 226 226 226;
+  --amber-50: 248 248 248;
+  --amber-100: 240 240 240;
+  --amber-200: 226 226 226;
+  --emerald-50: 248 248 248;
+  --emerald-100: 240 240 240;
+  --emerald-200: 226 226 226;
 }
 
 :root[data-palette="sand"] {
@@ -474,6 +483,37 @@ body {
 
 [data-chat-background] .chat-note:not(.text-rose-400) {
   color: rgb(var(--slate-600));
+}
+
+[data-chat-background] .chat-tick {
+  border-radius: 10px;
+  background: rgb(var(--surface) / 0.86);
+  box-shadow: 0 0 0 3px rgb(var(--surface) / 0.86);
+}
+
+/* Browsers choose a black line for a slider in a light color. */
+.settings-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 32px;
+  background: linear-gradient(rgb(var(--slate-300)), rgb(var(--slate-300))) center / 100% 4px no-repeat;
+}
+
+.settings-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-500);
+}
+
+.settings-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-500);
 }
 
 /* A page of the settings on a phone, opened from their list. */

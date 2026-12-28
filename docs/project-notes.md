@@ -419,3 +419,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - "Notifications" is only listed where there is something to set: on the Mac and in the phone apps.
 - No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
 - BACK: on phones an open page is a step in the browser history (`SETTINGS_STEP`), like a chat. Open pages with `openSettings` or `showSettingsPage` and close with `closeSettings`, never with the setters alone. The list itself is no step, it is a tab like the others.
+
+## 2026-12-28 — six more themes and chat backgrounds
+- ASKED FOR BY KLASNA (more themes than light, dark and automatic; chat backgrounds, drawn ones and one's own photo). Both on the settings page "Appearance", both kept on the device.
+- THEMES: Gray, Sand, Monochrome (light), Graphite, Midnight, Black (dark). Each is light or dark plus `data-palette` on the root, and `src/index.css` gives that palette its own grays. So everything made for light or dark holds, and the phone and desktop apps are only told light or dark. A new theme needs an entry in `PALETTES` (`appearance.ts`), its colors in `index.css` and its picture in `AppearanceSetting.tsx`. Monochrome replaces the theme color (`MONOCHROME_VARS`).
+- BACKGROUNDS: `src/chatDoodles.ts` draws them as see-through SVG in one ink, over a color. `src/chatBackground.ts` keeps the choice (`elelany-chat-background`) and the photo (IndexedDB of the same name, as bytes, at most 2048 pixels). The photo is never uploaded.
+- NOTHING MOVES BEHIND THE CHAT: the background is measured for the tallest the message list has been at its width, so a keyboard only covers a part of it. `cover` in CSS would make the photo smaller each time.
+- Small words that stand beside the bubbles (time, name, "Edited") have the class `chat-note`, which gives them a ground of their own on a background. New words there need it too.
