@@ -1550,7 +1550,10 @@ function buildAttachmentHtml({
 function buildScreenshotComposerHtml(dataUrl: string, fileName: string): string {
   const safeUrl = escapeHtml(dataUrl);
   const safeName = escapeHtml(fileName);
-  return `<div data-screenshot-composer-wrapper="true" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;max-width:340px;"><img data-screenshot-composer="true" data-file-name="${safeName}" src="${safeUrl}" alt="${safeName}" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:20px;border:1px solid rgba(251,146,60,0.24);box-shadow:0 10px 30px rgba(15,23,42,0.12);" /><div style="font-size:13px;line-height:1.3;color:#64748b;">${safeName} • ready to send</div></div>`;
+  // Closed, with a place for the cursor behind it: what is written next, or a second picture, would
+  // otherwise go into it and be lost, since all of it makes way for the sent picture.
+  // Inline, because Backspace does not remove a closed block.
+  return `<div data-screenshot-composer-wrapper="true" contenteditable="false" data-file-name="${safeName}" style="display:inline-flex;vertical-align:bottom;flex-direction:column;gap:8px;max-width:340px;"><img data-screenshot-composer="true" data-file-name="${safeName}" src="${safeUrl}" alt="${safeName}" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:20px;border:1px solid rgba(251,146,60,0.24);box-shadow:0 10px 30px rgba(15,23,42,0.12);" /><div style="font-size:13px;line-height:1.3;color:#64748b;">${safeName} • ready to send</div></div>\u200B`;
 }
 
 function buildPendingAttachmentHtml({
@@ -8185,11 +8188,10 @@ export default function App() {
         fileSize: blob.size,
       });
 
-      if (wrapper) {
-        wrapper.outerHTML = attachmentHtml;
-      } else {
-        image.outerHTML = attachmentHtml;
-      }
+      // Not with outerHTML: the browser inside the desktop app refuses it for what lies directly in a template.
+      const attachment = document.createElement("template");
+      attachment.innerHTML = attachmentHtml;
+      (wrapper || image).replaceWith(attachment.content);
     }
 
     return container.innerHTML;

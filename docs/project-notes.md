@@ -419,3 +419,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - "Notifications" is only listed where there is something to set: on the Mac and in the phone apps.
 - No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
 - BACK: on phones an open page is a step in the browser history (`SETTINGS_STEP`), like a chat. Open pages with `openSettings` or `showSettingsPage` and close with `closeSettings`, never with the setters alone. The list itself is no step, it is a tab like the others.
+
+## 2026-12-28 — sending screenshots
+- In the desktop app no screenshot and no drawn-on photo could be sent ("Failed to set the 'outerHTML' property"). `uploadComposerScreenshots` replaced the picture with `outerHTML` directly inside a template. Browsers allow that only since lately, and Electron 32 has Chrome 128. SO TRY SUCH THINGS IN ELECTRON TOO, a newer Chrome hid it.
+- What was written behind the picture, and a second picture, went into the first one and vanished at sending. The picture in the message box is closed now (`contenteditable="false"`), with an invisible place for the cursor behind it. It is inline, because Backspace does not remove a closed block.
