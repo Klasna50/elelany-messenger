@@ -46,7 +46,7 @@ import { picturesLoaded } from "./picturesLoaded";
 import { SettingsButton, SettingsChoice, SettingsRow, SettingsSection, SettingsWindow, type SettingsPage, type SettingsPageId } from "./SettingsWindow";
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
-import { keepMenuInList, placeReactionPanel } from "./reactionPanel";
+import { keepMenuInList, placeReactionPanel, scrollSideways } from "./reactionPanel";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -2136,6 +2136,7 @@ function MessageBubble({
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const bubbleColumnRef = useRef<HTMLDivElement | null>(null);
   const reactionPanelRef = useRef<HTMLDivElement | null>(null);
+  const emojiRowRef = useRef<HTMLDivElement | null>(null);
 
   // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
   // emojis and the buttons of the message, and the id of whoever reacted shows their name.
@@ -2151,6 +2152,8 @@ function MessageBubble({
     if (!reactionsOpen || !panel || !root || !bubble || !buttons) return;
     placeReactionPanel({ panel, message: root, bubble, buttons, forFinger: tapped === "message", mine: message.sender_id === currentUserId });
   }, [reactionsOpen, reactionCustomizeOpen, reactionEmojis.length, tapped]);
+
+  useEffect(() => (reactionsOpen && emojiRowRef.current ? scrollSideways(emojiRowRef.current) : undefined), [reactionsOpen]);
 
   const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
   const closePopups = () => {
@@ -2350,40 +2353,42 @@ function MessageBubble({
           </div>
         )}
 
-        {reactions.length ? (
-          <div data-reactions className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
-            {reactions.map((reaction) => {
-              const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
-              const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
+        {/* As high with reactions as without, so that nothing below moves when somebody
+            reacts. They lie on the bubble's edge, and further rows grow up into the bubble. */}
+        <div data-reactions className="relative z-10 h-1 self-stretch">
+          {reactions.length ? (
+            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 ${mine ? "right-4 justify-end" : "left-4 justify-start"}`}>
+              {reactions.map((reaction) => {
+                const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
+                const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
 
-              return (
-                <button
-                  key={`${reaction.message_id}-${reaction.user_id}`}
-                  type="button"
-                  className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
-                  onClick={() => {
-                    if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
-                    else if (onTouchScreen()) toggleTapped(reaction.user_id);
-                  }}
-                  aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
-                  title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
-                >
-                  <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
+                return (
+                  <button
+                    key={`${reaction.message_id}-${reaction.user_id}`}
+                    type="button"
+                    className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
+                    onClick={() => {
+                      if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
+                      else if (onTouchScreen()) toggleTapped(reaction.user_id);
+                    }}
+                    aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
+                    title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
+                  >
+                    <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
 
-                  <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
-                    <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
-                      <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
+                    <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
+                      <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
+                        <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
+                      </span>
                     </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="min-h-[4px]" />
-        )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
 
         {/* On sent messages the row is reversed and spread, so the hover action
             bar sits at the left edge of the bubble while the ticks stay right. */}
@@ -2446,26 +2451,29 @@ function MessageBubble({
                 <div
                   ref={reactionPanelRef}
                   data-reaction-panel
-                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[324px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
+                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[304px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
                 >
-                  <div className="flex flex-wrap items-center gap-1">
-                    {reactionEmojis.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        aria-label={t("React with {emoji}", { emoji })}
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
-                        onClick={() => {
-                          onReact(message.id, emoji);
-                          setTapped("");
-                          setPickerOpen(false);
-                          setActionsOpen(false);
-                          setReactionCustomizeOpen(false);
-                        }}
-                      >
-                        <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
-                      </button>
-                    ))}
+                  <div className="flex items-center gap-1">
+                    {/* One line, however many there are: a finger swipes it, a wheel scrolls it. */}
+                    <div ref={emojiRowRef} className="emoji-row flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain">
+                      {reactionEmojis.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          aria-label={t("React with {emoji}", { emoji })}
+                          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
+                          onClick={() => {
+                            onReact(message.id, emoji);
+                            setTapped("");
+                            setPickerOpen(false);
+                            setActionsOpen(false);
+                            setReactionCustomizeOpen(false);
+                          }}
+                        >
+                          <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
+                        </button>
+                      ))}
+                    </div>
 
                     <button
                       type="button"

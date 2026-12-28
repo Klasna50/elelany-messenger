@@ -345,3 +345,24 @@ body {
     }
   }
 }
+
+/* The emojis to react with: one line that is swiped or scrolled, and fades where it goes on (reactionPanel.ts). */
+.emoji-row {
+  --before: 0px;
+  --after: 0px;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+}
+
+.emoji-row::-webkit-scrollbar {
+  display: none;
+}
+
+.emoji-row[data-more-before] {
+  --before: 24px;
+}
+
+.emoji-row[data-more-after] {
+  --after: 24px;
+}
