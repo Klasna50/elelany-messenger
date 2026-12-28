@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, LANGUAGES, membersText, t, tAny, useLanguage, type TextKey } from "./language";
 import { APPEARANCES, AppearanceSetting } from "./AppearanceSetting";
+import { ChatBackgroundSetting, LookPreview } from "./ChatBackgroundSetting";
 import { useAppearance, useDark } from "./appearance";
+import { useBackgroundOf } from "./chatBackground";
 import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
@@ -31,6 +33,7 @@ import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
 import { ContactProfile } from "./ContactProfile";
+import { useUnreadMarks } from "./unreadMarks";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
@@ -46,7 +49,7 @@ import { picturesLoaded } from "./picturesLoaded";
 import { SettingsButton, SettingsChoice, SettingsRow, SettingsSection, SettingsWindow, type SettingsPage, type SettingsPageId } from "./SettingsWindow";
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
-import { keepMenuInList, placeReactionPanel } from "./reactionPanel";
+import { keepMenuInList, placeReactionPanel, scrollSideways } from "./reactionPanel";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -715,6 +718,9 @@ const ACCENT_VARS: Record<AccentTheme, React.CSSProperties> = {
   turquoise: makeAccentVars("#f0fdfa", "#ccfbf1", "#99f6e4", "#5eead4", "#2dd4bf", "#0d9488", "#115e59", "#f0fdfa", "#ecfeff"),
   burgundy: makeAccentVars("#fdf2f4", "#fce7ea", "#f9d0d8", "#f2a3b3", "#e11d48", "#9f1239", "#881337", "#fdf2f4", "#fff1f2"),
 };
+
+/** The theme "Monochrome" has no color at all, whatever was chosen for the others. */
+const MONOCHROME_VARS = makeAccentVars("#c8c8c8", "#ebebeb", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
 
 type ProfileWithAvatar = Profile & {
   avatar_url?: string | null;
@@ -1550,7 +1556,10 @@ function buildAttachmentHtml({
 function buildScreenshotComposerHtml(dataUrl: string, fileName: string): string {
   const safeUrl = escapeHtml(dataUrl);
   const safeName = escapeHtml(fileName);
-  return `<div data-screenshot-composer-wrapper="true" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;max-width:340px;"><img data-screenshot-composer="true" data-file-name="${safeName}" src="${safeUrl}" alt="${safeName}" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:20px;border:1px solid rgba(251,146,60,0.24);box-shadow:0 10px 30px rgba(15,23,42,0.12);" /><div style="font-size:13px;line-height:1.3;color:#64748b;">${safeName} • ready to send</div></div>`;
+  // Closed, with a place for the cursor behind it: what is written next, or a second picture, would
+  // otherwise go into it and be lost, since all of it makes way for the sent picture.
+  // Inline, because Backspace does not remove a closed block.
+  return `<div data-screenshot-composer-wrapper="true" contenteditable="false" data-file-name="${safeName}" style="display:inline-flex;vertical-align:bottom;flex-direction:column;gap:8px;max-width:340px;"><img data-screenshot-composer="true" data-file-name="${safeName}" src="${safeUrl}" alt="${safeName}" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:20px;border:1px solid rgba(251,146,60,0.24);box-shadow:0 10px 30px rgba(15,23,42,0.12);" /><div style="font-size:13px;line-height:1.3;color:#64748b;">${safeName} • ready to send</div></div>\u200B`;
 }
 
 function buildPendingAttachmentHtml({
@@ -2136,6 +2145,7 @@ function MessageBubble({
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const bubbleColumnRef = useRef<HTMLDivElement | null>(null);
   const reactionPanelRef = useRef<HTMLDivElement | null>(null);
+  const emojiRowRef = useRef<HTMLDivElement | null>(null);
 
   // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
   // emojis and the buttons of the message, and the id of whoever reacted shows their name.
@@ -2151,6 +2161,8 @@ function MessageBubble({
     if (!reactionsOpen || !panel || !root || !bubble || !buttons) return;
     placeReactionPanel({ panel, message: root, bubble, buttons, forFinger: tapped === "message", mine: message.sender_id === currentUserId });
   }, [reactionsOpen, reactionCustomizeOpen, reactionEmojis.length, tapped]);
+
+  useEffect(() => (reactionsOpen && emojiRowRef.current ? scrollSideways(emojiRowRef.current) : undefined), [reactionsOpen]);
 
   const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
   const closePopups = () => {
@@ -2294,7 +2306,7 @@ function MessageBubble({
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
       <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872]">
-        {formatDateTime(message.created_at)}
+        <span className="chat-note">{formatDateTime(message.created_at)}</span>
       </div>
 
       {!mine ? (
@@ -2304,7 +2316,7 @@ function MessageBubble({
       ) : null}
 
       <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
-        {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500">{senderName}</div> : null}
+        {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500"><span className="chat-note">{senderName}</span></div> : null}
 
         {isAnimatedEmojiOnlyMessage ? (
           <div className={`animated-emoji-message-content mx-5 max-w-[320px] bg-transparent py-5 px-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
@@ -2350,40 +2362,42 @@ function MessageBubble({
           </div>
         )}
 
-        {reactions.length ? (
-          <div data-reactions className={`relative z-10 -mt-[13px] mb-1 flex min-h-[24px] flex-wrap items-center gap-1.5 ${mine ? "justify-end pr-4" : "justify-start pl-4"}`}>
-            {reactions.map((reaction) => {
-              const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
-              const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
+        {/* As high with reactions as without, so that nothing below moves when somebody
+            reacts. They lie on the bubble's edge, and further rows grow up into the bubble. */}
+        <div data-reactions className="relative z-10 h-1 self-stretch">
+          {reactions.length ? (
+            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 ${mine ? "right-4 justify-end" : "left-4 justify-start"}`}>
+              {reactions.map((reaction) => {
+                const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
+                const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
 
-              return (
-                <button
-                  key={`${reaction.message_id}-${reaction.user_id}`}
-                  type="button"
-                  className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
-                  onClick={() => {
-                    if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
-                    else if (onTouchScreen()) toggleTapped(reaction.user_id);
-                  }}
-                  aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
-                  title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
-                >
-                  <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
+                return (
+                  <button
+                    key={`${reaction.message_id}-${reaction.user_id}`}
+                    type="button"
+                    className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
+                    onClick={() => {
+                      if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
+                      else if (onTouchScreen()) toggleTapped(reaction.user_id);
+                    }}
+                    aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
+                    title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
+                  >
+                    <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
 
-                  <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
-                    <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
-                      <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
+                    <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
+                      <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
+                        <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
+                      </span>
                     </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="min-h-[4px]" />
-        )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
 
         {/* On sent messages the row is reversed and spread, so the hover action
             bar sits at the left edge of the bubble while the ticks stay right. */}
@@ -2393,7 +2407,7 @@ function MessageBubble({
               <span
                 // Without reactions the tick rides up so it straddles the bubble's
                 // bottom edge; with reactions it stays put so it can't collide with them.
-                className={`inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
+                className={`chat-tick inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
                 style={{ color: seenIconColor }}
                 title={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
                 aria-label={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
@@ -2414,14 +2428,14 @@ function MessageBubble({
                 </span>
               ) : null}
 
-              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
 
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
+              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           ) : (
             <>
-              {editedAt ? <span className="text-[12px] text-slate-400">{t("Edited")}</span> : null}
-              {localPending && localStatus === "failed" ? <span className="text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
+              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           )}
 
@@ -2446,26 +2460,29 @@ function MessageBubble({
                 <div
                   ref={reactionPanelRef}
                   data-reaction-panel
-                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[324px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
+                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[304px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
                 >
-                  <div className="flex flex-wrap items-center gap-1">
-                    {reactionEmojis.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        aria-label={t("React with {emoji}", { emoji })}
-                        className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
-                        onClick={() => {
-                          onReact(message.id, emoji);
-                          setTapped("");
-                          setPickerOpen(false);
-                          setActionsOpen(false);
-                          setReactionCustomizeOpen(false);
-                        }}
-                      >
-                        <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
-                      </button>
-                    ))}
+                  <div className="flex items-center gap-1">
+                    {/* One line, however many there are: a finger swipes it, a wheel scrolls it. */}
+                    <div ref={emojiRowRef} className="emoji-row flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain">
+                      {reactionEmojis.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          aria-label={t("React with {emoji}", { emoji })}
+                          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
+                          onClick={() => {
+                            onReact(message.id, emoji);
+                            setTapped("");
+                            setPickerOpen(false);
+                            setActionsOpen(false);
+                            setReactionCustomizeOpen(false);
+                          }}
+                        >
+                          <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
+                        </button>
+                      ))}
+                    </div>
 
                     <button
                       type="button"
@@ -2762,7 +2779,6 @@ export default function App() {
   const [chatSortMenuOpen, setChatSortMenuOpen] = useState(false);
   const chatSortRef = useRef<HTMLDivElement | null>(null);
   usePressOutside(chatSortMenuOpen, (target) => chatSortRef.current?.contains(target), () => setChatSortMenuOpen(false));
-  const [manualUnreadConversationIds, setManualUnreadConversationIds] = useState<string[]>([]);
   const [favoriteConversationIds, setFavoriteConversationIds] = useState<string[]>([]);
   const [mutedConversationIds, setMutedConversationIds] = useState<string[]>([]);
   const [hiddenConversationIds, setHiddenConversationIds] = useState<string[]>([]);
@@ -2927,6 +2943,7 @@ export default function App() {
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesListRef = useBackgroundOf(messagesScrollRef);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const newestRef = useRef<ReturnType<typeof followNewest> | null>(null);
   const shownRef = useRef({ chat: "", count: 0, newest: "", separator: "" });
@@ -3083,7 +3100,7 @@ export default function App() {
   const signedInUserIdRef = useRef<string>("");
   const activityStorageKey = currentUserId ? `elelany-activity-viewed-at-${currentUserId}` : "";
   const chatSortStorageKey = currentUserId ? `elelany-chat-sort-${currentUserId}` : "";
-  const manualUnreadStorageKey = currentUserId ? `elelany-manual-unread-chats-${currentUserId}` : "";
+  const { markedChats: manualUnreadConversationIds, setUnreadMark } = useUnreadMarks(currentUserId);
   const starredMessagesStorageKey = currentUserId ? `elelany-starred-messages-${currentUserId}` : "";
   const favoriteChatsStorageKey = currentUserId ? `elelany-favorite-chats-${currentUserId}` : "";
   const mutedChatsStorageKey = currentUserId ? `elelany-muted-chats-${currentUserId}` : "";
@@ -3224,7 +3241,8 @@ export default function App() {
   ]);
 
   const dark = useDark();
-  const lightThemeStyle = { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
+  const monochrome = appearance === "monochrome";
+  const lightThemeStyle = monochrome ? MONOCHROME_VARS : { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
   const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
@@ -3859,7 +3877,6 @@ export default function App() {
     setActivityFeed([]);
     setPendingUploads([]);
     setUnreadSeparatorMessageId(null);
-    setManualUnreadConversationIds([]);
     setMutedConversationIds([]);
     setHiddenConversationIds([]);
     setFavoriteConversationIds([]);
@@ -4339,7 +4356,7 @@ export default function App() {
   }, [activityStorageKey]);
 
   useEffect(() => {
-    if (!chatSortStorageKey || !manualUnreadStorageKey) return;
+    if (!chatSortStorageKey) return;
 
     const savedSort = window.localStorage.getItem(chatSortStorageKey) as ChatSortOption | null;
     const validSorts: ChatSortOption[] = ["recent", "unread", "az", "groups", "private"];
@@ -4357,12 +4374,11 @@ export default function App() {
       }
     };
 
-    setManualUnreadConversationIds(loadList(manualUnreadStorageKey));
     if (favoriteChatsStorageKey) setFavoriteConversationIds(loadList(favoriteChatsStorageKey));
     if (mutedChatsStorageKey) setMutedConversationIds(loadList(mutedChatsStorageKey));
     if (hiddenChatsStorageKey) setHiddenConversationIds(loadList(hiddenChatsStorageKey));
     if (blockedUsersStorageKey) setBlockedUserIds(loadList(blockedUsersStorageKey));
-  }, [chatSortStorageKey, manualUnreadStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
+  }, [chatSortStorageKey, favoriteChatsStorageKey, mutedChatsStorageKey, hiddenChatsStorageKey, blockedUsersStorageKey]);
 
   usePressOutside(chatActionMenuId !== null, (target) => target.closest("[data-chat-menu]"), () => setChatActionMenuId(null));
 
@@ -4430,11 +4446,6 @@ export default function App() {
   }, [chatSortStorageKey, chatSortOption]);
 
   useEffect(() => {
-    if (!manualUnreadStorageKey) return;
-    window.localStorage.setItem(manualUnreadStorageKey, JSON.stringify(manualUnreadConversationIds));
-  }, [manualUnreadStorageKey, manualUnreadConversationIds]);
-
-  useEffect(() => {
     if (!favoriteChatsStorageKey) return;
     window.localStorage.setItem(favoriteChatsStorageKey, JSON.stringify(favoriteConversationIds));
   }, [favoriteChatsStorageKey, favoriteConversationIds]);
@@ -4455,16 +4466,6 @@ export default function App() {
   }, [blockedUsersStorageKey, blockedUserIds]);
 
   const isChatManuallyUnread = (conversationId: string) => manualUnreadConversationIds.includes(conversationId);
-
-  const markChatAsUnread = (conversationId: string) => {
-    setManualUnreadConversationIds((current) =>
-      current.includes(conversationId) ? current : [conversationId, ...current]
-    );
-  };
-
-  const markChatAsReadLocally = (conversationId: string) => {
-    setManualUnreadConversationIds((current) => current.filter((id) => id !== conversationId));
-  };
 
   const toggleFavoriteChat = (conversationId: string) => {
     setFavoriteConversationIds((current) =>
@@ -4788,7 +4789,7 @@ export default function App() {
       }
     }
 
-    setManualUnreadConversationIds((current) => current.filter((id) => id !== conversationId));
+    setUnreadMark(conversationId, false);
     setFavoriteConversationIds((current) => current.filter((id) => id !== conversationId));
     setMutedConversationIds((current) => current.filter((id) => id !== conversationId));
     setHiddenConversationIds((current) => current.filter((id) => id !== conversationId));
@@ -4938,7 +4939,7 @@ export default function App() {
     // Open the target chat without doing the normal bottom/unread scrolling flow.
     // Activity navigation should prioritize the target message, not the newest message.
     setNewChatOpen(false);
-    markChatAsReadLocally(conversationId);
+    setUnreadMark(conversationId, false);
     activeConversationIdRef.current = conversationId;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(chat.conversation);
@@ -7029,7 +7030,7 @@ export default function App() {
     const hasCachedMessages = cachedMessages.length > 0;
 
     setNewChatOpen(false);
-    markChatAsReadLocally(conversationId);
+    setUnreadMark(conversationId, false);
     activeConversationIdRef.current = conversationId;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(item.conversation);
@@ -8185,11 +8186,10 @@ export default function App() {
         fileSize: blob.size,
       });
 
-      if (wrapper) {
-        wrapper.outerHTML = attachmentHtml;
-      } else {
-        image.outerHTML = attachmentHtml;
-      }
+      // Not with outerHTML: the browser inside the desktop app refuses it for what lies directly in a template.
+      const attachment = document.createElement("template");
+      attachment.innerHTML = attachmentHtml;
+      (wrapper || image).replaceWith(attachment.content);
     }
 
     return container.innerHTML;
@@ -9695,7 +9695,7 @@ export default function App() {
       window.history.back();
     } else if (mobilePaneRef.current === "list") {
       showPane("chat");
-      markChatAsReadLocally(conversationId);
+      setUnreadMark(conversationId, false);
       if (conversations.some((item) => item.conversation.id === conversationId && item.unreadCount > 0)) {
         scrollConversationOnOpen(conversationId, []);
       }
@@ -10274,40 +10274,46 @@ export default function App() {
       id: "appearance",
       label: t("Appearance"),
       value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
-      finds: [t("Dark"), t("Light"), t("Theme color"), t("Color style"), t("Text size")],
+      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color style"), t("Text size")],
       content: (
         <>
           <AppearanceSetting />
-          {/* Shows at once what the choices below do. */}
-          <div aria-hidden="true" className="mb-6 flex flex-col gap-2 rounded-2xl border border-slate-200 p-4 text-[15px]">
+          <LookPreview>
             <div className="other-message-bubble max-w-[80%] self-start rounded-2xl rounded-bl-md bg-white px-4 py-2.5 text-slate-700 shadow-sm">{t("How do you like the new look?")}</div>
             <div className="mine-message-bubble max-w-[80%] self-end rounded-2xl rounded-br-md bg-emerald-100/60 px-4 py-2.5 text-slate-700 shadow-sm">{t("Very nice, and easy to read!")}</div>
-          </div>
-          <SettingsSection title={t("Theme color")} value={t(ACCENT_THEMES.find(({ id }) => id === accentTheme)!.label)}>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] justify-items-center gap-y-1 p-3">
-              {ACCENT_THEMES.map((theme) => (
-                <button key={theme.id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={accentTheme === theme.id} aria-label={t(theme.label)} title={t(theme.label)} onClick={() => setAccentTheme(theme.id)}>
-                  <span
-                    className={`h-7 w-7 rounded-full transition ${accentTheme === theme.id ? "outline outline-[3px] outline-offset-2" : "hover:scale-110"}`}
-                    style={{ backgroundColor: theme.swatch, outlineColor: theme.swatch }}
-                  />
-                </button>
-              ))}
-            </div>
-          </SettingsSection>
-          <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 p-4">
-              {ACCENT_EFFECTS.map((effect) => (
-                <button key={effect.id} type="button" className="group min-w-0 text-center" aria-pressed={accentEffect === effect.id} title={t(effect.helper)} onClick={() => setAccentEffect(effect.id)}>
-                  <span
-                    className={`block h-12 rounded-xl ring-1 ring-inset ring-shade/10 transition ${accentEffect === effect.id ? "outline outline-[3px] outline-offset-2 outline-[var(--accent-500)]" : ""}`}
-                    style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }}
-                  />
-                  <span className={`mt-2 block truncate text-[13px] ${accentEffect === effect.id ? "font-bold text-slate-900" : "text-slate-600"}`}>{t(effect.label)}</span>
-                </button>
-              ))}
-            </div>
-          </SettingsSection>
+          </LookPreview>
+          <ChatBackgroundSetting />
+          {monochrome ? (
+            <p className="mb-6 px-1 text-[13px] text-slate-500">{t("Monochrome does without a theme color. The other themes have one.")}</p>
+          ) : (
+            <>
+              <SettingsSection title={t("Theme color")} value={t(ACCENT_THEMES.find(({ id }) => id === accentTheme)!.label)}>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] justify-items-center gap-y-1 p-3">
+                  {ACCENT_THEMES.map((theme) => (
+                    <button key={theme.id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={accentTheme === theme.id} aria-label={t(theme.label)} title={t(theme.label)} onClick={() => setAccentTheme(theme.id)}>
+                      <span
+                        className={`h-7 w-7 rounded-full transition ${accentTheme === theme.id ? "outline outline-[3px] outline-offset-2" : "hover:scale-110"}`}
+                        style={{ backgroundColor: theme.swatch, outlineColor: theme.swatch }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </SettingsSection>
+              <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-3 p-4">
+                  {ACCENT_EFFECTS.map((effect) => (
+                    <button key={effect.id} type="button" className="group min-w-0 text-center" aria-pressed={accentEffect === effect.id} title={t(effect.helper)} onClick={() => setAccentEffect(effect.id)}>
+                      <span
+                        className={`block h-12 rounded-xl ring-1 ring-inset ring-shade/10 transition ${accentEffect === effect.id ? "outline outline-[3px] outline-offset-2 outline-[var(--accent-500)]" : ""}`}
+                        style={{ background: dark ? effect.swatch.replace(/#[0-9a-f]{6}/g, (color) => darkTint(color, 0.42)) : effect.swatch }}
+                      />
+                      <span className={`mt-2 block truncate text-[13px] ${accentEffect === effect.id ? "font-bold text-slate-900" : "text-slate-600"}`}>{t(effect.label)}</span>
+                    </button>
+                  ))}
+                </div>
+              </SettingsSection>
+            </>
+          )}
           <SettingsSection title={t("Text size")}>
             <SettingsChoice label={t("Text size")} options={TEXT_SIZE_OPTIONS.map(({ id, label }) => ({ id, label: t(label) }))} chosen={uiTextSize} onChoose={setUiTextSize} />
           </SettingsSection>
@@ -11193,12 +11199,8 @@ export default function App() {
         }
 
         .elelany-lato .message-flow-surface {
-          background-color: rgb(var(--surface)) !important;
-        }
-
-        .elelany-lato .message-flow-surface {
-          background: rgb(var(--surface)) !important;
-          background-image: none !important;
+          /* The chosen chat background, from chatBackground.ts. */
+          background: var(--chat-background, rgb(var(--surface))) !important;
         }
 
         .elelany-lato .message-flow-surface::before {
@@ -11471,7 +11473,7 @@ export default function App() {
 
       `}</style>
 
-      <div className={`elelany-lato ${textSizeClass} accent-effect-${accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
+      <div className={`elelany-lato ${textSizeClass} accent-effect-${monochrome ? "plain" : accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
       {/* Full bleed on a phone; the floating card look starts at sm. "dvh"
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
@@ -11948,11 +11950,7 @@ export default function App() {
                                 type="button"
                                 className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium text-slate-700 transition hover:bg-slate-50"
                                 onClick={() => {
-                                  if (manuallyUnread) {
-                                    markChatAsReadLocally(item.conversation.id);
-                                  } else {
-                                    markChatAsUnread(item.conversation.id);
-                                  }
+                                  setUnreadMark(item.conversation.id, !manuallyUnread);
                                   setChatActionMenuId(null);
                                 }}
                               >
@@ -12503,7 +12501,7 @@ export default function App() {
           </div>
 
           <div
-            ref={messagesScrollRef}
+            ref={messagesListRef}
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
             onClick={(event) => {
@@ -12528,7 +12526,7 @@ export default function App() {
             <div className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
               {activeConversation ? (
                 <>
-                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400">{activeIsGroup ? t("Group chat") : t("Private chat")}</div>
+                  <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400"><span className="chat-note">{activeIsGroup ? t("Group chat") : t("Private chat")}</span></div>
 
                   {joinedAfterConversationStarted ? (
                     <div className="mb-3 flex justify-center">
@@ -12614,7 +12612,7 @@ export default function App() {
                           />
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 pr-3 text-[12px] leading-none text-slate-400">
-                          <span>{pending.status === "error" ? t("Upload failed") : t("Uploading...")}</span>
+                          <span className="chat-note">{pending.status === "error" ? t("Upload failed") : t("Uploading...")}</span>
                         </div>
                       </div>
                     </div>

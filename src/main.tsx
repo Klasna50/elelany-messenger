@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import InstallPrompt from "./InstallPrompt";
 import { startAppearance } from "./appearance";
+import { startChatBackground } from "./chatBackground";
 import { startLanguage } from "./language";
 import { isPhoneApp, isWebsite } from "./platform";
 import "./index.css";
@@ -32,6 +33,7 @@ if (isPhoneApp || /iPhone|iPod/.test(navigator.userAgent)) viewport.content += "
 if (!isPhoneApp && onAndroid) viewport.content += ", interactive-widget=resizes-content";
 
 startAppearance();
+void startChatBackground();
 
 // The language first, or the app would start in English and then change.
 void startLanguage().then(() =>
