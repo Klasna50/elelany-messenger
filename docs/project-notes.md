@@ -419,3 +419,10 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - "Notifications" is only listed where there is something to set: on the Mac and in the phone apps.
 - No `<form>` with a submit button on phones: `src/secondTap.ts` calls `preventDefault` on clicks, so nothing is sent.
 - BACK: on phones an open page is a step in the browser history (`SETTINGS_STEP`), like a chat. Open pages with `openSettings` or `showSettingsPage` and close with `closeSettings`, never with the setters alone. The list itself is no step, it is a tab like the others.
+
+## 2026-12-28 — "Mark as unread" on all devices (not released yet)
+- Klasna marked a chat as unread on the phone and the desktop app did not show it. Each device kept these marks in its own localStorage. They are now in the table `chat_unread_marks` (`supabase/unread-marks.sql`), and `src/unreadMarks.ts` keeps the devices in step.
+- Without the table, or without a connection, a mark stays on the device and is sent later. Marks from older versions are taken over once.
+- Rows are never deleted, only set to `unread = false`: Realtime sends deletions to everybody, whatever the rules of the table say. The channel is separate from "private-list-refresh", because a table that the server does not publish would silence the whole channel.
+- A chat that is open on one device and marked on another shows the mark until it is clicked again.
+- Favorites, muted, hidden and blocked are still kept per device.
