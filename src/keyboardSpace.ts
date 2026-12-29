@@ -154,43 +154,38 @@ if (!isPhoneApp && onTouchScreen()) {
 }
 
 /**
- * When the keyboard leaves, an iPhone gives the app its whole page back at once, but `100dvh` follows a quarter of a
- * second later. Until then bare ground lay where the keyboard had been, and the emoji picker was squeezed into a line.
- * So the page takes its full height while the keyboard still covers it, which then uncovers what is drawn already.
+ * An iPhone tells the app at once how much of the page the keyboard takes or leaves, but `100dvh` follows a quarter of
+ * a second later. Until then the page was too high for the keyboard and slid up, top bar included, or too low without
+ * it, over bare ground. So for that time the page asks the window for its height.
  */
-const growsLate = isPhoneApp && !isAndroidApp;
-/** Shows how far `100dvh` has come. */
-const ruler = document.createElement("div");
-ruler.style.cssText = "position: fixed; top: 0; width: 0; height: 100dvh; visibility: hidden";
-let growing = 0;
+const heightComesLate = isPhoneApp && !isAndroidApp;
+const LATE_MS = 1500;
+let late = 0;
 
+function takeHeight(height: number) {
+  const root = document.documentElement;
+  root.style.setProperty("--screen-height", `${height}px`);
+  window.clearTimeout(late);
+  late = window.setTimeout(() => {
+    root.style.removeProperty("--screen-height");
+    root.removeAttribute("data-makes-room");
+  }, LATE_MS);
+}
+
+/** The keyboard uncovers what lies behind it. So that this is drawn by then, the page takes its full height before. */
 function growBehindKeyboard(field: Element | null) {
-  if (!growsLate || !isKeyboardUp()) return false;
+  if (!heightComesLate || !isKeyboardUp()) return false;
   // Asked for first, because the answer lays out the page: with only half of what follows, the chat is too high for
   // its scroll position, and an iPhone moves that at once.
   const covered = fullHeight - visibleHeight();
-  const latest = Date.now() + LONGEST_WAIT;
-  document.documentElement.style.setProperty("--screen-height", `${fullHeight}px`);
+  takeHeight(fullHeight);
   // Whoever was writing in the message box sees it stay where it is for now.
   makeRoom(field?.matches(MESSAGE_BOX) ? covered : 0);
-  document.body.append(ruler);
-  window.clearInterval(growing);
-  growing = window.setInterval(() => (ruler.offsetHeight >= fullHeight || Date.now() > latest) && followPhone(), 100);
   return true;
 }
 
-/** From here on the page is as high as the phone says. */
-function followPhone() {
-  if (!growing) return;
-  window.clearInterval(growing);
-  growing = 0;
-  ruler.remove();
-  makeRoom(0);
-  document.documentElement.removeAttribute("data-makes-room");
-  document.documentElement.style.removeProperty("--screen-height");
-}
-
-if (growsLate) {
+if (heightComesLate) {
+  window.addEventListener("resize", () => takeHeight(window.innerHeight));
   document.addEventListener("focusout", ({ target, relatedTarget }) => {
     // The cursor goes on to another field, or stays while the app goes out of sight.
     if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping()) return;
@@ -200,7 +195,12 @@ if (growsLate) {
     document.documentElement.setAttribute("data-makes-room", "");
     makeRoom(0);
   });
-  document.addEventListener("focusin", () => isTyping() && followPhone());
+  document.addEventListener("focusin", () => {
+    if (!isTyping()) return;
+    document.documentElement.removeAttribute("data-makes-room");
+    makeRoom(0);
+    takeHeight(window.innerHeight);
+  });
 }
 
 /** Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. */
