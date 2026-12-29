@@ -16,10 +16,24 @@ def finger(x1, y1, x2, y2, ms):
     shell("input", "swipe", *(str(round(n)) for n in (x1 * r, top + y1 * r, x2 * r, top + y2 * r, ms)))
 
 
+def into_view(name):
+    """Scrolls the list until the chat lies clear of the menu bar, as a person does."""
+    for _ in range(8):
+        row = rows().get(name)
+        if not row: break
+        up, low = row["row"][1], row["row"][3]
+        bar = page()["bars"].get("barfrom") or page()["height"] - 110
+        if up >= 90 and low <= bar - 4: return row["row"]
+        way = 200 if up < 90 else -200
+        finger(330, 420, 330, 420 + way, 600)
+        time.sleep(1.2)
+    check(f"{name} can be reached in the list", False, f"{page()['view']} {rows().get(name)}")
+
+
 def swipe(name, way, ms=500, start=0.3, down=0):
-    row = rows().get(name)
-    if not row: return check(f"{name} is in the list", False, page()["view"])
-    left, up, right, low = row["row"]
+    row = into_view(name)
+    if not row: return
+    left, up, right, low = row
     x, y = left + (right - left) * start, (up + low) / 2
     finger(x, y, x + way, y + down, ms)
     time.sleep(1)
@@ -49,6 +63,9 @@ def list_is_tidy(what):
     seen = rows()
     for who, r in seen.items():
         parts = {k: r[k] for k in ("title", "times", "numbers", "menu") if r[k]}
+        if "menu" in parts:  # of the button only the three dots can be seen
+            x, y = (r["menu"][0] + r["menu"][2]) / 2, (r["menu"][1] + r["menu"][3]) / 2
+            parts["menu"] = [x - 8, y - 2, x + 8, y + 2]
         for a in parts:
             for b in parts:
                 if a < b: check(f"{what}: {who}: {a} and {b} are apart", not lie_over(parts[a], parts[b]), f"{parts[a]} {parts[b]}") if lie_over(parts[a], parts[b]) else None
@@ -106,19 +123,23 @@ if rows().get("Tom", NONE)["at"]:
     press("rowtom", 1.5)
     check("a tap on the moved row only puts it back", rows().get("Tom", {}).get("at") == 0, str(page()["view"]))
 swipe("Ada", 100)
-press("rowlena", 1.5)
+into_view("Ada")
+press("rowtom", 1.5)
 say(f"   a tap on another chat while one is open: {page()['view']}, {rows().get('Ada', {}).get('at')}")
 if page()["view"].startswith("chat"): back()
 if rows().get("Ada", {}).get("at"): press("rowada", 1.5)
 swipe("Ada", -120)
 check("a swipe to the left does nothing", rows().get("Ada", {}).get("at") == 0, page()["view"])
-was = rows().get("Lena", NONE)["row"][1]
-swipe("Lena", 14, 350, 0.5, -170)
-now = rows()
-check("the list still scrolls", now.get("Lena", NONE)["row"][1] < was - 60 and not any(r["at"] for r in now.values()), f"{was} then {now['Lena']['row'][1]}")
-shot("swipe-3-scrolled")
-finger(200, 350, 200, 640, 300)
+finger(200, 350, 200, 700, 300)
 time.sleep(1.5)
+was = into_view("Weekend trip")[1]
+swipe("Weekend trip", 14, 350, 0.5, -170)
+now = rows()
+check("the list still scrolls", now.get("Weekend trip", NONE)["row"][1] < was - 60 and not any(r["at"] for r in now.values()), f"{was} then {now.get('Weekend trip', NONE)['row'][1]}")
+shot("swipe-3-scrolled")
+finger(200, 350, 200, 700, 300)
+time.sleep(1.5)
+check("Elelany is still in front", "elelany" in front(), front())
 
 say("=== opening a chat and going back")
 film("open", lambda: press("mira", 2))

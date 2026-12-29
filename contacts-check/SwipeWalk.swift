@@ -31,8 +31,20 @@ final class SwipeWalk: SettingsWalk {
 
     func chat(_ name: String) -> Chat? { more()?.rows.first { $0.name == name } }
 
+    /// Scrolls the list until the chat lies clear of the menu bar, as a person does.
+    func intoView(_ name: String) -> [CGFloat]? {
+        for _ in 0..<8 {
+            guard let row = chat(name)?.row, let page = page() else { break }
+            if row[1] >= 100, row[3] <= (page.bars.barfrom ?? page.height - 110) - 4 { return row }
+            at(330, 420).press(forDuration: 0.03, thenDragTo: at(330, 420 + (row[1] < 100 ? 200 : -200)), withVelocity: 500, thenHoldForDuration: 0.1)
+            sleep(1)
+        }
+        check("\(name) can be reached in the list", false, "\(page()?.view ?? "") \(String(describing: chat(name)))")
+        return nil
+    }
+
     func swipe(_ name: String, _ way: CGFloat, _ speed: XCUIGestureVelocity = 350, from start: CGFloat = 0.3, down: CGFloat = 0, hold: TimeInterval = 0.1) {
-        guard let row = chat(name)?.row else { return check("\(name) is in the list", false, page()?.view ?? "") }
+        guard let row = intoView(name) else { return }
         let x = row[0] + (row[2] - row[0]) * start, y = (row[1] + row[3]) / 2
         at(x, y).press(forDuration: 0.03, thenDragTo: at(x + way, y + down), withVelocity: speed, thenHoldForDuration: hold)
         usleep(1_200_000)
@@ -131,7 +143,7 @@ final class SwipeWalk: SettingsWalk {
         press("rowtom")
         check("a tap on the moved row only puts it back", chat("Tom")?.at == 0, "\(page()?.view ?? "")")
         swipe("Ada", 100)
-        press("rowlena")
+        press("rowtom")
         say("   a tap on another chat while one is open: \(page()?.view ?? ""), \(String(describing: chat("Ada")?.at))")
         if page()?.view.hasPrefix("chat") == true { press("back") }
         if (chat("Ada")?.at ?? 0) > 0 { press("rowada") }
@@ -140,15 +152,17 @@ final class SwipeWalk: SettingsWalk {
         swipe("Ada", 100, from: 0.02)
         say("   a swipe that begins at the very left: \(String(describing: chat("Ada")?.at)) \(page()?.view ?? "")")
         if (chat("Ada")?.at ?? 0) > 0 { press("rowada") }
-        let was = chat("Lena")?.row?[1] ?? 0
-        swipe("Lena", 14, 500, from: 0.5, down: -170)
+        at(200, 350).press(forDuration: 0.03, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(2)
+        let was = intoView("Weekend trip")?[1] ?? 0
+        swipe("Weekend trip", 14, 500, from: 0.5, down: -170)
         let now = more()?.rows ?? []
-        check("the list still scrolls", (now.first { $0.name == "Lena" }?.row?[1] ?? was) < was - 60 && now.allSatisfy { $0.at == 0 }, "\(was) then \(String(describing: now.first { $0.name == "Lena" }?.row))")
-        at(200, 350).press(forDuration: 0.03, thenDragTo: at(200, 640), withVelocity: .fast, thenHoldForDuration: 0)
+        check("the list still scrolls", (now.first { $0.name == "Weekend trip" }?.row?[1] ?? was) < was - 60 && now.allSatisfy { $0.at == 0 }, "\(was) then \(String(describing: now.first { $0.name == "Weekend trip" }?.row))")
+        at(200, 350).press(forDuration: 0.03, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
         sleep(2)
 
         // A long press must neither move the row nor bring up the phone's own menu.
-        if let row = chat("Ada")?.row {
+        if let row = intoView("Ada") {
             at((row[0] + row[2]) / 2, (row[1] + row[3]) / 2).press(forDuration: 1.2)
             sleep(1)
             shot("swipe-4-long-press")
