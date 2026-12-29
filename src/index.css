@@ -550,3 +550,14 @@ body {
 .emoji-row[data-more-after] {
   --after: 24px;
 }
+
+/* A word about loading would only flash up in a chat that is there at once. */
+.elelany-if-it-takes-long {
+  animation: elelany-appear-late 0.2s ease-out 0.6s backwards;
+}
+
+@keyframes elelany-appear-late {
+  from {
+    opacity: 0;
+  }
+}

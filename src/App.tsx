@@ -1,6 +1,6 @@
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as PhoneApp } from "@capacitor/app";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, LANGUAGES, membersText, t, tAny, useLanguage, type TextKey } from "./language";
@@ -21,7 +21,7 @@ import { FLOWER_STICKERS } from "./flowerStickers";
 import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
-import { LinkPreviewCard } from "./LinkPreviewCard";
+import { LinkPreviewCard, linkPreviewsLoaded } from "./LinkPreviewCard";
 import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attachmentItems";
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
@@ -38,7 +38,7 @@ import { loadContactDetails, saveContactDetails, type ContactDetails } from "./c
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
-import { appear, fly, takeOff } from "./messageMotion";
+import { appear, fly, getReadyToSlide, showSoftly, takeOff, whenLanded } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
 import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
 import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
@@ -886,6 +886,9 @@ const ANIMATED_EMOJI_CATEGORY_ICONS: Record<string, string> = {
   Symbols: "🔣",
 };
 
+/** A screen shows no more than this many messages. */
+const LATEST_ON_SCREEN = 8;
+const LONGEST_WAIT_FOR_PICTURES_MS = 400;
 const INITIAL_MESSAGE_DAYS = 3;
 const OLDER_MESSAGE_PAGE_SIZE = 70;
 const LATEST_MESSAGE_SYNC_SIZE = 40;
@@ -2095,7 +2098,24 @@ function AuthScreen() {
   );
 }
 
-function MessageBubble({
+/** The functions in `actions` stay the same, so a message is only drawn anew when something about it has changed. */
+function sameBubble(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const names = Object.keys({ ...before, ...after });
+  const sameList = (a: unknown, b: unknown) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => item === b[index]);
+  return names.every((name) => before[name] === after[name] || sameList(before[name], after[name]));
+}
+
+/** Functions that never change themselves, but always do what the latest ones do. */
+function useSteady<T extends Record<string, (...given: never[]) => unknown>>(latest: T): T {
+  const ref = useRef(latest);
+  ref.current = latest;
+  return useMemo(
+    () => Object.fromEntries(Object.keys(latest).map((name) => [name, (...given: never[]) => ref.current[name](...given)])) as T,
+    [],
+  );
+}
+
+const MessageBubble = memo(function MessageBubble({
   message,
   reactions,
   currentUserId,
@@ -2131,7 +2151,7 @@ function MessageBubble({
   onAnswer: (message: MessageRow) => void;
   onQuote: (message: MessageRow) => void;
   onForward: (message: MessageRow) => void;
-  messageRef?: (node: HTMLDivElement | null) => void;
+  messageRef: (messageId: string, node: HTMLDivElement | null) => void;
   highlighted?: boolean;
   reactionEmojis: string[];
   onToggleReactionEmoji: (emoji: string) => void;
@@ -2292,7 +2312,7 @@ function MessageBubble({
     <div
       ref={(node) => {
         messageRootRef.current = node;
-        messageRef?.(node);
+        messageRef(String(message.id), node);
       }}
       data-message-id={message.id}
       className={`group relative my-2 flex flex-wrap items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}
@@ -2738,7 +2758,7 @@ function MessageBubble({
       ) : null}
     </div>
   );
-}
+}, sameBubble);
 
 export default function App() {
   const language = useLanguage();
@@ -2986,6 +3006,11 @@ export default function App() {
   const composerResizeStartHeightRef = useRef(160);
   const composerResizeStartDistanceFromBottomRef = useRef<number | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  // The chat that is being loaded for the first time. Nothing of it shows before all of it can.
+  const openingConversationRef = useRef<string | null>(null);
+  // Where the chat has to stand in the first picture of it. Without a `top`, at its end.
+  const placeAtOpenRef = useRef<{ conversationId: string; top?: number; softly?: boolean } | null>(null);
+  const leftAtEndRef = useRef<Record<string, boolean>>({});
   const initialScrollTargetRef = useRef<"bottom" | string | null>(null);
   const conversationOpenPinRef = useRef<number | null>(null);
   const pinnedAtMessageRef = useRef(false);
@@ -3748,6 +3773,12 @@ export default function App() {
       if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (target.dataset.linkPreview && newestRef.current && !onPhoneLayout()) {
+        // This comes before the taller chat is drawn, so what stands above can glide up. Out of sight nothing has to.
+        const isInSight = target.getBoundingClientRect().bottom - distanceFromBottom > scroller.getBoundingClientRect().top;
+        if (newestRef.current.follows()) void newestRef.current.toEnd(isInSight);
+        return;
+      }
       if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
         // The picture of a new message makes room for itself gently. One further up has pushed everything away.
         const isNew = newestRef.current?.canGlide() && messagesEndRef.current?.previousElementSibling?.contains(target);
@@ -4233,6 +4264,7 @@ export default function App() {
         } as ChatListItem;
       });
 
+      await whenLanded();
       if (requestId !== conversationsFetchRequestIdRef.current) {
         return;
       }
@@ -5195,6 +5227,12 @@ export default function App() {
   };
 
   const restoreConversationScroll = (conversationId: string) => {
+    const top = messageScrollPositionsRef.current[conversationId];
+    if (!phoneLayout && (top === undefined || leftAtEndRef.current[conversationId])) {
+      scrollConversationOnOpen(conversationId, []);
+      return;
+    }
+    placeAtOpenRef.current = { conversationId, top };
     window.setTimeout(() => {
       if (activeConversationIdRef.current !== conversationId) return;
       const savedTop = messageScrollPositionsRef.current[conversationId];
@@ -5274,7 +5312,7 @@ export default function App() {
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: visibleMessages };
     setMessageCache((current) => ({ ...current, [conversationId]: visibleMessages }));
 
-    if (activeConversationIdRef.current === conversationId) {
+    if (activeConversationIdRef.current === conversationId && openingConversationRef.current !== conversationId) {
       setMessages(visibleMessages);
     }
 
@@ -5350,6 +5388,7 @@ export default function App() {
 
   const scrollConversationOnOpen = (conversationId: string, _loadedMessages: MessageRow[], _targetMessageId?: string | null) => {
     initialScrollTargetRef.current = "bottom";
+    placeAtOpenRef.current = { conversationId, softly: placeAtOpenRef.current?.conversationId === conversationId && placeAtOpenRef.current.softly };
     holdConversation(conversationId, (scroller) => {
       scroller.scrollTop = scroller.scrollHeight;
     });
@@ -5391,7 +5430,13 @@ export default function App() {
     const releaseOnUserScroll = () => stopConversationOpenPin();
     const readerEvents = ["wheel", "touchstart", "keydown", ...(atMessageFor ? ["pointerdown"] : [])];
     readerEvents.forEach((name) => window.addEventListener(name, releaseOnUserScroll, { passive: true }));
+    // What makes the chat longer meanwhile must not be seen to move it: this comes before the next picture is drawn.
+    const sizes = new ResizeObserver(() => {
+      if (activeConversationIdRef.current === conversationId && messagesScrollRef.current) goThere(messagesScrollRef.current);
+    });
+    if (messagesEndRef.current?.parentElement) sizes.observe(messagesEndRef.current.parentElement);
     conversationOpenPinAbortRef.current = () => {
+      sizes.disconnect();
       readerEvents.forEach((name) => window.removeEventListener(name, releaseOnUserScroll));
     };
 
@@ -5521,7 +5566,7 @@ export default function App() {
     centerAndHighlightActivityMessage(pending.messageId);
   }, [messages, activeConversation?.id]);
 
-  const fetchMessages = async (conversationId: string, options?: { forceFull?: boolean; replaceCache?: boolean }) => {
+  const fetchMessages = async (conversationId: string, options?: { forceFull?: boolean; replaceCache?: boolean; quietly?: boolean }) => {
     const recentSince = new Date(Date.now() - INITIAL_MESSAGE_DAYS * 24 * 60 * 60 * 1000).toISOString();
     const messageSelect = "*, profiles!messages_sender_id_fkey(display_name, avatar_url)";
 
@@ -5543,12 +5588,26 @@ export default function App() {
       );
     };
 
-    const { data: recentData, error: recentError } = await supabase
-      .from("messages")
-      .select(messageSelect)
-      .eq("conversation_id", conversationId)
-      .gte("created_at", recentSince)
-      .order("created_at", { ascending: true });
+    const [{ data: recentData, error: recentError }, unreadResult, latestMessages] = await Promise.all([
+      supabase
+        .from("messages")
+        .select(messageSelect)
+        .eq("conversation_id", conversationId)
+        .gte("created_at", recentSince)
+        .order("created_at", { ascending: true }),
+      currentUserId
+        ? supabase
+            .from("messages")
+            .select(messageSelect)
+            .eq("conversation_id", conversationId)
+            .neq("sender_id", currentUserId)
+            .is("seen_at", null)
+            .order("created_at", { ascending: true })
+            .limit(80)
+        : null,
+      // A chat with little in it lately would show that first, and jump when the rest comes in.
+      options?.quietly ? loadLatestPage() : ([] as MessageRow[]),
+    ]);
 
     if (recentError) {
       // Do not leave the conversation blank if the date-window query fails.
@@ -5558,15 +5617,8 @@ export default function App() {
 
     let unreadMessages: MessageRow[] = [];
 
-    if (currentUserId) {
-      const { data: unreadData, error: unreadError } = await supabase
-        .from("messages")
-        .select(messageSelect)
-        .eq("conversation_id", conversationId)
-        .neq("sender_id", currentUserId)
-        .is("seen_at", null)
-        .order("created_at", { ascending: true })
-        .limit(80);
+    if (unreadResult) {
+      const { data: unreadData, error: unreadError } = unreadResult;
 
       if (unreadError) {
         // Some schemas/RLS rules may not expose seen_at. Recent/latest history should still load.
@@ -5577,8 +5629,8 @@ export default function App() {
     }
 
     let nextMessages = recentError
-      ? []
-      : mergeMessages([], [
+      ? latestMessages
+      : mergeMessages(latestMessages, [
           ...((recentData || []) as unknown as MessageRow[]),
           ...unreadMessages,
         ]);
@@ -5592,9 +5644,10 @@ export default function App() {
     // Important: do not mark a conversation as fully loaded just because the last 3 days
     // contain fewer than OLDER_MESSAGE_PAGE_SIZE messages. Quiet chats can still have older
     // history, so we probe for one message older than the oldest loaded message.
-    let hasOlderMessages = false;
+    // Nobody has to wait for that: until it is known, older messages can be asked for.
+    const lookForOlder = async () => {
+      if (!nextMessages.length) return false;
 
-    if (nextMessages.length) {
       const oldestLoaded = nextMessages[0];
       const { data: olderProbe, error: olderProbeError } = await supabase
         .from("messages")
@@ -5605,21 +5658,55 @@ export default function App() {
 
       if (olderProbeError) {
         console.warn("Could not check for older messages; keeping older-scroll enabled", olderProbeError);
-        hasOlderMessages = true;
-      } else {
-        hasOlderMessages = Boolean((olderProbe || []).length);
+        return true;
       }
-    }
-
-    setMessagesFullyLoaded((current) => ({
-      ...current,
-      [conversationId]: options?.forceFull ? false : !hasOlderMessages,
-    }));
+      return Boolean((olderProbe || []).length);
+    };
+    void lookForOlder().then((hasOlderMessages) =>
+      setMessagesFullyLoaded((current) => ({
+        ...current,
+        [conversationId]: options?.forceFull ? false : !hasOlderMessages,
+      })),
+    );
 
     loadedConversationIdsRef.current.add(conversationId);
-    setConversationMessages(conversationId, nextMessages, { replace: Boolean(options?.replaceCache) });
+    if (!options?.quietly) setConversationMessages(conversationId, nextMessages, { replace: Boolean(options?.replaceCache) });
 
     return nextMessages;
+  };
+
+  /**
+   * Loads a chat that has not been open yet, and shows it in one go: messages, ticks, reactions and the size of the
+   * latest pictures. They used to come one after the other, and the chat jumped with each of them.
+   */
+  const openForTheFirstTime = async (conversationId: string, requestId: number, unreadCount: number, options?: { suppressAutoScroll?: boolean }) => {
+    openingConversationRef.current = conversationId;
+    const isCurrent = () => messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId;
+    try {
+      const [loaded, seen] = await Promise.all([
+        fetchMessages(conversationId, { quietly: true }),
+        fetchSeenSummaries(conversationId),
+        fetchReactions(conversationId),
+      ]);
+      if (isCurrent()) {
+        const latest = loaded.slice(-LATEST_ON_SCREEN).map((message) => message.body_html || textToHtml(message.body_text));
+        const links = latest.map((html) => firstLink(enhanceMessageHtml(html))).filter(Boolean);
+        await Promise.all([picturesLoaded(latest, LONGEST_WAIT_FOR_PICTURES_MS), linkPreviewsLoaded(links, LONGEST_WAIT_FOR_PICTURES_MS)]);
+      }
+      // Asked for once more meanwhile, it is the later request that shows it.
+      if (isCurrent()) openingConversationRef.current = null;
+      setConversationMessages(conversationId, loaded);
+      if (!isCurrent()) return;
+
+      const separatorId = getUnreadSeparatorMessageId(loaded, unreadCount);
+      setUnreadSeparatorMessageId(separatorId);
+      setSeenSummaries(seen || {});
+      setMessageFlowLoading(false);
+      placeAtOpenRef.current = { conversationId, softly: true };
+      if (!options?.suppressAutoScroll) scrollConversationOnOpen(conversationId, loaded, separatorId);
+    } finally {
+      if (isCurrent()) openingConversationRef.current = null;
+    }
   };
 
   const loadOlderMessages = async (conversationId: string) => {
@@ -5680,6 +5767,8 @@ export default function App() {
     if (!activeConversation || !messagesScrollRef.current) return;
 
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    const { scrollHeight, scrollTop, clientHeight } = messagesScrollRef.current;
+    leftAtEndRef.current[activeConversation.id] = scrollHeight - scrollTop - clientHeight < 60;
     // Without a mouse wheel, older messages load when scrolling gets near them.
     if (phoneLayout && messagesScrollRef.current.scrollTop < messagesScrollRef.current.clientHeight * 5) void loadOlderMessages(activeConversation.id);
   };
@@ -5846,6 +5935,7 @@ export default function App() {
       {}
     );
 
+    await whenLanded();
     setSeenSummariesCache((current) => ({ ...current, [conversationId]: next }));
 
     if (activeConversationIdRef.current === conversationId) {
@@ -5923,7 +6013,7 @@ export default function App() {
     const shouldUseCache = wasLoadedThisSession && cachedMessages.length > 0;
 
     if (skipLoadBecauseOpenedManually) {
-      setMessageFlowLoading(false);
+      if (openingConversationRef.current !== activeConversation.id) setMessageFlowLoading(false);
       setReactions(reactionsCacheRef.current[activeConversation.id] || []);
       fetchReactions(activeConversation.id);
     } else if (shouldUseCache) {
@@ -5953,25 +6043,7 @@ export default function App() {
       setUnreadSeparatorMessageId(null);
       messageRefs.current = {};
 
-      const loadActiveConversationFlow = async () => {
-        const conversationId = activeConversation.id;
-        const loaded = await fetchMessages(conversationId);
-        const nextSeen = await fetchSeenSummaries(conversationId);
-        // Fetch reactions before revealing the flow so they render with the
-        // messages in one pass — no late pop-in, no layout jump.
-        await fetchReactions(conversationId);
-        const separatorId = getUnreadSeparatorMessageId(loaded, unreadCountAtOpen);
-
-        if (messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId) {
-          setUnreadSeparatorMessageId(separatorId);
-          setSeenSummaries(nextSeen || {});
-          setConversationMessages(conversationId, loaded);
-          setMessageFlowLoading(false);
-          scrollConversationOnOpen(conversationId, loaded, separatorId);
-        }
-      };
-
-      loadActiveConversationFlow();
+      void openForTheFirstTime(activeConversation.id, requestId, unreadCountAtOpen);
     }
 
     let seenRefreshTimer: number | undefined;
@@ -5993,6 +6065,9 @@ export default function App() {
           const changedMessage = (payload.new || payload.old || null) as Partial<MessageRow> | null;
           const changedMessageId = changedMessage?.id ? String(changedMessage.id) : "";
           if (!changedMessageId) return;
+
+          await whenLanded();
+          if (activeConversationIdRef.current !== conversationId) return;
 
           const scroller = messagesScrollRef.current;
           const shouldStayAtBottom =
@@ -6127,7 +6202,7 @@ export default function App() {
         runAgain = runAgain || !routine;
         return;
       }
-      if (activeConversationIdRef.current !== conversationId) return;
+      if (activeConversationIdRef.current !== conversationId || openingConversationRef.current === conversationId) return;
 
       inFlight = true;
       lastSyncAt = Date.now();
@@ -6163,6 +6238,7 @@ export default function App() {
           .in("id", changedIds)
           .order("created_at", { ascending: true });
 
+        await whenLanded();
         if (cancelled || activeConversationIdRef.current !== conversationId) return;
         if (changedError) {
           console.warn("Active chat sync failed", changedError);
@@ -7027,7 +7103,9 @@ export default function App() {
     pendingActivityFocusRef.current = null;
     const cachedMessages = messageCacheRef.current[conversationId] || [];
     const cachedSeen = seenSummariesCache[conversationId];
-    const hasCachedMessages = cachedMessages.length > 0;
+    // While a chat is loading, only what has just come in is there.
+    const hasCachedMessages = cachedMessages.length > 0 && openingConversationRef.current !== conversationId;
+    openingConversationRef.current = null;
 
     setNewChatOpen(false);
     setUnreadMark(conversationId, false);
@@ -7086,19 +7164,7 @@ export default function App() {
     setUnreadSeparatorMessageId(null);
     messageRefs.current = {};
 
-    const loadedMessages = await fetchMessages(conversationId);
-    const separatorId = getUnreadSeparatorMessageId(loadedMessages, item.unreadCount || 0);
-    const nextSeen = await fetchSeenSummaries(conversationId);
-
-    if (messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId) {
-      setUnreadSeparatorMessageId(separatorId);
-      setSeenSummaries(nextSeen || {});
-      setConversationMessages(conversationId, loadedMessages);
-      setMessageFlowLoading(false);
-      if (!options?.suppressAutoScroll) {
-        scrollConversationOnOpen(conversationId, loadedMessages, separatorId);
-      }
-    }
+    await openForTheFirstTime(conversationId, requestId, item.unreadCount || 0, options);
 
     void markConversationAsSeen(conversationId);
   };
@@ -7160,6 +7226,7 @@ export default function App() {
 
     // Not earlier, or a phone would show the chat that was open before.
     showChatPane();
+    openingConversationRef.current = null;
     activeConversationIdRef.current = conversation.id;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(conversation);
@@ -8358,6 +8425,7 @@ export default function App() {
     }
 
     const nextMessage = createdMessage;
+    await whenLanded();
     removePendingTextMessage(activeConversationId, tempId);
     removeLocalPendingFromMessageCache(activeConversationId, tempId);
 
@@ -9785,6 +9853,20 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
 
+  const bubbleActions = useSteady({
+    onReact: addReaction,
+    onRemoveReaction: removeOwnReaction,
+    onStartEdit: startEditingMessage,
+    onDelete: deleteMessage,
+    onAnswer: startAnswerMessage,
+    onQuote: startQuoteMessage,
+    onForward: startForwardMessage,
+    onToggleReactionEmoji: toggleReactionEmoji,
+    messageRef: (messageId: string, node: HTMLDivElement | null) => {
+      messageRefs.current[messageId] = node;
+    },
+  });
+
   // The chat glides up for whatever comes, and what is sent sets out from the message box.
   useLayoutEffect(() => {
     const before = shownRef.current;
@@ -9799,6 +9881,15 @@ export default function App() {
     shownRef.current = shown;
 
     const list = messagesScrollRef.current;
+    const place = placeAtOpenRef.current;
+    if (place && list && shown.chat === place.conversationId) {
+      placeAtOpenRef.current = null;
+      if (list.clientHeight && before.chat !== shown.chat) {
+        list.scrollTop = place.top ?? list.scrollHeight;
+        const content = messagesEndRef.current?.parentElement;
+        if (place.softly && content) showSoftly(content);
+      }
+    }
     const newest = newestRef.current;
     const start = takeOffRef.current;
     const sent = start && messageRefs.current[start.id];
@@ -12556,7 +12647,7 @@ export default function App() {
                   ) : null}
 
                   {messageFlowLoading && messages.length === 0 ? (
-                    <div className="my-10 flex justify-center">
+                    <div className="elelany-if-it-takes-long my-10 flex justify-center">
                       <div className="rounded-2xl bg-slate-50 px-4 py-3 text-[15px] font-medium text-slate-500">
                         {t("Loading conversation…")}
                       </div>
@@ -12592,18 +12683,8 @@ export default function App() {
                         seenByOther={hasMessageBeenSeenByOther(message)}
                         seenComplete={isSeenComplete(message)}
                         seenLabel={getSeenLabel(message)}
-                        onReact={addReaction}
-                        onRemoveReaction={removeOwnReaction}
-                        onStartEdit={startEditingMessage}
-                        onDelete={deleteMessage}
-                        onAnswer={startAnswerMessage}
-                        onQuote={startQuoteMessage}
-                        onForward={startForwardMessage}
                         reactionEmojis={reactionEmojis}
-                        onToggleReactionEmoji={toggleReactionEmoji}
-                        messageRef={(node) => {
-                          messageRefs.current[String(message.id)] = node;
-                        }}
+                        {...bubbleActions}
                         highlighted={String(highlightedMessageId) === String(message.id)}
                       />
                     </Fragment>
@@ -13414,7 +13495,11 @@ export default function App() {
                     spellCheck
                     suppressContentEditableWarning
                     onFocus={closePickerForKeyboard}
-                    onInput={syncEditorState}
+                    onInput={() => {
+                      const content = messagesEndRef.current?.parentElement;
+                      if (content) getReadyToSlide(content);
+                      syncEditorState();
+                    }}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
                     onKeyUp={(event) => {
