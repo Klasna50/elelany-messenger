@@ -768,6 +768,7 @@ const words: Words = {
   "The photo stays on this device. Only you see it.": "사진은 이 기기에만 저장되며 나만 볼 수 있습니다.",
   "This picture could not be opened.": "이 사진을 열 수 없습니다.",
   "Monochrome does without a theme color. The other themes have one.": "흑백 테마에는 테마 색상이 없습니다. 다른 테마에는 있습니다.",
+  "Color saturation": "색상 채도",
 };
 
 export default words;

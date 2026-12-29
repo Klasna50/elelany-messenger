@@ -768,6 +768,7 @@ const words: Words = {
   "The photo stays on this device. Only you see it.": "La foto resta su questo dispositivo. La vedi solo tu.",
   "This picture could not be opened.": "Impossibile aprire questa immagine.",
   "Monochrome does without a theme color. The other themes have one.": "Bianco e nero non usa un colore del tema. Gli altri temi sì.",
+  "Color saturation": "Saturazione del colore",
 };
 
 export default words;

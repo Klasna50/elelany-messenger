@@ -768,6 +768,7 @@ const words: Words = {
   "The photo stays on this device. Only you see it.": "照片只保存在这台设备上，只有你能看到。",
   "This picture could not be opened.": "无法打开这张图片。",
   "Monochrome does without a theme color. The other themes have one.": "黑白主题没有主题颜色，其他主题都有。",
+  "Color saturation": "颜色饱和度",
 };
 
 export default words;

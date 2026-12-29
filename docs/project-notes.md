@@ -446,3 +446,7 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - On phones the first tap on "Choose Files" got lost while the keyboard was up for the pack's name: the name field lost the cursor, the window moved, and the finger came up somewhere else. A tap on it now leaves the cursor alone, like a tap on every other button there, and the keyboard is sent away afterwards.
 - A photo behind the chat always gets at most 2048 pixels, also when its file is small: in the phone's memory the pixels count, not the file.
 - 1.1.71 was only an Android test file: the same repairs, but there a large animated PNG or WebP sticker stood still.
+
+## 2026-12-29 — bubbles without a colored frame, saturation of the theme color (not released yet)
+- Asked for by Klasna on 2026-12-29. Received bubbles had a frame in the theme's color, and so had both kinds with a "Color style". It is gone in all themes; the light bubble is a little grayer instead (`--bubble`). Only Monochrome keeps a gray frame, because its bubble is white on white.
+- SATURATION: Settings, "Appearance", 0 to 200 percent, kept on the device (`elelany-color-saturation`). `saturateThemeStyle` in `src/darkColors.ts` works on the finished light or dark colors. Most theme colors are already as full as they can be at their brightness, so above 100 they also move nearer to the middle brightness.

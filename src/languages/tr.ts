@@ -768,6 +768,7 @@ const words: Words = {
   "The photo stays on this device. Only you see it.": "Fotoğraf bu cihazda kalır. Onu yalnızca sen görürsün.",
   "This picture could not be opened.": "Bu resim açılamadı.",
   "Monochrome does without a theme color. The other themes have one.": "Siyah beyaz temada tema rengi yoktur. Diğer temalarda vardır.",
+  "Color saturation": "Renk doygunluğu",
 };
 
 export default words;
