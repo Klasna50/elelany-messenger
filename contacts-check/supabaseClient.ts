@@ -125,7 +125,7 @@ const changed = (table: string, eventType: string, row: Row, old: Row = {}) => s
     if (f && String(data[f[1]]) !== f[2]) continue;
     h.cb({ eventType, table, new: eventType === "DELETE" ? {} : { ...row }, old });
   }
-}, 40);
+}, test.liveAfter ?? (table === "messages" && eventType === "INSERT" ? [2, 6, 12, 25, 40][n % 5] : 40)); // as on a real connection, sometimes right after the answer
 const broadcast = (topic: string, event: string, payload: any) => {
   for (const ch of channels) if (ch.topic === topic) for (const h of ch.handlers) if (h.type === "broadcast" && h.filter.event === event) h.cb({ event, payload });
 };

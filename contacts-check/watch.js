@@ -255,6 +255,8 @@
     return {
       messages: [...list.querySelectorAll(".message-copy")].filter(inView).map((e) => Math.round(e.getBoundingClientRect().top * 10) / 10),
       reactions: list.querySelectorAll("[data-reactions] button").length,
+      stickers: ((here) => ({ shown: here.length, onTheirWay: here.filter((id) => id.startsWith("temp-")).length }))([...list.querySelectorAll("[data-message-id]")].filter((e) => e.querySelector("[data-sticker]")).map((e) => e.dataset.messageId)),
+      sent: (window.demoTest?.db.messages || []).filter((m) => m.sender_id === window.demoTest.ids.ME && /data-sticker/.test(m.body_html || "")).length,
       background: list.hasAttribute("data-chat-background") ? `${c.backgroundSize} at ${c.backgroundPosition} from ${Math.round(from * 10) / 10}`.replace(/(\.\d)\d+/g, "$1") : "none",
       row: row && { emojis: row.childElementCount, high: row.offsetHeight, lines: new Set([...row.children].map((e) => e.offsetTop)).size, wide: row.clientWidth, all: row.scrollWidth, moved: Math.round(row.scrollLeft), fades: `${row.hasAttribute("data-more-before") ? "<" : ""}${row.hasAttribute("data-more-after") ? ">" : ""}` },
       panel: document.querySelector("[data-reaction-panel]") && (({ left, right }) => [Math.round(left), Math.round(innerWidth - right)])(document.querySelector("[data-reaction-panel]").getBoundingClientRect()),
