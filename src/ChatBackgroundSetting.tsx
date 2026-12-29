@@ -92,7 +92,7 @@ export function ChatBackgroundSetting() {
       ) : chosen !== "none" ? (
         <div className="border-t border-slate-100 p-4">
           <div className="mb-2 text-[14px] text-slate-700">{t("Background color")}</div>
-          <div role="group" aria-label={t("Background color")} className="flex flex-wrap gap-1">
+          <div role="group" aria-label={t("Background color")} className="flex justify-between sm:justify-start sm:gap-1">
             {BACKGROUND_COLORS.map(({ id, label }) => (
               <button key={id} type="button" className="flex h-10 w-10 items-center justify-center rounded-full" aria-pressed={color === id} aria-label={t(label)} title={t(label)} onClick={() => setChatBackground({ color: id })}>
                 <span
