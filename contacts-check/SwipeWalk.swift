@@ -45,8 +45,11 @@ final class SwipeWalk: SettingsWalk {
         for _ in 0..<8 {
             guard let row = chat(name)?.row, let page = page() else { break }
             let top = listTop()
-            if row[1] >= top - 2, row[3] <= (page.bars.barfrom ?? page.height - 110) - 4 { return row }
-            at(330, row[1] < top ? top + 60 : 640).press(forDuration: 0.03, thenDragTo: at(330, row[1] < top ? top + 220 : 480), withVelocity: 500, thenHoldForDuration: 0.1)
+            let bar = page.bars.barfrom ?? page.height - 110
+            if row[1] >= top - 2, row[3] <= bar - 4 { return row }
+            // Just as far as needed, and held at the end, or the list swings on past the place.
+            let way = max(-200, min(200, row[1] < top ? top + 14 - row[1] : bar - 18 - row[3])), y: CGFloat = way > 0 ? top + 60 : 640
+            at(330, y).press(forDuration: 0.05, thenDragTo: at(330, y + way + (way > 0 ? 10 : -10)), withVelocity: 250, thenHoldForDuration: 0.5)
             sleep(1)
         }
         check("\(name) can be reached in the list", false, "\(page()?.view ?? "") \(String(describing: chat(name)))")

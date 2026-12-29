@@ -164,13 +164,13 @@ const ruler = document.createElement("div");
 ruler.style.cssText = "position: fixed; top: 0; width: 0; height: 100dvh; visibility: hidden";
 let growing = 0;
 
-function growBehindKeyboard() {
+function growBehindKeyboard(field: Element | null) {
   if (!growsLate || !isKeyboardUp()) return false;
   const { style } = document.documentElement;
   const latest = Date.now() + LONGEST_WAIT;
   style.setProperty("--screen-height", `${fullHeight}px`);
-  // The message box stays where it is for now.
-  makeRoom(fullHeight - visibleHeight());
+  // Whoever was writing in the message box sees it stay where it is for now.
+  makeRoom(field?.matches(MESSAGE_BOX) ? fullHeight - visibleHeight() : 0);
   document.body.append(ruler);
   window.clearInterval(growing);
   growing = window.setInterval(() => (ruler.offsetHeight >= fullHeight || Date.now() > latest) && followPhone(), 100);
@@ -189,9 +189,10 @@ function followPhone() {
 }
 
 if (growsLate) {
-  document.addEventListener("focusout", ({ relatedTarget }) => {
+  document.addEventListener("focusout", ({ target, relatedTarget }) => {
     // The cursor goes on to another field, or stays while the app goes out of sight.
-    if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping() || !growBehindKeyboard()) return;
+    if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping()) return;
+    if (!growBehindKeyboard(target as Element)) return;
     void document.body.offsetHeight;
     // The message box goes down with the keyboard (index.css).
     document.documentElement.setAttribute("data-makes-room", "");
@@ -203,7 +204,7 @@ if (growsLate) {
 /** Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. */
 export function closeKeyboard() {
   const field = document.activeElement as HTMLElement | null;
-  if (!growBehindKeyboard()) return field?.blur();
+  if (!growBehindKeyboard(field)) return field?.blur();
   const goes = () => document.activeElement === field && field?.blur();
   window.requestAnimationFrame(() => window.requestAnimationFrame(goes));
 }
