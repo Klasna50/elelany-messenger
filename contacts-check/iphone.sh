@@ -73,7 +73,10 @@ case $1 in
     ;;
   print)
     cat /tmp/look.log || true
-    grep -E "ERROR|REJECTED|VIEW|ASKED|FILM| form |ROW|SLIDE|cancel|contextmenu" /tmp/diary.log | cut -c1-200 | tail -1200 || true
+    case "$WALKS" in
+      *Keyboard*) grep -E "ERROR|SLIDE|seen|TAP|focus|  view|  scroll" /tmp/diary.log | cut -c1-260 | tail -2500 || true ;;
+      *) grep -E "ERROR|REJECTED|VIEW|ASKED|FILM| form |ROW|SLIDE|cancel|contextmenu" /tmp/diary.log | cut -c1-200 | tail -1200 || true ;;
+    esac
     for f in /tmp/films-*.mov; do
       [ -f "$f" ] || continue
       small="/tmp/shots/$(basename "$f" .mov).mp4"
