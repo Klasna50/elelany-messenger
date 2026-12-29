@@ -8739,32 +8739,15 @@ export default function App() {
       return;
     }
 
-    const nextMessage = createdMessage as unknown as MessageRow;
-    const confirmedMessage = ({ ...(nextMessage as MessageRow), local_client_id: tempId } as MessageRow & { local_client_id?: string });
+    await whenLanded();
     removePendingTextMessage(activeConversationId, tempId);
-
-    // Reliability rule: server-confirmed messages replace the temporary local copy,
-    // but if the temporary copy was already removed by a refresh, the confirmed one is appended.
-    setMessageCache((current) => {
-      const cleaned = (current[activeConversationId] || []).filter(
-        (message) =>
-          String(message.id) !== String(tempId) &&
-          String(message.id) !== String(nextMessage.id) &&
-          String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-      );
-      return { ...current, [activeConversationId]: mergeMessages(cleaned, [confirmedMessage]) };
-    });
+    // At once and not with the next drawing: the live update of the same sticker may be next, and would keep the local copy beside it.
+    removeLocalPendingFromMessageCache(activeConversationId, tempId);
+    setConversationMessages(activeConversationId, [
+      { ...(createdMessage as unknown as MessageRow), local_client_id: tempId, is_local_pending: false } as MessageRow,
+    ]);
 
     if (activeConversationIdRef.current === activeConversationId) {
-      setMessages((current) => {
-        const cleaned = current.filter(
-          (message) =>
-            String(message.id) !== String(tempId) &&
-            String(message.id) !== String(nextMessage.id) &&
-            String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-        );
-        return mergeMessages(cleaned, [confirmedMessage]);
-      });
       window.setTimeout(() => {
         if (activeConversationIdRef.current === activeConversationId) scrollToConversationBottom("smooth");
       }, 30);
