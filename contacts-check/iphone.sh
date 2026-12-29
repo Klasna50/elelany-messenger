@@ -52,6 +52,13 @@ case $1 in
     nohup node contacts-check/serve.mjs > /tmp/serve.log 2>&1 &
     # A walk writes "dark" or "light" into /tmp/phone-look, and the phone turns.
     (while sleep 1; do if [ -f /tmp/phone-look ]; then xcrun simctl ui "$PHONE" appearance "$(cat /tmp/phone-look)"; rm -f /tmp/phone-look; echo "STEP $(date -u +%T) the phone is $(xcrun simctl ui "$PHONE" appearance)"; fi; done) > /tmp/look.log 2>&1 &
+    # A walk writes a name into /tmp/film-start, and /tmp/film-stop when it has seen enough.
+    (while sleep 0.2; do if [ -f /tmp/film-start ]; then
+      film=$(cat /tmp/film-start); rm -f /tmp/film-start /tmp/film-stop
+      xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/films-$film.mov" > /dev/null 2>&1 & recorder=$!
+      while [ ! -f /tmp/film-stop ]; do sleep 0.2; done
+      kill -INT $recorder; wait $recorder || true
+    fi; done) &
     for walk in $WALKS; do
       echo "WALK $walk"
       xcrun simctl uninstall "$PHONE" com.elelany.messenger || true
@@ -66,7 +73,15 @@ case $1 in
     ;;
   print)
     cat /tmp/look.log || true
-    grep -E "ERROR|REJECTED|VIEW|ASKED|FILM| form " /tmp/diary.log | cut -c1-300 | tail -300 || true
+    grep -E "ERROR|REJECTED|VIEW|ASKED|FILM| form |ROW|SLIDE|cancel|contextmenu" /tmp/diary.log | cut -c1-200 | tail -1200 || true
+    for f in /tmp/films-*.mov; do
+      [ -f "$f" ] || continue
+      small="/tmp/shots/$(basename "$f" .mov).mp4"
+      avconvert --preset Preset960x540 --source "$f" --output "$small" > /dev/null 2>&1 || continue
+      ls -l "$small"
+      base64 -i "$small" | tr -d '\n' | fold -w 50000 | sed "s/^/PIECE $(basename "$small") /"
+      echo
+    done
     for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -i "$f" | tr -d '\n')"; done
     ;;
 esac

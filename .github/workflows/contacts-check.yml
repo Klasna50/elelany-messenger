@@ -128,7 +128,7 @@ jobs:
           grep -E "ERROR|REJECTED|VIEW|ASKED" /tmp/diary.log | cut -c1-300 | tail -80 || true
           [ "${{ matrix.walk }}" = bars ] || [ "${{ matrix.walk }}" = keys ] && grep -E "BEGIN|STATE|PAGE|seen .*room" /tmp/diary.log | cut -c1-190 | head -700 || true
           [ "${{ matrix.walk }}" = edit ] && grep -E "BEGIN|TAP|VIEW|focus|seen .*chat" /tmp/diary.log | cut -c1-230 | head -500 || true
-          [ "${{ matrix.walk }}" = chats ] && grep -E "BEGIN|TAP|VIEW|SLIDE|ASKED" /tmp/diary.log | cut -c1-170 | head -1500 || true
+          [ "${{ matrix.walk }}" = chats ] || [ "${{ matrix.walk }}" = picker ] && grep -E "BEGIN|TAP|VIEW|SLIDE|ASKED" /tmp/diary.log | cut -c1-170 | head -1500 || true
           for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
           for f in /tmp/shots/*.mp4; do [ -f "$f" ] && base64 -w 50000 "$f" | sed "s/^/PIECE $(basename "$f") /"; done || true
 
@@ -186,7 +186,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/download-artifact@v4
         with:
-          name: contacts-check-app
+          name: phone-check-app # another workflow has built it, and only its shell is used
           run-id: ${{ inputs.app }}
           github-token: ${{ github.token }}
       - name: Put today's pages into the app
@@ -198,6 +198,7 @@ jobs:
           cp contacts-check/watch.js dist/watch.js
           sed -i '' 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
           rsync -a --delete --exclude cordova.js --exclude cordova_plugins.js dist/ App.app/public/
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" App.app/Info.plist
       - name: Build the walk
         run: bash contacts-check/iphone.sh build
       - name: Start the simulated iPhone

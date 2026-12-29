@@ -430,13 +430,16 @@
     const box = lists[0]?.parentElement.closest(".overflow-y-auto"), n = (e) => `${e.scrollTop.toFixed(2)}/${e.scrollHeight - e.clientHeight}`;
     return box ? ` | settings ${n(box)} lists ${lists.map(n).join(" ")}` : "";
   };
-  let slid = "";
+  let slid = "", pull = "";
   const look = () => {
     requestAnimationFrame(look);
     const at = (e, side = "left") => (e?.getClientRects().length ? Math.round(e.getBoundingClientRect()[side]) : "-");
     const slides = `chat ${at(document.querySelector("main"))} list ${at(document.querySelector("aside"))} box ${at(document.querySelector(".composer-shell"), "top")} picker ${at(document.querySelector(".phone-picker"), "top")} last ${at([...document.querySelectorAll(".message-flow-surface [data-message-id]")].pop(), "bottom")}`;
     if (slides !== slid) line(`SLIDE ${slides}`);
     slid = slides;
+    const pulled = [...document.querySelectorAll(".chat-swipe-action")].map((e) => e.nextElementSibling).filter((e) => e && getComputedStyle(e).transform !== "none").map((e) => `${e.querySelector(".active-chat-title")?.innerText} ${Math.round(new DOMMatrix(getComputedStyle(e).transform).m41)}${e.previousElementSibling.hasAttribute("data-far") ? " far" : ""}`).join(", ");
+    if (pulled !== pull) line(`ROW ${pulled || "all in place"}`);
+    pull = pulled;
     const v = seen(), r = Math.round;
     const list = document.querySelector(".message-flow-surface"), box = document.querySelector(".composer-shell"), panel = document.querySelector(".phone-picker");
     const top = document.querySelector("main")?.getBoundingClientRect();
