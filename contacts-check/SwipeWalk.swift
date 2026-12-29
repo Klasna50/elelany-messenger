@@ -63,14 +63,17 @@ class SwipeWalk: SettingsWalk {
         usleep(1_200_000)
     }
 
-    /// iphone.sh starts and stops the film.
+    /// iphone.sh starts and stops the film, and says through a file while one is being made.
     func film(_ name: String, _ act: () -> Void) {
+        let runs = { FileManager.default.fileExists(atPath: "/tmp/film-runs") }
         try? name.write(toFile: "/tmp/film-start", atomically: true, encoding: .utf8)
-        sleep(3)
+        for _ in 0..<75 where !runs() { usleep(200_000) }
+        usleep(700_000)
         act()
         sleep(1)
-        try? "".write(toFile: "/tmp/film-stop", atomically: true, encoding: .utf8)
-        sleep(2)
+        // Not empty: iOS 26 writes no empty file.
+        try? "stop".write(toFile: "/tmp/film-stop", atomically: true, encoding: .utf8)
+        for _ in 0..<75 where runs() { usleep(200_000) }
     }
 
     func ask(_ text: String) {

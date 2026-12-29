@@ -55,9 +55,13 @@ case $1 in
     # A walk writes a name into /tmp/film-start, and /tmp/film-stop when it has seen enough.
     (while sleep 0.2; do if [ -f /tmp/film-start ]; then
       film=$(cat /tmp/film-start); rm -f /tmp/film-start /tmp/film-stop
-      xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/films-$film.mov" > /dev/null 2>&1 & recorder=$!
+      xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/films-$film.mov" > /tmp/recorder.log 2>&1 & recorder=$!
+      for n in {1..50}; do if grep -q "Recording started" /tmp/recorder.log; then break; fi; sleep 0.2; done
+      echo "$film" > /tmp/film-runs
       while [ ! -f /tmp/film-stop ]; do sleep 0.2; done
       kill -INT $recorder; wait $recorder || true
+      echo "FILM $film: $(tr '\n' ' ' < /tmp/recorder.log)" >> /tmp/look.log
+      rm -f /tmp/film-runs
     fi; done) &
     for walk in $WALKS; do
       echo "WALK $walk"

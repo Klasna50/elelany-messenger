@@ -13,9 +13,11 @@ final class KeyboardWalk: SwipeWalk {
         check("starts", wait(for: "mira"))
         press("mira", rest: 3)
 
+        let before = stands()
+
         // The first time the menu is drawn anew, the second time it is there already.
-        for round in 1...3 {
-            keyboard()
+        for round in 1...2 {
+            film("comes-\(round)") { keyboard() }
             film("smiley-\(round)") {
                 press("smiley", rest: 3)
             }
@@ -31,8 +33,16 @@ final class KeyboardWalk: SwipeWalk {
                 sleep(1)
             }
             check("\(round): neither of them is there", page()?.places["emojis"] == nil && page()?.places["composer"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+            same("\(round): keyboard, menu, keyboard, neither", before)
             shot("beside-\(round)")
         }
+
+        // The menu closes without the keyboard.
+        keyboard()
+        press("smiley", rest: 3)
+        film("menu-away") { beside() }
+        same("keyboard, menu, neither", before)
+        shot("menu-away")
 
         // Written and sent, the keyboard stays.
         keyboard()

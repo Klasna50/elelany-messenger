@@ -166,11 +166,13 @@ let growing = 0;
 
 function growBehindKeyboard(field: Element | null) {
   if (!growsLate || !isKeyboardUp()) return false;
-  const { style } = document.documentElement;
+  // Asked for first, because the answer lays out the page: with only half of what follows, the chat is too high for
+  // its scroll position, and an iPhone moves that at once.
+  const covered = fullHeight - visibleHeight();
   const latest = Date.now() + LONGEST_WAIT;
-  style.setProperty("--screen-height", `${fullHeight}px`);
+  document.documentElement.style.setProperty("--screen-height", `${fullHeight}px`);
   // Whoever was writing in the message box sees it stay where it is for now.
-  makeRoom(field?.matches(MESSAGE_BOX) ? fullHeight - visibleHeight() : 0);
+  makeRoom(field?.matches(MESSAGE_BOX) ? covered : 0);
   document.body.append(ruler);
   window.clearInterval(growing);
   growing = window.setInterval(() => (ruler.offsetHeight >= fullHeight || Date.now() > latest) && followPhone(), 100);
