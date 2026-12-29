@@ -12337,6 +12337,8 @@ export default function App() {
                 <button
                   type="button"
                   className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
+                  // `showPane` puts the keyboard away, once the list can be seen behind it.
+                  onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
                   onClick={() => showListPane()}
                   aria-label={t("Back to chats")}
                   title={t("Back to chats")}

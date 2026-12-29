@@ -397,9 +397,12 @@ body {
   visibility: hidden;
 }
 
+/* A layer of its own: an iPhone draws it while it still lies behind the keyboard. As a part of the page, all but the
+   emojis themselves came a moment after the keyboard had gone. */
 .phone-picker[data-open] > .phone-picker-panel {
   opacity: 1;
   visibility: visible;
+  will-change: transform;
 }
 
 /* The second tap of a double tap on the smiley must not pick an emoji. */

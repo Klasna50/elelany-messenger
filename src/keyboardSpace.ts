@@ -161,15 +161,24 @@ if (!isPhoneApp && onTouchScreen()) {
 const heightComesLate = isPhoneApp && !isAndroidApp;
 const LATE_MS = 1500;
 let late = 0;
+/** The keyboard goes, and the page has its full height already. */
+let isLeaving = false;
 
 function takeHeight(height: number) {
   const root = document.documentElement;
   root.style.setProperty("--screen-height", `${height}px`);
   window.clearTimeout(late);
   late = window.setTimeout(() => {
+    isLeaving = false;
     root.style.removeProperty("--screen-height");
     root.removeAttribute("data-makes-room");
   }, LATE_MS);
+}
+
+function followWindow() {
+  // While the keyboard goes, the window can still name the height that it had with it, and not call again.
+  if (isZoomedIn() || (isLeaving && window.innerHeight < fullHeight)) return;
+  takeHeight(window.innerHeight);
 }
 
 /** The keyboard uncovers what lies behind it. So that this is drawn by then, the page takes its full height before. */
@@ -178,6 +187,7 @@ function growBehindKeyboard(field: Element | null) {
   // Asked for first, because the answer lays out the page: with only half of what follows, the chat is too high for
   // its scroll position, and an iPhone moves that at once.
   const covered = fullHeight - visibleHeight();
+  isLeaving = true;
   takeHeight(fullHeight);
   // Whoever was writing in the message box sees it stay where it is for now.
   makeRoom(field?.matches(MESSAGE_BOX) ? covered : 0);
@@ -185,7 +195,8 @@ function growBehindKeyboard(field: Element | null) {
 }
 
 if (heightComesLate) {
-  window.addEventListener("resize", () => takeHeight(window.innerHeight));
+  window.addEventListener("resize", followWindow);
+  window.visualViewport?.addEventListener("resize", followWindow);
   document.addEventListener("focusout", ({ target, relatedTarget }) => {
     // The cursor goes on to another field, or stays while the app goes out of sight.
     if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping()) return;
@@ -197,6 +208,7 @@ if (heightComesLate) {
   });
   document.addEventListener("focusin", () => {
     if (!isTyping()) return;
+    isLeaving = false;
     document.documentElement.removeAttribute("data-makes-room");
     makeRoom(0);
     takeHeight(window.innerHeight);
