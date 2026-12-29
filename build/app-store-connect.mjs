@@ -174,7 +174,8 @@ async function testers(buildNumber) {
     if (state === "VALID") {
       const detail = (await api("GET", `/v1/builds/${build.id}/buildBetaDetail`)).data;
       state = detail.attributes.internalBuildState;
-      if (state === "IN_BETA_TESTING" || state === "READY_FOR_BETA_TESTING") {
+      // READY_FOR_BETA_TESTING: Apple gives it to the testers a moment later.
+      if (state === "IN_BETA_TESTING") {
         console.log(`Build ${VERSION} (${buildNumber}) is in TestFlight: ${state}.`);
         return;
       }
