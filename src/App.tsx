@@ -2333,7 +2333,7 @@ const MessageBubble = memo(function MessageBubble({
         messageRef(String(message.id), node);
       }}
       data-message-id={message.id}
-      className={`group relative flex flex-wrap items-start gap-x-2 gap-y-1.5 ${mine ? "justify-end" : "justify-start"}`}
+      className={`group relative my-1.5 flex flex-wrap items-start gap-x-2 gap-y-2.5 ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
         const byFinger = onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch";
         if (byFinger && !isRepeatedTap() && !(event.target as Element).closest("a, button, [data-reaction-panel]")) {
