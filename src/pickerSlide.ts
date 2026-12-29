@@ -91,17 +91,21 @@ export function slidePicker(picker: HTMLElement, opens: boolean, from: number, w
   [box, picker].forEach((element) => (element.style.zIndex = "20"));
   box.style.backgroundColor = "rgb(var(--surface))";
   const moves = [move(content, (there) => -lift * there), move(box, (there) => way * (1 - there)), move(picker, (there) => way * (1 - there))];
+  // Its upper edge would stay in sight where the home bar is, and vanish at the end.
+  moves.push(picker.querySelector(".phone-picker-panel")!.animate([{ opacity: from }, { opacity: goal }], timing));
   moves[1].onfinish = whenThere;
   // In case the page goes out of sight on the way.
   const timer = window.setTimeout(whenThere, MS * 4);
 
   return () => {
     window.clearTimeout(timer);
+    // Before anything asks for the layout: closed, the picker is low by now, and with the extra room as well the list
+    // would be too high for its scroll position. An iPhone moves that at once, and the chat ends up a picker too far up.
+    list.style.marginBottom = "";
     const there = 1 - new DOMMatrix(getComputedStyle(box).transform).m42 / way;
     moves.forEach((each) => each.cancel());
     [box, picker].forEach((element) => (element.style.zIndex = ""));
     box.style.backgroundColor = "";
-    list.style.marginBottom = "";
     if (opens) drawUp(content, before + lift);
     return between(there, 0, 1);
   };
