@@ -567,3 +567,14 @@ body {
   opacity: 1;
   transform: translateX(14px) scale(1.18);
 }
+
+/* A word about loading would only flash up in a chat that is there at once. */
+.elelany-if-it-takes-long {
+  animation: elelany-appear-late 0.2s ease-out 0.6s backwards;
+}
+
+@keyframes elelany-appear-late {
+  from {
+    opacity: 0;
+  }
+}

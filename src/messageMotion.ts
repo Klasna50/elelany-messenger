@@ -7,11 +7,17 @@
  * everything else, so the whole chat would jump down first. A computer does not, see `slideUp`.
  */
 
+import { onPhoneLayout, onTouchScreen } from "./platform";
+
 const MS = 450;
 /** Drawing a new message takes the phone a moment, and nobody would see the start of what moves meanwhile. */
 const SET_OUT_MS = 40;
 /** A little behind the iPhone's own scrolling, or what flies would run over the message before. */
 const GENTLE = "cubic-bezier(0.35, 0.1, 0.2, 1)";
+/** With a mouse nothing is as slow as a finger, and a gentle start looks like a stall. Chat and message share this one. */
+const AT_ONCE = "cubic-bezier(0.25, 0.5, 0.25, 1)";
+const withMouse = () => !onPhoneLayout() && !onTouchScreen();
+const pace = () => (withMouse() ? { easing: AT_ONCE, delay: 0 } : { easing: GENTLE, delay: SET_OUT_MS });
 
 /**
  * On a computer's wide screen the text can stand far away from its bubble, and would dash across the whole chat.
@@ -24,6 +30,30 @@ const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const canMove = () => !lessMotion.matches;
 
 const flying = new Set<() => void>();
+/** Nothing waits longer than this for a message on its way. */
+const LONGEST_FLIGHT_MS = 700;
+let waiting: (() => void)[] = [];
+
+/**
+ * Resolves once no sent message is on its way. What the server answers meanwhile draws half the app anew, and that
+ * can hold up the pictures of the flight, so it waits this short time.
+ */
+export const whenLanded = () =>
+  flying.size
+    ? new Promise<void>((done) => {
+        waiting.push(done);
+        window.setTimeout(done, LONGEST_FLIGHT_MS);
+      })
+    : Promise.resolve();
+
+// The next message may set out in the very moment in which the last one lands.
+const tellWaiting = () =>
+  window.setTimeout(() => {
+    if (flying.size) return;
+    const all = waiting;
+    waiting = [];
+    all.forEach((go) => go());
+  });
 /** The reader scrolls the list by themselves. */
 const READER = ["touchmove", "wheel"];
 
@@ -35,7 +65,43 @@ export function appear(list: HTMLElement, message: Element) {
   message.animate([{ transform: `translateY(${Math.min(48, Math.max(0, room))}px)`, easing: GENTLE }, { transform: "none" }], MS);
 }
 
+const READY_MS = 15000;
+const ready = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * The first picture of `slideUp` takes long if the browser has to paint the whole chat for it. Whoever is writing
+ * will send soon, so it is painted by then. Not on coarse screens under Windows, where it makes letters less sharp.
+ */
+export function getReadyToSlide(content: HTMLElement) {
+  if (!withMouse() || !canMove() || (window.devicePixelRatio < 1.5 && !/Mac/.test(navigator.platform))) return;
+  const again = ready.get(content);
+  if (again) return again();
+
+  let timer = 0;
+  const stop = () => {
+    window.clearTimeout(timer);
+    ready.delete(content);
+    content.style.willChange = "";
+    ["pointerdown", "contextmenu"].forEach((event) => content.removeEventListener(event, stop, true));
+  };
+  const wait = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(stop, READY_MS);
+  };
+  ready.set(content, wait);
+  content.style.willChange = "transform";
+  // The menu of a message is `fixed`, and would be placed relative to the chat.
+  ["pointerdown", "contextmenu"].forEach((event) => content.addEventListener(event, stop, true));
+  wait();
+}
+
 const sliding = new WeakMap<HTMLElement, Animation>();
+
+/** A chat that opens for the first time comes in softly, at its place from the start. */
+export function showSoftly(content: HTMLElement) {
+  if (withMouse() && canMove()) content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+}
+
 /** How much of `slideUp` is still to come. */
 const stillToSlide = (content: HTMLElement) => new DOMMatrix(getComputedStyle(content).transform).m42;
 
@@ -47,11 +113,8 @@ const stillToSlide = (content: HTMLElement) => new DOMMatrix(getComputedStyle(co
 export function slideUp(content: HTMLElement, way: number) {
   const from = way + stillToSlide(content);
   sliding.get(content)?.cancel();
-  const slide = content.animate([{ transform: `translateY(${from}px)`, easing: GENTLE }, { transform: "none" }], {
-    duration: MS,
-    delay: SET_OUT_MS,
-    fill: "backwards",
-  });
+  const { easing, delay } = pace();
+  const slide = content.animate([{ transform: `translateY(${from}px)`, easing }, { transform: "none" }], { duration: MS, delay, fill: "backwards" });
   sliding.set(content, slide);
   return slide.finished.then(
     () => undefined,
@@ -130,11 +193,12 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
   layer(true, "background:none!important;border-color:transparent!important;box-shadow:none!important");
   (message.closest(".elelany-lato") || document.body).append(sky);
 
-  const timing: KeyframeAnimationOptions = { duration: MS, delay: SET_OUT_MS, fill: "backwards" };
+  const { easing, delay } = pace();
+  const timing: KeyframeAnimationOptions = { duration: MS, delay, fill: "backwards" };
   // Sideways a little sooner than up, which bends the way.
   ghost.animate([{ transform: `translateX(${x}px)`, easing: "cubic-bezier(0.3, 0.3, 0.2, 1)" }, { transform: "none" }], timing);
-  if (isFar) ghost.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, duration: MS / 3 });
-  const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing: GENTLE }, { transform: "none" }], timing);
+  if (isFar) ghost.animate([{ opacity: 0.3 }, { opacity: 1 }], { ...timing, duration: MS / 4 });
+  const rise = riser.animate([{ transform: `translateY(${y}px) scale(${size})`, easing }, { transform: "none" }], timing);
   paint?.animate([{ opacity: 0, transform: `scaleY(${Math.min(1, start.height / goal.height)})`, easing: "ease-out" }, { opacity: 1, transform: "none" }], { ...timing, duration: MS / 2 });
   // "Type a message" comes back once the text has left.
   start.editor.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { ...timing, pseudoElement: "::before" });
@@ -152,6 +216,7 @@ export function fly(start: ReturnType<typeof takeOff>, list: HTMLElement, messag
     hidden.cancel();
     rest.finish();
     sky.remove();
+    tellWaiting();
   };
   // At once when its place is no longer where it was.
   const room = new ResizeObserver(() => sizes() !== before && land());
