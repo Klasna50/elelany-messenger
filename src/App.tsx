@@ -5164,8 +5164,9 @@ export default function App() {
 
   const reconcileServerMessageWithPending = (conversationId: string, serverMessage: MessageRow): MessageRow => {
     if (serverMessage.sender_id !== currentUserId) return serverMessage;
-    // One that is known already, and now only seen or edited, is not the next one on its way with the same words.
-    if ((messageCacheRef.current[conversationId] || []).some(({ id }) => String(id) === String(serverMessage.id))) return serverMessage;
+    // Sent from here and in its place already, it is only seen or edited now. The next one on its way may have the same words.
+    const known = (messageCacheRef.current[conversationId] || []).find(({ id }) => String(id) === String(serverMessage.id));
+    if ((known as LocalPendingMessage | undefined)?.local_client_id) return serverMessage;
 
     const serverCreatedAt = new Date(serverMessage.created_at).getTime();
     const matchingPending = (localOutgoingMessagesRef.current[conversationId] || []).find((pending) => {
