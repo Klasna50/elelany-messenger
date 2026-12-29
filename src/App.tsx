@@ -37,7 +37,7 @@ import { useUnreadMarks } from "./unreadMarks";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
-import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
+import { afterKeyboardCame, closeKeyboard, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, getReadyToSlide, showSoftly, takeOff, whenLanded } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
 import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
@@ -2807,7 +2807,6 @@ export default function App() {
   const [activeMembers, setActiveMembers] = useState<Profile[]>([]);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [messageFlowLoading, setMessageFlowLoading] = useState(false);
-  const [messageCache, setMessageCache] = useState<Record<string, MessageRow[]>>({});
   const [messagesFullyLoaded, setMessagesFullyLoaded] = useState<Record<string, boolean>>({});
   const [messagesLoadingOlder, setMessagesLoadingOlder] = useState<Record<string, boolean>>({});
   const loadingOlderRef = useRef(new Set<string>());
@@ -3048,6 +3047,8 @@ export default function App() {
   const conversationsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageLoadRequestIdRef = useRef(0);
   const localOutgoingMessagesRef = useRef<Record<string, LocalPendingMessage[]>>({});
+  // The messages of each chat. Not a state: that would come only with the next drawing, and an answer or a live update
+  // in between would go by what was there before. A sent sticker's local copy came back that way and stood there twice.
   const messageCacheRef = useRef<Record<string, MessageRow[]>>({});
   // Reactions per conversation, so re-opening a chat can show them together with
   // the (cached) messages instead of popping in a moment later and shifting the
@@ -3062,10 +3063,6 @@ export default function App() {
   useEffect(() => {
     activeConversationIdRef.current = activeConversation?.id || null;
   }, [activeConversation?.id]);
-
-  useEffect(() => {
-    messageCacheRef.current = messageCache;
-  }, [messageCache]);
 
   useEffect(() => {
     callIdRef.current = callId;
@@ -3197,7 +3194,7 @@ export default function App() {
   const showPane = (pane: "list" | "chat", { slides = true } = {}) => {
     if (pane !== mobilePaneRef.current && onPhoneLayout()) {
       // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
-      (document.activeElement as HTMLElement | null)?.blur();
+      closeKeyboard();
       setOpenPicker(null);
       if (slides) slideTo(pane);
       else stopSlide();
@@ -3938,7 +3935,6 @@ export default function App() {
     setActiveOtherUser(null);
     setActiveMembers([]);
     setMessages([]);
-    setMessageCache({});
     setMessagesFullyLoaded({});
     setMessagesLoadingOlder({});
     setReactions([]);
@@ -4988,7 +4984,7 @@ export default function App() {
     showChatPane();
 
     const conversationId = chat.conversation.id;
-    const cachedMessages = messageCache[conversationId] || [];
+    const cachedMessages = messageCacheRef.current[conversationId] || [];
     const instantActivityMessage = item?.target_message || null;
     const targetAlreadyVisible =
       activeConversationIdRef.current === conversationId &&
@@ -5036,7 +5032,7 @@ export default function App() {
     if (instantActivityMessage && !cachedMessages.some((message) => String(message.id) === messageId)) {
       instantMessages = mergeMessages(cachedMessages, [instantActivityMessage]);
       loadedConversationIdsRef.current.add(conversationId);
-      setMessageCache((current) => ({ ...current, [conversationId]: instantMessages }));
+      messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: instantMessages };
     }
 
     if (instantMessages.length) {
@@ -5160,7 +5156,6 @@ export default function App() {
     });
 
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: cleaned };
-    setMessageCache((current) => ({ ...current, [conversationId]: cleaned }));
 
     if (activeConversationIdRef.current === conversationId) {
       setMessages(renderMessagesForConversation(conversationId, cleaned));
@@ -5211,10 +5206,10 @@ export default function App() {
 
     setLocalOutgoingMessages(conversationId, nextPending);
 
-    setMessageCache((current) => ({
-      ...current,
-      [conversationId]: (current[conversationId] || []).map(markFailed),
-    }));
+    messageCacheRef.current = {
+      ...messageCacheRef.current,
+      [conversationId]: (messageCacheRef.current[conversationId] || []).map(markFailed),
+    };
 
     if (activeConversationIdRef.current === conversationId) {
       setMessages((current) => current.map(markFailed));
@@ -5359,7 +5354,6 @@ export default function App() {
     const visibleMessages = renderMessagesForConversation(conversationId, merged);
 
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: visibleMessages };
-    setMessageCache((current) => ({ ...current, [conversationId]: visibleMessages }));
 
     if (activeConversationIdRef.current === conversationId && openingConversationRef.current !== conversationId) {
       setMessages(visibleMessages);
@@ -5398,7 +5392,6 @@ export default function App() {
       ...messageCacheRef.current,
       [conversationId]: drop(messageCacheRef.current[conversationId] || []),
     };
-    setMessageCache((current) => ({ ...current, [conversationId]: drop(current[conversationId] || []) }));
 
     // Drop any lingering optimistic copy too, or renderMessagesForConversation
     // would re-inject it once the server row is gone from the source list.
@@ -5494,7 +5487,7 @@ export default function App() {
   };
 
   const ensureActivityMessageLoaded = async (conversationId: string, messageId: string, knownTargetMessage?: MessageRow | null) => {
-    const cached = messageCache[conversationId] || [];
+    const cached = messageCacheRef.current[conversationId] || [];
 
     if (cached.some((message) => String(message.id) === String(messageId))) {
       return cached;
@@ -7107,7 +7100,7 @@ export default function App() {
     }
     keepPickerRef.current();
     showPhonePicker(lastPhonePickerTabRef.current);
-    (document.activeElement as HTMLElement | null)?.blur();
+    closeKeyboard();
   };
   const closePickerForKeyboard = ({ relatedTarget }: React.FocusEvent) => {
     if (!phonePickerOpen) return;
@@ -7292,7 +7285,7 @@ export default function App() {
 
     const requestId = messageLoadRequestIdRef.current + 1;
     messageLoadRequestIdRef.current = requestId;
-    const cachedMessages = messageCache[conversation.id] || [];
+    const cachedMessages = messageCacheRef.current[conversation.id] || [];
     setMessages(cachedMessages.length ? visibleMessagesForConversation(conversation.id) : []);
     setMessageFlowLoading(!cachedMessages.length);
     setReactions(reactionsCacheRef.current[conversation.id] || []);
@@ -8692,28 +8685,8 @@ export default function App() {
 
     addPendingTextMessage(activeConversationId, optimisticMessage);
 
-    // Reliability rule: the sender must see their own outgoing message immediately,
-    // and it must remain visible even if the chat list refreshes while the insert is in flight.
-    setMessageCache((current) => {
-      const cleaned = (current[activeConversationId] || []).filter(
-        (message) =>
-          String(message.id) !== String(tempId) &&
-          String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-      );
-      return { ...current, [activeConversationId]: mergeMessages(cleaned, [optimisticMessage]) };
-    });
-
-    if (activeConversationIdRef.current === activeConversationId) {
-      setMessages((current) => {
-        const cleaned = current.filter(
-          (message) =>
-            String(message.id) !== String(tempId) &&
-            String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-        );
-        return mergeMessages(cleaned, [optimisticMessage]);
-      });
-    }
-
+    // The sender sees it at once, and it stays in sight while it is on its way.
+    setConversationMessages(activeConversationId, [optimisticMessage]);
     scrollToConversationBottom("smooth");
 
     registerRecentSticker(sticker.id);
@@ -8741,7 +8714,6 @@ export default function App() {
 
     await whenLanded();
     removePendingTextMessage(activeConversationId, tempId);
-    // At once and not with the next drawing: the live update of the same sticker may be next, and would keep the local copy beside it.
     removeLocalPendingFromMessageCache(activeConversationId, tempId);
     setConversationMessages(activeConversationId, [
       { ...(createdMessage as unknown as MessageRow), local_client_id: tempId, is_local_pending: false } as MessageRow,

@@ -1,5 +1,5 @@
 import { t } from "./language";
-import { isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
+import { isAndroidApp, isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
 
@@ -151,6 +151,61 @@ if (!isPhoneApp && onTouchScreen()) {
     window.clearTimeout(pulled);
     pulled = window.setTimeout(() => isKeyboardUp() && fitRoom(), 150);
   });
+}
+
+/**
+ * When the keyboard leaves, an iPhone gives the app its whole page back at once, but `100dvh` follows a quarter of a
+ * second later. Until then bare ground lay where the keyboard had been, and the emoji picker was squeezed into a line.
+ * So the page takes its full height while the keyboard still covers it, which then uncovers what is drawn already.
+ */
+const growsLate = isPhoneApp && !isAndroidApp;
+/** Shows how far `100dvh` has come. */
+const ruler = document.createElement("div");
+ruler.style.cssText = "position: fixed; top: 0; width: 0; height: 100dvh; visibility: hidden";
+let growing = 0;
+
+function growBehindKeyboard() {
+  if (!growsLate || !isKeyboardUp()) return false;
+  const { style } = document.documentElement;
+  const latest = Date.now() + LONGEST_WAIT;
+  style.setProperty("--screen-height", `${fullHeight}px`);
+  // The message box stays where it is for now.
+  makeRoom(fullHeight - visibleHeight());
+  document.body.append(ruler);
+  window.clearInterval(growing);
+  growing = window.setInterval(() => (ruler.offsetHeight >= fullHeight || Date.now() > latest) && followPhone(), 100);
+  return true;
+}
+
+/** From here on the page is as high as the phone says. */
+function followPhone() {
+  if (!growing) return;
+  window.clearInterval(growing);
+  growing = 0;
+  ruler.remove();
+  makeRoom(0);
+  document.documentElement.removeAttribute("data-makes-room");
+  document.documentElement.style.removeProperty("--screen-height");
+}
+
+if (growsLate) {
+  document.addEventListener("focusout", ({ relatedTarget }) => {
+    // The cursor goes on to another field, or stays while the app goes out of sight.
+    if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping() || !growBehindKeyboard()) return;
+    void document.body.offsetHeight;
+    // The message box goes down with the keyboard (index.css).
+    document.documentElement.setAttribute("data-makes-room", "");
+    makeRoom(0);
+  });
+  document.addEventListener("focusin", () => isTyping() && followPhone());
+}
+
+/** Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. */
+export function closeKeyboard() {
+  const field = document.activeElement as HTMLElement | null;
+  if (!growBehindKeyboard()) return field?.blur();
+  const goes = () => document.activeElement === field && field?.blur();
+  window.requestAnimationFrame(() => window.requestAnimationFrame(goes));
 }
 
 /** What puts the cursor into the message box. A second tap on the way there replaces the first. */

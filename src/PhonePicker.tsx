@@ -253,7 +253,12 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
   }, [grids, hidden]);
 
   useEffect(() => {
-    if (!hidden) stripRef.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const strip = stripRef.current;
+    const mark = strip?.querySelector("[aria-current]")?.getBoundingClientRect();
+    if (hidden || !strip || !mark) return;
+    // Not `scrollIntoView`, which moves the page as well while the picker still lies below its edge.
+    const { left, right } = strip.getBoundingClientRect();
+    strip.scrollLeft += Math.min(0, mark.left - left) + Math.max(0, mark.right - right);
   }, [current, hidden]);
 
   // The last sections may be too short to reach the top. The one jumped to counts all the same.
