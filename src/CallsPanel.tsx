@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
-import { callText, callTimeText, isMissedCall, type CallEntry } from "./calls";
+import { callText, shortTimeText, isMissedCall, type CallEntry } from "./calls";
 import { t } from "./language";
 
 /** The Calls page of the phone's main screen. */
@@ -38,7 +38,7 @@ export function CallsPanel<Chat extends { displayName: string }>({
                   <span className="truncate">{callText(call)}</span>
                 </span>
               </span>
-              <span className="shrink-0 text-[13px] text-slate-400">{callTimeText(call.startedAt)}</span>
+              <span className="shrink-0 text-[13px] text-slate-400">{shortTimeText(call.startedAt)}</span>
             </button>
             <button
               type="button"

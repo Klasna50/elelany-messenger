@@ -4,6 +4,7 @@ import type { Words } from "../language";
 const words: Words = {
   Recent: "最近",
   Unread: "未読",
+  Read: "既読",
   "Unread first": "未読を先に",
   "A–Z": "A–Z",
   Groups: "グループ",
@@ -767,6 +768,7 @@ const words: Words = {
   "The photo stays on this device. Only you see it.": "写真はこのデバイスにだけ保存され、自分にしか見えません。",
   "This picture could not be opened.": "この画像を開けませんでした。",
   "Monochrome does without a theme color. The other themes have one.": "モノクロにはテーマカラーがありません。ほかのテーマにはあります。",
+  "Color saturation": "色の彩度",
 };
 
 export default words;

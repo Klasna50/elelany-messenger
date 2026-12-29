@@ -16,7 +16,7 @@
   --surface: 255 255 255;
   --ground: 244 244 244;
   --shade: 0 0 0;
-  --bubble: 250 251 252;
+  --bubble: 246 247 249;
   --frame: 229 231 235;
   --slate-50: 248 250 252;
   --slate-100: 241 245 249;
@@ -353,6 +353,12 @@ body {
   -webkit-touch-callout: none;
 }
 
+/* As high as the closed picker, for pickerSlide.ts to measure. */
+.phone-picker-home {
+  position: absolute;
+  height: var(--home-bar);
+}
+
 .phone-picker input {
   user-select: text;
   -webkit-user-select: text;
@@ -405,7 +411,6 @@ body {
   padding-bottom: var(--picker-tabs-gap);
 }
 
-.phone-picker[data-slides],
 :root[data-makes-room] .phone-picker:not([data-open]) {
   transition: height 0.22s ease-out;
 }
@@ -428,10 +433,6 @@ body {
 /* Otherwise a finger at the end of the chat would pull the whole page along. */
 :root[data-makes-room] .message-flow-surface {
   overscroll-behavior-y: contain;
-}
-
-.phone-picker[data-slides]:not([data-open]) > .phone-picker-panel {
-  transition: opacity 0.22s ease-in, visibility 0s 0.22s;
 }
 
 /* Boxes that are part of a message. Their light colours are saved with it, so the dark ones have to win here. */
@@ -549,4 +550,32 @@ body {
 
 .emoji-row[data-more-after] {
   --after: 24px;
+}
+
+/* What comes out from below a chat in the phone's list (ChatSwipe.tsx). Letting go now would do it. */
+.chat-swipe-action {
+  visibility: hidden;
+  background: var(--accent-500);
+  background: color-mix(in srgb, var(--accent-500) 82%, #0f172a);
+}
+
+.chat-swipe-action > span {
+  opacity: 0.85;
+  transition: transform 0.18s ease-out, opacity 0.18s ease-out;
+}
+
+.chat-swipe-action[data-far] > span {
+  opacity: 1;
+  transform: translateX(14px) scale(1.18);
+}
+
+/* A word about loading would only flash up in a chat that is there at once. */
+.elelany-if-it-takes-long {
+  animation: elelany-appear-late 0.2s ease-out 0.6s backwards;
+}
+
+@keyframes elelany-appear-late {
+  from {
+    opacity: 0;
+  }
 }

@@ -1,6 +1,6 @@
 import { KeepAwake } from "@capacitor-community/keep-awake";
 import { App as PhoneApp } from "@capacitor/app";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import { dateText, LANGUAGES, membersText, t, tAny, useLanguage, type TextKey } from "./language";
@@ -8,9 +8,9 @@ import { APPEARANCES, AppearanceSetting } from "./AppearanceSetting";
 import { ChatBackgroundSetting, LookPreview } from "./ChatBackgroundSetting";
 import { useAppearance, useDark } from "./appearance";
 import { useBackgroundOf } from "./chatBackground";
-import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
+import { darkThemeStyle, darkTint, saturateThemeStyle, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
-import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
+import { isAndroidApp, isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
 import { ScreenshotAreaPicker } from "./ScreenshotAreaPicker";
 import { ScreenshotEditor } from "./ScreenshotEditor";
@@ -21,14 +21,14 @@ import { FLOWER_STICKERS } from "./flowerStickers";
 import { FLOWER_STICKERS_2 } from "./flowerStickers2";
 import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
-import { LinkPreviewCard } from "./LinkPreviewCard";
+import { LinkPreviewCard, linkPreviewsLoaded } from "./LinkPreviewCard";
 import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attachmentItems";
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { CallScreen } from "./CallScreen";
 import { CallWindow } from "./CallWindow";
 import { askForScreen, openCallMedia, playOnChosenSpeaker, rememberDevice, type CallDeviceKind } from "./callDevices";
-import { useCalls } from "./calls";
+import { shortTimeText, useCalls } from "./calls";
 import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
@@ -38,11 +38,15 @@ import { loadContactDetails, saveContactDetails, type ContactDetails } from "./c
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
 import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
-import { appear, fly, takeOff } from "./messageMotion";
+import { appear, fly, getReadyToSlide, showSoftly, takeOff, whenLanded } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
 import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
 import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMacNotifications } from "./macNotifications";
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
+import { usePaneSlide } from "./paneSlide";
+import { smallSticker } from "./smallStickers";
+import { letDown, reachTop } from "./pickerSlide";
+import { ChatSwipe } from "./ChatSwipe";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
 import { picturesLoaded } from "./picturesLoaded";
@@ -569,6 +573,16 @@ function TwemojiImage({ emoji, className = "inline-block h-[1em] w-[1em] align-[
   );
 }
 
+// What the phone's picker shows.
+const emojiPickerItem = (emoji: string): PickerItem => ({ id: emoji, label: emoji, emoji });
+const stickerPickerItem = ({ id, label, src, emoji }: AnySticker): PickerItem => ({ id, label, src: smallSticker(src), emoji });
+const animatedPickerItem = (item: AnimatedEmojiItem): PickerItem => ({
+  id: item.id,
+  label: item.label || item.emoji || item.id,
+  src: animatedEmojiUrl(item),
+  search: `${item.emoji || ""} ${item.label || ""} ${(item.tags || []).join(" ")}`,
+});
+
 const renderPickerEmoji = (emoji: string) => <TwemojiImage emoji={emoji} loading="eager" className="h-full w-full" />;
 
 const PLAIN_EMOJI_CLUSTER_RE = /((?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D(?:(?![0-9#*])[\p{Emoji}\p{Extended_Pictographic}])(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
@@ -718,6 +732,9 @@ const ACCENT_VARS: Record<AccentTheme, React.CSSProperties> = {
   turquoise: makeAccentVars("#f0fdfa", "#ccfbf1", "#99f6e4", "#5eead4", "#2dd4bf", "#0d9488", "#115e59", "#f0fdfa", "#ecfeff"),
   burgundy: makeAccentVars("#fdf2f4", "#fce7ea", "#f9d0d8", "#f2a3b3", "#e11d48", "#9f1239", "#881337", "#fdf2f4", "#fff1f2"),
 };
+
+/** In percent; 100 are the colors as they were made. */
+const MAX_COLOR_SATURATION = 200;
 
 /** The theme "Monochrome" has no color at all, whatever was chosen for the others. */
 const MONOCHROME_VARS = makeAccentVars("#c8c8c8", "#ebebeb", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
@@ -886,6 +903,9 @@ const ANIMATED_EMOJI_CATEGORY_ICONS: Record<string, string> = {
   Symbols: "🔣",
 };
 
+/** A screen shows no more than this many messages. */
+const LATEST_ON_SCREEN = 8;
+const LONGEST_WAIT_FOR_PICTURES_MS = 400;
 const INITIAL_MESSAGE_DAYS = 3;
 const OLDER_MESSAGE_PAGE_SIZE = 70;
 const LATEST_MESSAGE_SYNC_SIZE = 40;
@@ -2095,7 +2115,24 @@ function AuthScreen() {
   );
 }
 
-function MessageBubble({
+/** The functions in `actions` stay the same, so a message is only drawn anew when something about it has changed. */
+function sameBubble(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const names = Object.keys({ ...before, ...after });
+  const sameList = (a: unknown, b: unknown) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => item === b[index]);
+  return names.every((name) => before[name] === after[name] || sameList(before[name], after[name]));
+}
+
+/** Functions that never change themselves, but always do what the latest ones do. */
+function useSteady<T extends Record<string, (...given: never[]) => unknown>>(latest: T): T {
+  const ref = useRef(latest);
+  ref.current = latest;
+  return useMemo(
+    () => Object.fromEntries(Object.keys(latest).map((name) => [name, (...given: never[]) => ref.current[name](...given)])) as T,
+    [],
+  );
+}
+
+const MessageBubble = memo(function MessageBubble({
   message,
   reactions,
   currentUserId,
@@ -2104,6 +2141,7 @@ function MessageBubble({
   seenByOther,
   seenComplete,
   seenLabel,
+  inGroup,
   onReact,
   onRemoveReaction,
   onStartEdit,
@@ -2124,6 +2162,7 @@ function MessageBubble({
   seenByOther: boolean;
   seenComplete?: boolean;
   seenLabel?: string;
+  inGroup: boolean;
   onReact: (messageId: string, emoji: string) => void;
   onRemoveReaction: (messageId: string) => void;
   onStartEdit: (message: MessageRow) => void;
@@ -2131,7 +2170,7 @@ function MessageBubble({
   onAnswer: (message: MessageRow) => void;
   onQuote: (message: MessageRow) => void;
   onForward: (message: MessageRow) => void;
-  messageRef?: (node: HTMLDivElement | null) => void;
+  messageRef: (messageId: string, node: HTMLDivElement | null) => void;
   highlighted?: boolean;
   reactionEmojis: string[];
   onToggleReactionEmoji: (emoji: string) => void;
@@ -2280,10 +2319,9 @@ function MessageBubble({
   const localStatus = (message as LocalPendingMessage).local_status;
 
   // The tick only rides up onto the bubble when it is alone on the meta row —
-  // otherwise it would detach from the labels beside it, or sit on the reactions.
+  // otherwise it would detach from the labels beside it.
   const tickStraddlesBubble =
     mine &&
-    !reactions.length &&
     !seenLabel &&
     !editedAt &&
     !(localPending && localStatus === "failed");
@@ -2292,10 +2330,10 @@ function MessageBubble({
     <div
       ref={(node) => {
         messageRootRef.current = node;
-        messageRef?.(node);
+        messageRef(String(message.id), node);
       }}
       data-message-id={message.id}
-      className={`group relative my-2 flex flex-wrap items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}
+      className={`group relative my-1.5 flex flex-wrap items-start gap-x-2 gap-y-2.5 ${mine ? "justify-end" : "justify-start"}`}
       onClick={(event) => {
         const byFinger = onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch";
         if (byFinger && !isRepeatedTap() && !(event.target as Element).closest("a, button, [data-reaction-panel]")) {
@@ -2350,10 +2388,10 @@ function MessageBubble({
 
           </div>
         ) : (
-          // Roomy top/bottom padding (py-[50px]) so text sits well clear of the
-          // bubble edges. Only this branch: emoji-only, animated-emoji, sticker
-          // and attachment messages are handled above and keep their spacing.
-          <div className={`rounded-3xl px-4 py-[50px] shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700"}`}>
+          // Roomy top/bottom padding so text sits well clear of the bubble edges:
+          // 50px on a computer, half of it on a phone. Only this branch: emoji-only,
+          // animated-emoji, sticker and attachment messages have no such gap.
+          <div className={`rounded-3xl px-4 py-[50px] max-md:py-[25px] shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700"}`}>
             <div
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
@@ -2363,10 +2401,11 @@ function MessageBubble({
         )}
 
         {/* As high with reactions as without, so that nothing below moves when somebody
-            reacts. They lie on the bubble's edge, and further rows grow up into the bubble. */}
+            reacts. They lie on the bubble's edge, beside the tick on a sent message, and
+            further rows grow up into the bubble. */}
         <div data-reactions className="relative z-10 h-1 self-stretch">
           {reactions.length ? (
-            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 ${mine ? "right-4 justify-end" : "left-4 justify-start"}`}>
+            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 ${mine ? "right-[38px] justify-end" : "left-4 justify-start"}`}>
               {reactions.map((reaction) => {
                 const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
                 const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
@@ -2400,14 +2439,16 @@ function MessageBubble({
         </div>
 
         {/* On sent messages the row is reversed and spread, so the hover action
-            bar sits at the left edge of the bubble while the ticks stay right. */}
-        <div className={`mt-0.5 flex ${localPending ? "min-h-9" : ""} items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
+            bar sits at the left edge of the bubble while the ticks stay right.
+            The bar takes no room: it only lies over what is below for as long as it
+            shows. A tick alone takes none either. In a group the row keeps the room
+            for "Seen by ...", or the chat would move whenever somebody reads. */}
+        <div className={`mt-0.5 flex ${mine && inGroup ? "min-h-4" : ""} items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
           {mine ? (
             <>
               <span
-                // Without reactions the tick rides up so it straddles the bubble's
-                // bottom edge; with reactions it stays put so it can't collide with them.
-                className={`chat-tick inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10" : ""}`}
+                // Alone, the tick straddles the bubble's bottom edge.
+                className={`chat-tick inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10 -mb-3.5 self-start" : ""}`}
                 style={{ color: seenIconColor }}
                 title={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
                 aria-label={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
@@ -2440,7 +2481,7 @@ function MessageBubble({
           )}
 
           {!localPending ? (
-            <div ref={actionBarRef} className={`${reactionsOpen ? "" : "relative"} ml-1 inline-flex items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "opacity-0 group-hover:opacity-100 touch:pointer-events-none"}`}>
+            <div ref={actionBarRef} className={`${reactionsOpen ? "" : "relative"} z-20 -mb-9 ml-1 inline-flex self-start items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100"}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -2738,7 +2779,7 @@ function MessageBubble({
       ) : null}
     </div>
   );
-}
+}, sameBubble);
 
 export default function App() {
   const language = useLanguage();
@@ -2843,6 +2884,10 @@ export default function App() {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [accentTheme, setAccentTheme] = useState<AccentTheme>("peach");
   const [accentEffect, setAccentEffect] = useState<AccentEffect>("plain");
+  const [colorSaturation, setColorSaturation] = useState(() => {
+    const saved = Number(window.localStorage.getItem("elelany-color-saturation") ?? 100);
+    return saved >= 0 && saved <= MAX_COLOR_SATURATION ? saved : 100;
+  });
   const [uiTextSize, setUiTextSize] = useState<UiTextSize>("normal");
   const [richTextIconSize, setRichTextIconSize] = useState<RichTextIconSize>("normal");
   const [richTextToolbarMode, setRichTextToolbarMode] = useState<RichTextToolbarMode>("all");
@@ -2906,6 +2951,7 @@ export default function App() {
   // always visible and this value is ignored.
   const [mobilePane, setMobilePane] = useState<"list" | "chat">("list");
   const mobilePaneRef = useRef(mobilePane);
+  const { listRef: listPaneRef, chatRef: chatPaneRef, sliding: panesSlide, slideTo, stopSlide } = usePaneSlide();
   const [phoneTab, setPhoneTab] = useState<PhoneTab>("messages");
   const [contactSearch, setContactSearch] = useState("");
   const [profileContactId, setProfileContactId] = useState("");
@@ -2986,6 +3032,11 @@ export default function App() {
   const composerResizeStartHeightRef = useRef(160);
   const composerResizeStartDistanceFromBottomRef = useRef<number | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  // The chat that is being loaded for the first time. Nothing of it shows before all of it can.
+  const openingConversationRef = useRef<string | null>(null);
+  // Where the chat has to stand in the first picture of it. Without a `top`, at its end.
+  const placeAtOpenRef = useRef<{ conversationId: string; top?: number; softly?: boolean } | null>(null);
+  const leftAtEndRef = useRef<Record<string, boolean>>({});
   const initialScrollTargetRef = useRef<"bottom" | string | null>(null);
   const conversationOpenPinRef = useRef<number | null>(null);
   const pinnedAtMessageRef = useRef(false);
@@ -3143,11 +3194,13 @@ export default function App() {
       : "";
   const activeAvatarUrl = activeIsGroup ? getConversationAvatarUrl(activeConversation) : getAvatarUrl(activeOtherUser);
 
-  const showPane = (pane: "list" | "chat") => {
-    // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
+  const showPane = (pane: "list" | "chat", { slides = true } = {}) => {
     if (pane !== mobilePaneRef.current && onPhoneLayout()) {
+      // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
       (document.activeElement as HTMLElement | null)?.blur();
       setOpenPicker(null);
+      if (slides) slideTo(pane);
+      else stopSlide();
     }
     mobilePaneRef.current = pane;
     setMobilePane(pane);
@@ -3182,8 +3235,8 @@ export default function App() {
     setSettingsOpen(false);
   };
 
-  const showListPane = () => {
-    showPane("list");
+  const showListPane = (options?: { slides: boolean }) => {
+    showPane("list", options);
     if (window.history.state?.[CHAT_STEP]) window.history.back();
   };
 
@@ -3194,7 +3247,8 @@ export default function App() {
     setActiveOtherUser(null);
     setActiveMembers([]);
     setEditingMessage(null);
-    showListPane();
+    // There is no chat left that could slide out.
+    showListPane({ slides: false });
   };
 
   // Escape closes the open chat (WhatsApp-style), but only once nothing else is
@@ -3243,7 +3297,11 @@ export default function App() {
   const dark = useDark();
   const monochrome = appearance === "monochrome";
   const lightThemeStyle = monochrome ? MONOCHROME_VARS : { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
-  const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
+  const themeStyle = useMemo(
+    () => saturateThemeStyle(dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle, monochrome ? 1 : colorSaturation / 100),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dark, monochrome, accentTheme, accentEffect, colorSaturation]
+  );
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
@@ -3332,43 +3390,45 @@ export default function App() {
     [openPicker !== null, customStickerPacks, animatedEmojiItems]
   );
 
-  const phonePickerSections = useMemo<Record<PickerTab, PickerSection[]>>(() => {
-    const emojiItem = (emoji: string): PickerItem => ({ id: emoji, label: emoji, emoji });
-    const stickerItem = ({ id, label, src, emoji }: AnySticker): PickerItem => ({ id, label, src, emoji });
-    const animatedItem = (item: AnimatedEmojiItem): PickerItem => ({
-      id: item.id,
-      label: item.label || item.emoji || item.id,
-      src: animatedEmojiUrl(item),
-      search: `${item.emoji || ""} ${item.label || ""} ${(item.tags || []).join(" ")}`,
-    });
-    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: t("Recently used"), items }] : []);
-    const favorites = (items: PickerItem[], hint: string): PickerSection => ({ id: "favorites", label: t("Favorites"), items, hint });
+  // Each part stays the same object for as long as nothing in it changes. Opening the picker, which only asks for what
+  // was used last, then leaves the thousands of pictures alone.
+  const emojiPickerSections = useMemo(
+    () => getEmojiSections().map(({ id, label, emojis }): PickerSection => ({ id, label: t(label), icon: emojis[0], items: emojis.map(emojiPickerItem) })),
+    [language]
+  );
+  const stickerPickerSections = useMemo(
+    (): PickerSection[] => [
+      { id: "favorites", label: t("Favorites"), items: favoriteStickers.map(stickerPickerItem), hint: t("Press and hold a sticker to keep it here.") },
+      { id: "builtin", label: t("Built-in"), icon: "🌸", items: builtInStickers.map(stickerPickerItem) },
+      ...customStickerPacks.map(({ id, name, stickers }) => ({ id, label: name, icon: stickers[0]?.src, items: stickers.map(stickerPickerItem) })),
+    ],
+    [favoriteStickers, builtInStickers, customStickerPacks, language]
+  );
+  const animatedPickerSections = useMemo(
+    () =>
+      Array.from(new Set(animatedEmojiItems.map(getAnimatedEmojiCategory))).map((category): PickerSection => {
+        const items = animatedEmojiItems.filter((item) => getAnimatedEmojiCategory(item) === category);
+        return { id: category, label: tAny(category), icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedPickerItem) };
+      }),
+    [animatedEmojiItems, language]
+  );
 
-    const animatedSections = Array.from(new Set(animatedEmojiItems.map(getAnimatedEmojiCategory))).map((category): PickerSection => {
-      const items = animatedEmojiItems.filter((item) => getAnimatedEmojiCategory(item) === category);
-      return { id: category, label: tAny(category), icon: ANIMATED_EMOJI_CATEGORY_ICONS[category] || animatedEmojiUrl(items[0]), items: items.map(animatedItem) };
-    });
+  const phonePickerSections = useMemo<Record<PickerTab, PickerSection[]>>(() => {
+    const recent = (items: PickerItem[]): PickerSection[] => (items.length ? [{ id: "recent", label: t("Recently used"), items }] : []);
+    const favorites = animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedPickerItem);
 
     return {
-      emojis: [
-        ...recent(pickerRecents.emojis.map(emojiItem)),
-        ...getEmojiSections().map(({ id, label, emojis }) => ({ id, label: t(label), icon: emojis[0], items: emojis.map(emojiItem) })),
-      ],
-      stickers: [
-        ...recent(pickerRecents.stickers.map(stickerItem)),
-        favorites(favoriteStickers.map(stickerItem), t("Press and hold a sticker to keep it here.")),
-        { id: "builtin", label: t("Built-in"), icon: "🌸", items: builtInStickers.map(stickerItem) },
-        ...customStickerPacks.map(({ id, name, stickers }) => ({ id, label: name, icon: stickers[0]?.src, items: stickers.map(stickerItem) })),
-      ],
-      animated: animatedSections.length
+      emojis: [...recent(pickerRecents.emojis.map(emojiPickerItem)), ...emojiPickerSections],
+      stickers: [...recent(pickerRecents.stickers.map(stickerPickerItem)), ...stickerPickerSections],
+      animated: animatedPickerSections.length
         ? [
-            ...recent(pickerRecents.animated.map(animatedItem)),
-            favorites(animatedEmojiFavorites.flatMap((id) => animatedEmojiItems.find((item) => item.id === id) || []).map(animatedItem), t("Press and hold an animated emoji to keep it here.")),
-            ...animatedSections,
+            ...recent(pickerRecents.animated.map(animatedPickerItem)),
+            { id: "favorites", label: t("Favorites"), items: favorites, hint: t("Press and hold an animated emoji to keep it here.") },
+            ...animatedPickerSections,
           ]
         : [{ id: "none", label: t("Animated emojis"), items: [], hint: t("The animated emojis could not be loaded.") }],
     };
-  }, [pickerRecents, favoriteStickers, builtInStickers, customStickerPacks, animatedEmojiItems, animatedEmojiFavorites, language]);
+  }, [pickerRecents, emojiPickerSections, stickerPickerSections, animatedPickerSections, animatedEmojiItems, animatedEmojiFavorites]);
 
   const registerRecentEmoji = (emoji: string) => {
     setRecentEmojiValues((current) => [emoji, ...current.filter((item) => item !== emoji)].slice(0, 36));
@@ -3748,6 +3808,12 @@ export default function App() {
       if (isOpeningAtMessage() || pinnedAtMessageRef.current) return;
 
       const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (target.dataset.linkPreview && newestRef.current && !onPhoneLayout()) {
+        // This comes before the taller chat is drawn, so what stands above can glide up. Out of sight nothing has to.
+        const isInSight = target.getBoundingClientRect().bottom - distanceFromBottom > scroller.getBoundingClientRect().top;
+        if (newestRef.current.follows()) void newestRef.current.toEnd(isInSight);
+        return;
+      }
       if (onPhoneLayout() ? newestRef.current?.follows() : distanceFromBottom < 600) {
         // The picture of a new message makes room for itself gently. One further up has pushed everything away.
         const isNew = newestRef.current?.canGlide() && messagesEndRef.current?.previousElementSibling?.contains(target);
@@ -3790,6 +3856,10 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem("elelany-accent-effect", accentEffect);
   }, [accentEffect]);
+
+  useEffect(() => {
+    window.localStorage.setItem("elelany-color-saturation", String(colorSaturation));
+  }, [colorSaturation]);
 
 
   useEffect(() => {
@@ -4233,6 +4303,7 @@ export default function App() {
         } as ChatListItem;
       });
 
+      await whenLanded();
       if (requestId !== conversationsFetchRequestIdRef.current) {
         return;
       }
@@ -4466,6 +4537,16 @@ export default function App() {
   }, [blockedUsersStorageKey, blockedUserIds]);
 
   const isChatManuallyUnread = (conversationId: string) => manualUnreadConversationIds.includes(conversationId);
+
+  // "Read" also counts for the messages that have come in, without opening the chat.
+  const toggleChatUnread = (item: ChatListItem) => {
+    const conversationId = item.conversation.id;
+    const unread = getChatUnreadCount(item) > 0;
+    setUnreadMark(conversationId, !unread);
+    if (!item.unreadCount) return;
+    setConversations((current) => current.map((chat) => (chat.conversation.id === conversationId ? { ...chat, unreadCount: 0 } : chat)));
+    void markConversationAsSeen(conversationId, { fromList: true });
+  };
 
   const toggleFavoriteChat = (conversationId: string) => {
     setFavoriteConversationIds((current) =>
@@ -5195,6 +5276,12 @@ export default function App() {
   };
 
   const restoreConversationScroll = (conversationId: string) => {
+    const top = messageScrollPositionsRef.current[conversationId];
+    if (!phoneLayout && (top === undefined || leftAtEndRef.current[conversationId])) {
+      scrollConversationOnOpen(conversationId, []);
+      return;
+    }
+    placeAtOpenRef.current = { conversationId, top };
     window.setTimeout(() => {
       if (activeConversationIdRef.current !== conversationId) return;
       const savedTop = messageScrollPositionsRef.current[conversationId];
@@ -5274,7 +5361,7 @@ export default function App() {
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: visibleMessages };
     setMessageCache((current) => ({ ...current, [conversationId]: visibleMessages }));
 
-    if (activeConversationIdRef.current === conversationId) {
+    if (activeConversationIdRef.current === conversationId && openingConversationRef.current !== conversationId) {
       setMessages(visibleMessages);
     }
 
@@ -5350,6 +5437,7 @@ export default function App() {
 
   const scrollConversationOnOpen = (conversationId: string, _loadedMessages: MessageRow[], _targetMessageId?: string | null) => {
     initialScrollTargetRef.current = "bottom";
+    placeAtOpenRef.current = { conversationId, softly: placeAtOpenRef.current?.conversationId === conversationId && placeAtOpenRef.current.softly };
     holdConversation(conversationId, (scroller) => {
       scroller.scrollTop = scroller.scrollHeight;
     });
@@ -5391,7 +5479,13 @@ export default function App() {
     const releaseOnUserScroll = () => stopConversationOpenPin();
     const readerEvents = ["wheel", "touchstart", "keydown", ...(atMessageFor ? ["pointerdown"] : [])];
     readerEvents.forEach((name) => window.addEventListener(name, releaseOnUserScroll, { passive: true }));
+    // What makes the chat longer meanwhile must not be seen to move it: this comes before the next picture is drawn.
+    const sizes = new ResizeObserver(() => {
+      if (activeConversationIdRef.current === conversationId && messagesScrollRef.current) goThere(messagesScrollRef.current);
+    });
+    if (messagesEndRef.current?.parentElement) sizes.observe(messagesEndRef.current.parentElement);
     conversationOpenPinAbortRef.current = () => {
+      sizes.disconnect();
       readerEvents.forEach((name) => window.removeEventListener(name, releaseOnUserScroll));
     };
 
@@ -5521,7 +5615,7 @@ export default function App() {
     centerAndHighlightActivityMessage(pending.messageId);
   }, [messages, activeConversation?.id]);
 
-  const fetchMessages = async (conversationId: string, options?: { forceFull?: boolean; replaceCache?: boolean }) => {
+  const fetchMessages = async (conversationId: string, options?: { forceFull?: boolean; replaceCache?: boolean; quietly?: boolean }) => {
     const recentSince = new Date(Date.now() - INITIAL_MESSAGE_DAYS * 24 * 60 * 60 * 1000).toISOString();
     const messageSelect = "*, profiles!messages_sender_id_fkey(display_name, avatar_url)";
 
@@ -5543,12 +5637,26 @@ export default function App() {
       );
     };
 
-    const { data: recentData, error: recentError } = await supabase
-      .from("messages")
-      .select(messageSelect)
-      .eq("conversation_id", conversationId)
-      .gte("created_at", recentSince)
-      .order("created_at", { ascending: true });
+    const [{ data: recentData, error: recentError }, unreadResult, latestMessages] = await Promise.all([
+      supabase
+        .from("messages")
+        .select(messageSelect)
+        .eq("conversation_id", conversationId)
+        .gte("created_at", recentSince)
+        .order("created_at", { ascending: true }),
+      currentUserId
+        ? supabase
+            .from("messages")
+            .select(messageSelect)
+            .eq("conversation_id", conversationId)
+            .neq("sender_id", currentUserId)
+            .is("seen_at", null)
+            .order("created_at", { ascending: true })
+            .limit(80)
+        : null,
+      // A chat with little in it lately would show that first, and jump when the rest comes in.
+      options?.quietly ? loadLatestPage() : ([] as MessageRow[]),
+    ]);
 
     if (recentError) {
       // Do not leave the conversation blank if the date-window query fails.
@@ -5558,15 +5666,8 @@ export default function App() {
 
     let unreadMessages: MessageRow[] = [];
 
-    if (currentUserId) {
-      const { data: unreadData, error: unreadError } = await supabase
-        .from("messages")
-        .select(messageSelect)
-        .eq("conversation_id", conversationId)
-        .neq("sender_id", currentUserId)
-        .is("seen_at", null)
-        .order("created_at", { ascending: true })
-        .limit(80);
+    if (unreadResult) {
+      const { data: unreadData, error: unreadError } = unreadResult;
 
       if (unreadError) {
         // Some schemas/RLS rules may not expose seen_at. Recent/latest history should still load.
@@ -5577,8 +5678,8 @@ export default function App() {
     }
 
     let nextMessages = recentError
-      ? []
-      : mergeMessages([], [
+      ? latestMessages
+      : mergeMessages(latestMessages, [
           ...((recentData || []) as unknown as MessageRow[]),
           ...unreadMessages,
         ]);
@@ -5592,9 +5693,10 @@ export default function App() {
     // Important: do not mark a conversation as fully loaded just because the last 3 days
     // contain fewer than OLDER_MESSAGE_PAGE_SIZE messages. Quiet chats can still have older
     // history, so we probe for one message older than the oldest loaded message.
-    let hasOlderMessages = false;
+    // Nobody has to wait for that: until it is known, older messages can be asked for.
+    const lookForOlder = async () => {
+      if (!nextMessages.length) return false;
 
-    if (nextMessages.length) {
       const oldestLoaded = nextMessages[0];
       const { data: olderProbe, error: olderProbeError } = await supabase
         .from("messages")
@@ -5605,21 +5707,55 @@ export default function App() {
 
       if (olderProbeError) {
         console.warn("Could not check for older messages; keeping older-scroll enabled", olderProbeError);
-        hasOlderMessages = true;
-      } else {
-        hasOlderMessages = Boolean((olderProbe || []).length);
+        return true;
       }
-    }
-
-    setMessagesFullyLoaded((current) => ({
-      ...current,
-      [conversationId]: options?.forceFull ? false : !hasOlderMessages,
-    }));
+      return Boolean((olderProbe || []).length);
+    };
+    void lookForOlder().then((hasOlderMessages) =>
+      setMessagesFullyLoaded((current) => ({
+        ...current,
+        [conversationId]: options?.forceFull ? false : !hasOlderMessages,
+      })),
+    );
 
     loadedConversationIdsRef.current.add(conversationId);
-    setConversationMessages(conversationId, nextMessages, { replace: Boolean(options?.replaceCache) });
+    if (!options?.quietly) setConversationMessages(conversationId, nextMessages, { replace: Boolean(options?.replaceCache) });
 
     return nextMessages;
+  };
+
+  /**
+   * Loads a chat that has not been open yet, and shows it in one go: messages, ticks, reactions and the size of the
+   * latest pictures. They used to come one after the other, and the chat jumped with each of them.
+   */
+  const openForTheFirstTime = async (conversationId: string, requestId: number, unreadCount: number, options?: { suppressAutoScroll?: boolean }) => {
+    openingConversationRef.current = conversationId;
+    const isCurrent = () => messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId;
+    try {
+      const [loaded, seen] = await Promise.all([
+        fetchMessages(conversationId, { quietly: true }),
+        fetchSeenSummaries(conversationId),
+        fetchReactions(conversationId),
+      ]);
+      if (isCurrent()) {
+        const latest = loaded.slice(-LATEST_ON_SCREEN).map((message) => message.body_html || textToHtml(message.body_text));
+        const links = latest.map((html) => firstLink(enhanceMessageHtml(html))).filter(Boolean);
+        await Promise.all([picturesLoaded(latest, LONGEST_WAIT_FOR_PICTURES_MS), linkPreviewsLoaded(links, LONGEST_WAIT_FOR_PICTURES_MS)]);
+      }
+      // Asked for once more meanwhile, it is the later request that shows it.
+      if (isCurrent()) openingConversationRef.current = null;
+      setConversationMessages(conversationId, loaded);
+      if (!isCurrent()) return;
+
+      const separatorId = getUnreadSeparatorMessageId(loaded, unreadCount);
+      setUnreadSeparatorMessageId(separatorId);
+      setSeenSummaries(seen || {});
+      setMessageFlowLoading(false);
+      placeAtOpenRef.current = { conversationId, softly: true };
+      if (!options?.suppressAutoScroll) scrollConversationOnOpen(conversationId, loaded, separatorId);
+    } finally {
+      if (isCurrent()) openingConversationRef.current = null;
+    }
   };
 
   const loadOlderMessages = async (conversationId: string) => {
@@ -5680,6 +5816,10 @@ export default function App() {
     if (!activeConversation || !messagesScrollRef.current) return;
 
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    const { scrollHeight, scrollTop, clientHeight } = messagesScrollRef.current;
+    leftAtEndRef.current[activeConversation.id] = scrollHeight - scrollTop - clientHeight < 60;
+    const list = messagesScrollRef.current;
+    if (phoneLayout && list.scrollTop < 300) void newestRef.current?.atRest().then(() => reachTop(list));
     // Without a mouse wheel, older messages load when scrolling gets near them.
     if (phoneLayout && messagesScrollRef.current.scrollTop < messagesScrollRef.current.clientHeight * 5) void loadOlderMessages(activeConversation.id);
   };
@@ -5701,7 +5841,7 @@ export default function App() {
     }
   };
 
-  const markConversationAsSeen = async (conversationId: string) => {
+  const markConversationAsSeen = async (conversationId: string, { fromList = false } = {}) => {
     if (!session) return;
 
     // Important: do not mark as seen when the browser tab is hidden/inactive.
@@ -5709,7 +5849,7 @@ export default function App() {
     if (!isMessengerTabActive()) return;
 
     // On a phone the last chat stays loaded behind the chat list, out of sight.
-    if (onPhoneLayout() && mobilePaneRef.current === "list") return;
+    if (onPhoneLayout() && mobilePaneRef.current === "list" && !fromList) return;
 
     const { error } = await supabase.rpc("mark_conversation_seen", {
       target_conversation_id: conversationId,
@@ -5846,6 +5986,7 @@ export default function App() {
       {}
     );
 
+    await whenLanded();
     setSeenSummariesCache((current) => ({ ...current, [conversationId]: next }));
 
     if (activeConversationIdRef.current === conversationId) {
@@ -5923,7 +6064,7 @@ export default function App() {
     const shouldUseCache = wasLoadedThisSession && cachedMessages.length > 0;
 
     if (skipLoadBecauseOpenedManually) {
-      setMessageFlowLoading(false);
+      if (openingConversationRef.current !== activeConversation.id) setMessageFlowLoading(false);
       setReactions(reactionsCacheRef.current[activeConversation.id] || []);
       fetchReactions(activeConversation.id);
     } else if (shouldUseCache) {
@@ -5953,25 +6094,7 @@ export default function App() {
       setUnreadSeparatorMessageId(null);
       messageRefs.current = {};
 
-      const loadActiveConversationFlow = async () => {
-        const conversationId = activeConversation.id;
-        const loaded = await fetchMessages(conversationId);
-        const nextSeen = await fetchSeenSummaries(conversationId);
-        // Fetch reactions before revealing the flow so they render with the
-        // messages in one pass — no late pop-in, no layout jump.
-        await fetchReactions(conversationId);
-        const separatorId = getUnreadSeparatorMessageId(loaded, unreadCountAtOpen);
-
-        if (messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId) {
-          setUnreadSeparatorMessageId(separatorId);
-          setSeenSummaries(nextSeen || {});
-          setConversationMessages(conversationId, loaded);
-          setMessageFlowLoading(false);
-          scrollConversationOnOpen(conversationId, loaded, separatorId);
-        }
-      };
-
-      loadActiveConversationFlow();
+      void openForTheFirstTime(activeConversation.id, requestId, unreadCountAtOpen);
     }
 
     let seenRefreshTimer: number | undefined;
@@ -5993,6 +6116,9 @@ export default function App() {
           const changedMessage = (payload.new || payload.old || null) as Partial<MessageRow> | null;
           const changedMessageId = changedMessage?.id ? String(changedMessage.id) : "";
           if (!changedMessageId) return;
+
+          await whenLanded();
+          if (activeConversationIdRef.current !== conversationId) return;
 
           const scroller = messagesScrollRef.current;
           const shouldStayAtBottom =
@@ -6127,7 +6253,7 @@ export default function App() {
         runAgain = runAgain || !routine;
         return;
       }
-      if (activeConversationIdRef.current !== conversationId) return;
+      if (activeConversationIdRef.current !== conversationId || openingConversationRef.current === conversationId) return;
 
       inFlight = true;
       lastSyncAt = Date.now();
@@ -6163,6 +6289,7 @@ export default function App() {
           .in("id", changedIds)
           .order("created_at", { ascending: true });
 
+        await whenLanded();
         if (cancelled || activeConversationIdRef.current !== conversationId) return;
         if (changedError) {
           console.warn("Active chat sync failed", changedError);
@@ -6287,6 +6414,8 @@ export default function App() {
     if (initialScrollTargetRef.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [composerHeight]);
+
+  useLayoutEffect(() => letDown(messagesScrollRef.current), [activeConversation?.id]);
 
   useEffect(() => {
     const list = messagesScrollRef.current;
@@ -7027,7 +7156,9 @@ export default function App() {
     pendingActivityFocusRef.current = null;
     const cachedMessages = messageCacheRef.current[conversationId] || [];
     const cachedSeen = seenSummariesCache[conversationId];
-    const hasCachedMessages = cachedMessages.length > 0;
+    // While a chat is loading, only what has just come in is there.
+    const hasCachedMessages = cachedMessages.length > 0 && openingConversationRef.current !== conversationId;
+    openingConversationRef.current = null;
 
     setNewChatOpen(false);
     setUnreadMark(conversationId, false);
@@ -7086,19 +7217,7 @@ export default function App() {
     setUnreadSeparatorMessageId(null);
     messageRefs.current = {};
 
-    const loadedMessages = await fetchMessages(conversationId);
-    const separatorId = getUnreadSeparatorMessageId(loadedMessages, item.unreadCount || 0);
-    const nextSeen = await fetchSeenSummaries(conversationId);
-
-    if (messageLoadRequestIdRef.current === requestId && activeConversationIdRef.current === conversationId) {
-      setUnreadSeparatorMessageId(separatorId);
-      setSeenSummaries(nextSeen || {});
-      setConversationMessages(conversationId, loadedMessages);
-      setMessageFlowLoading(false);
-      if (!options?.suppressAutoScroll) {
-        scrollConversationOnOpen(conversationId, loadedMessages, separatorId);
-      }
-    }
+    await openForTheFirstTime(conversationId, requestId, item.unreadCount || 0, options);
 
     void markConversationAsSeen(conversationId);
   };
@@ -7160,6 +7279,7 @@ export default function App() {
 
     // Not earlier, or a phone would show the chat that was open before.
     showChatPane();
+    openingConversationRef.current = null;
     activeConversationIdRef.current = conversation.id;
     skipNextActiveConversationLoadRef.current = true;
     setActiveConversation(conversation);
@@ -7374,7 +7494,7 @@ export default function App() {
   };
 
   const resetActiveConversationAfterGroupChange = async () => {
-    showListPane();
+    showListPane({ slides: false });
     activeConversationIdRef.current = null;
     setActiveConversation(null);
     setActiveOtherUser(null);
@@ -8358,6 +8478,7 @@ export default function App() {
     }
 
     const nextMessage = createdMessage;
+    await whenLanded();
     removePendingTextMessage(activeConversationId, tempId);
     removeLocalPendingFromMessageCache(activeConversationId, tempId);
 
@@ -9699,12 +9820,13 @@ export default function App() {
       if (viewerItems(messages).some((item) => item.key === key)) void openAttachmentViewer(key);
       else window.history.back();
     } else if (!step?.[CHAT_STEP]) {
-      showPane("list");
+      // An iPhone has already moved the chat away by itself, under the finger that swiped in from the edge.
+      showPane("list", { slides: isAndroidApp });
     } else if (!conversationId) {
       // The chat was left or deleted meanwhile.
       window.history.back();
     } else if (mobilePaneRef.current === "list") {
-      showPane("chat");
+      showPane("chat", { slides: isAndroidApp });
       setUnreadMark(conversationId, false);
       if (conversations.some((item) => item.conversation.id === conversationId && item.unreadCount > 0)) {
         scrollConversationOnOpen(conversationId, []);
@@ -9785,6 +9907,20 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [earliestUnreadMessageId, displayedUnreadSeparatorMessageId]);
 
+  const bubbleActions = useSteady({
+    onReact: addReaction,
+    onRemoveReaction: removeOwnReaction,
+    onStartEdit: startEditingMessage,
+    onDelete: deleteMessage,
+    onAnswer: startAnswerMessage,
+    onQuote: startQuoteMessage,
+    onForward: startForwardMessage,
+    onToggleReactionEmoji: toggleReactionEmoji,
+    messageRef: (messageId: string, node: HTMLDivElement | null) => {
+      messageRefs.current[messageId] = node;
+    },
+  });
+
   // The chat glides up for whatever comes, and what is sent sets out from the message box.
   useLayoutEffect(() => {
     const before = shownRef.current;
@@ -9799,6 +9935,15 @@ export default function App() {
     shownRef.current = shown;
 
     const list = messagesScrollRef.current;
+    const place = placeAtOpenRef.current;
+    if (place && list && shown.chat === place.conversationId) {
+      placeAtOpenRef.current = null;
+      if (list.clientHeight && before.chat !== shown.chat) {
+        list.scrollTop = place.top ?? list.scrollHeight;
+        const content = messagesEndRef.current?.parentElement;
+        if (place.softly && content) showSoftly(content);
+      }
+    }
     const newest = newestRef.current;
     const start = takeOffRef.current;
     const sent = start && messageRefs.current[start.id];
@@ -10293,7 +10438,7 @@ export default function App() {
       id: "appearance",
       label: t("Appearance"),
       value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
-      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color style"), t("Text size")],
+      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color saturation"), t("Color style"), t("Text size")],
       content: (
         <>
           <AppearanceSetting />
@@ -10316,6 +10461,24 @@ export default function App() {
                       />
                     </button>
                   ))}
+                </div>
+              </SettingsSection>
+              <SettingsSection title={t("Color saturation")} value={`${colorSaturation} %`}>
+                <div className="flex items-center gap-4 p-4">
+                  <input
+                    type="range"
+                    className="settings-slider min-w-0 flex-1"
+                    aria-label={t("Color saturation")}
+                    min={0}
+                    max={MAX_COLOR_SATURATION}
+                    step={10}
+                    value={colorSaturation}
+                    onChange={(event) => setColorSaturation(Number(event.target.value))}
+                  />
+                  {/* Keeps its place, or the slider would change its length under the finger. */}
+                  <span className={colorSaturation === 100 ? "invisible" : ""}>
+                    <SettingsButton onClick={() => setColorSaturation(100)}>{t("Reset")}</SettingsButton>
+                  </span>
                 </div>
               </SettingsSection>
               <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
@@ -11177,12 +11340,12 @@ export default function App() {
               color-mix(in srgb, var(--app-gradient-b) 58%, rgb(var(--surface))),
               color-mix(in srgb, var(--app-gradient-c) 62%, rgb(var(--surface)))
             ) !important;
-          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, rgb(var(--surface))) !important;
+          border: 0 !important;
           box-shadow: 0 4px 14px rgba(15, 23, 42, 0.055) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .other-message-bubble {
-          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, rgb(var(--surface))) !important;
+          border-color: transparent !important;
           /* Received bubbles: a very light gray instead of white. */
           background: rgb(var(--bubble)) !important;
         }
@@ -11311,7 +11474,8 @@ export default function App() {
         }
 
         .elelany-lato .other-message-bubble {
-          border-color: var(--accent-50) !important;
+          /* No frame in the theme's color (Klasna, 2026-12-29). */
+          border-color: transparent !important;
           /* Received bubbles: a very light gray instead of white. */
           background-color: rgb(var(--bubble)) !important;
         }
@@ -11474,6 +11638,11 @@ export default function App() {
           }
         }
 
+        /* White on white: here only a gray frame tells the bubble from the ground. */
+        [data-palette="monochrome"] .elelany-lato .other-message-bubble {
+          border-color: rgb(var(--frame)) !important;
+        }
+
         /* On dark ground the mix with the surface would leave hardly any colour. */
         [data-theme="dark"] .elelany-lato .mine-message-bubble {
           background: var(--accent-100) !important;
@@ -11499,9 +11668,10 @@ export default function App() {
           the composer up too far. */}
       <div data-phone-view={settingsOpen ? "settings" : mobilePane} className="mx-auto flex h-[var(--screen-height)] max-w-7xl overflow-hidden rounded-none max-sm:pt-[env(safe-area-inset-top)] border-0 bg-ground [contain:layout] sm:h-[92vh] sm:shadow-2xl sm:rounded-[28px] sm:border sm:border-slate-100">
         <aside
+          ref={listPaneRef}
           className={`group/list relative shrink-0 overflow-hidden bg-ground md:flex ${
-            mobilePane === "list" ? "flex w-full max-md:!w-full" : "hidden"
-          }`}
+            mobilePane === "list" || panesSlide ? "flex w-full max-md:!w-full" : "hidden"
+          } ${panesSlide ? "pointer-events-none inset-x-0 bottom-0 top-0 max-md:!absolute max-sm:top-[env(safe-area-inset-top)]" : ""}`}
           style={{ width: `${sidebarWidth}px` }}
         >
           <div className="flex h-full w-full min-w-0 flex-col md:w-[390px] md:min-w-[390px]">
@@ -11853,7 +12023,7 @@ export default function App() {
               </div>
 
               <div
-                className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${listMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
+                className={`absolute inset-0 overflow-y-auto overflow-x-hidden pr-1 max-md:-inset-x-4 max-md:pb-[var(--below-tab-bar)] max-md:pl-4 max-md:pr-5 ${listMode === "chats" ? "opacity-100" : "pointer-events-none opacity-0"}`}
                 aria-hidden={listMode !== "chats"}
               >
               <>
@@ -11864,7 +12034,6 @@ export default function App() {
                       const active = !phoneLayout && activeConversation?.id === item.conversation.id;
                       const unreadCount = getChatUnreadCount(item);
                       const unread = unreadCount > 0;
-                      const manuallyUnread = isChatManuallyUnread(item.conversation.id);
                       const muted = mutedConversationIds.includes(item.conversation.id);
                       const lastAnimatedEmojiPreview = getAnimatedEmojiPreviewData(item.lastMessage?.body_html || "");
                       const lastStickerPreview = getStickerPreviewData(item.lastMessage?.body_html || "");
@@ -11879,86 +12048,92 @@ export default function App() {
                             setChatActionMenuId(item.conversation.id);
                           }}
                         >
-                          <button
-                            className={`relative flex w-full cursor-default items-center gap-3 rounded-2xl border border-transparent px-3 py-3 pr-11 text-left shadow-sm transition ${
-                              active
-                                ? "active-chat-row"
-                                : "bg-white hover:bg-slate-50"
-                            }`}
-                            onClick={() => {
-                              setChatActionMenuId(null);
-                              openConversation(item);
-                            }}
-                          >
-                            <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={item.isGroup ? undefined : isUserOnline(item.otherUser?.id)} showPresence={!item.isGroup} />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className={`active-chat-title truncate text-[16px] font-bold leading-[21px] ${unread ? "text-slate-950" : "text-slate-900"}`}>
-                                  {favoriteConversationIds.includes(item.conversation.id) ? "★ " : ""}{item.displayName}
+                          <ChatSwipe unread={unread} onToggle={() => toggleChatUnread(item)} onStart={() => setChatActionMenuId(null)}>
+                            <button
+                              className={`relative flex w-full cursor-default items-center gap-3 rounded-2xl border border-transparent px-3 py-3 pr-11 text-left shadow-sm transition ${
+                                active
+                                  ? "active-chat-row"
+                                  : "bg-white hover:bg-slate-50"
+                              }`}
+                              onClick={() => {
+                                setChatActionMenuId(null);
+                                openConversation(item);
+                              }}
+                            >
+                              <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={item.isGroup ? undefined : isUserOnline(item.otherUser?.id)} showPresence={!item.isGroup} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className={`active-chat-title truncate max-md:flex-1 text-[16px] font-bold leading-[21px] ${unread ? "text-slate-950" : "text-slate-900"}`}>
+                                    {favoriteConversationIds.includes(item.conversation.id) ? "★ " : ""}{item.displayName}
+                                  </div>
+                                  {unread ? (
+                                    <span
+                                      className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold leading-[17px] text-white"
+                                      style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "rgb(var(--slate-300))" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
+                                    >{unreadCount}</span>
+                                  ) : null}
+                                  {/* In the corner above the "⋯", which has a column of its own. */}
+                                  {item.lastMessage ? (
+                                    <span className={`-mr-8 shrink-0 text-[12px] leading-[21px] md:hidden ${unread ? "font-bold text-slate-600" : "text-slate-400"}`}>{shortTimeText(item.lastMessage.created_at)}</span>
+                                  ) : null}
                                 </div>
-                                {unread ? (
-                                  <span
-                                    className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold text-white"
-                                    style={{ backgroundColor: mutedConversationIds.includes(item.conversation.id) ? "rgb(var(--slate-300))" : UNREAD_BADGE_COLOR_VALUES[unreadBadgeColor] }}
-                                  >{unreadCount}</span>
-                                ) : null}
-                              </div>
-                              <div
-                                className={`active-chat-preview flex items-center overflow-hidden text-[15px] ${active ? "font-semibold text-slate-700" : unread ? "font-semibold text-slate-800" : "font-normal text-slate-500"}`}
-                                style={{ height: "2.8em" }}
-                              >
-                                {lastAnimatedEmojiPreview ? (
-                                    <span className="inline-flex items-center gap-2">
-                                      {muted ? <span>{t("Muted")} •</span> : null}
-                                      <img
-                                        src={lastAnimatedEmojiPreview.src}
-                                        alt={lastAnimatedEmojiPreview.alt}
-                                        className="h-7 w-7 rounded-lg object-contain"
-                                        loading="lazy"
-                                      />
-                                    </span>
-                                  ) : lastStickerPreview ? (
-                                    <span className="inline-flex items-center gap-2">
-                                      {muted ? <span>{t("Muted")} •</span> : null}
-                                      {lastStickerPreview.src ? (
+                                <div
+                                  className={`active-chat-preview flex items-center overflow-hidden text-[15px] ${active ? "font-semibold text-slate-700" : unread ? "font-semibold text-slate-800" : "font-normal text-slate-500"}`}
+                                  style={{ height: "2.8em" }}
+                                >
+                                  {lastAnimatedEmojiPreview ? (
+                                      <span className="inline-flex items-center gap-2">
+                                        {muted ? <span>{t("Muted")} •</span> : null}
                                         <img
-                                          src={lastStickerPreview.src}
-                                          alt={lastStickerPreview.alt}
-                                          className="h-8 w-8 rounded-lg object-contain"
+                                          src={lastAnimatedEmojiPreview.src}
+                                          alt={lastAnimatedEmojiPreview.alt}
+                                          className="h-7 w-7 rounded-lg object-contain"
                                           loading="lazy"
                                         />
-                                      ) : (
-                                        <span className="text-[24px] leading-none">{lastStickerPreview.emoji}</span>
-                                      )}
-                                    </span>
-                                  ) : (
-                                    <span
-                                      className="block overflow-hidden whitespace-pre-line break-words"
-                                      style={{ lineHeight: "1.4em", maxHeight: "2.8em" }}
-                                    >
-                                      <TwemojiText value={`${muted ? `${t("Muted")} • ` : ""}${item.lastMessage ? getMessagePreviewMultiline(item.lastMessage) : statusOf(item)}`} />
-                                    </span>
-                                  )}
+                                      </span>
+                                    ) : lastStickerPreview ? (
+                                      <span className="inline-flex items-center gap-2">
+                                        {muted ? <span>{t("Muted")} •</span> : null}
+                                        {lastStickerPreview.src ? (
+                                          <img
+                                            src={lastStickerPreview.src}
+                                            alt={lastStickerPreview.alt}
+                                            className="h-8 w-8 rounded-lg object-contain"
+                                            loading="lazy"
+                                          />
+                                        ) : (
+                                          <span className="text-[24px] leading-none">{lastStickerPreview.emoji}</span>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className="block overflow-hidden whitespace-pre-line break-words"
+                                        style={{ lineHeight: "1.4em", maxHeight: "2.8em" }}
+                                      >
+                                        <TwemojiText value={`${muted ? `${t("Muted")} • ` : ""}${item.lastMessage ? getMessagePreviewMultiline(item.lastMessage) : statusOf(item)}`} />
+                                      </span>
+                                    )}
+                                </div>
                               </div>
-                            </div>
-                          </button>
+                            </button>
 
-                          <button
-                            type="button"
-                            /* On the active chat the row is theme-coloured, so a gray
-                               "⋯" barely shows — use white there instead. */
-                            className={`absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-default items-center justify-center rounded-full text-[18px] font-bold transition ${
-                              active
-                                ? "text-white hover:bg-white/25 hover:text-white"
-                                : "text-slate-400 hover:bg-white hover:text-slate-700"
-                            } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100 touch:opacity-100"}`}
-                            onClick={() => setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id)}
-                            data-chat-menu
-                            title={t("Chat options")}
-                            aria-label={t("Chat options")}
-                          >
-                            ⋯
-                          </button>
+                            <button
+                              type="button"
+                              /* On the active chat the row is theme-coloured, so a gray
+                                 "⋯" barely shows — use white there instead. */
+                              className={`absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-default items-center justify-center rounded-full text-[18px] font-bold transition ${
+                                active
+                                  ? "text-white hover:bg-white/25 hover:text-white"
+                                  : "text-slate-400 hover:bg-white hover:text-slate-700"
+                              } ${chatActionMenuId === item.conversation.id ? "opacity-100" : "opacity-0 group-hover/chat:opacity-100 touch:opacity-100"}`}
+                              onClick={() => setChatActionMenuId((current) => current === item.conversation.id ? null : item.conversation.id)}
+                              data-chat-menu
+                              title={t("Chat options")}
+                              aria-label={t("Chat options")}
+                            >
+                              ⋯
+                            </button>
+                          </ChatSwipe>
 
                           {chatActionMenuId === item.conversation.id ? (
                             <div
@@ -11969,12 +12144,12 @@ export default function App() {
                                 type="button"
                                 className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium text-slate-700 transition hover:bg-slate-50"
                                 onClick={() => {
-                                  setUnreadMark(item.conversation.id, !manuallyUnread);
+                                  toggleChatUnread(item);
                                   setChatActionMenuId(null);
                                 }}
                               >
-                                <span>{manuallyUnread ? t("Mark as read") : t("Mark as unread")}</span>
-                                <span className="text-slate-400">{manuallyUnread ? <ChatMenuMiniIcon type="read" /> : <ChatMenuMiniIcon type="unread" />}</span>
+                                <span>{unread ? t("Mark as read") : t("Mark as unread")}</span>
+                                <span className="text-slate-400">{unread ? <ChatMenuMiniIcon type="read" /> : <ChatMenuMiniIcon type="unread" />}</span>
                               </button>
 
                               <button
@@ -12183,7 +12358,7 @@ export default function App() {
           />
         </aside>
 
-        <main className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" ? "flex" : "hidden"}`}>
+        <main ref={chatPaneRef} className={`relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:flex md:my-4 md:ml-1.5 md:mr-4 md:rounded-[22px] md:shadow-[0_6px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)] ${mobilePane === "chat" || panesSlide ? "flex" : "hidden"} ${panesSlide ? "z-40 max-md:shadow-[-8px_0_28px_rgba(15,23,42,0.14)]" : ""}`}>
           {/* Nothing selected: a clean prompt instead of an empty chat frame. */}
           {!activeConversation ? (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white px-8 text-center">
@@ -12204,7 +12379,7 @@ export default function App() {
                 <button
                   type="button"
                   className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
-                  onClick={showListPane}
+                  onClick={() => showListPane()}
                   aria-label={t("Back to chats")}
                   title={t("Back to chats")}
                 >
@@ -12523,6 +12698,7 @@ export default function App() {
             ref={messagesListRef}
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
+            onTouchStart={() => messagesScrollRef.current && reachTop(messagesScrollRef.current)}
             onClick={(event) => {
               // Ctrl/Cmd-click keeps its usual meaning: open outside the app.
               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -12542,7 +12718,7 @@ export default function App() {
                 {t("Drop photos or files here — upload starts immediately")}
               </div>
             ) : null}
-            <div className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
+            <div data-messages className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
               {activeConversation ? (
                 <>
                   <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400"><span className="chat-note">{activeIsGroup ? t("Group chat") : t("Private chat")}</span></div>
@@ -12556,7 +12732,7 @@ export default function App() {
                   ) : null}
 
                   {messageFlowLoading && messages.length === 0 ? (
-                    <div className="my-10 flex justify-center">
+                    <div className="elelany-if-it-takes-long my-10 flex justify-center">
                       <div className="rounded-2xl bg-slate-50 px-4 py-3 text-[15px] font-medium text-slate-500">
                         {t("Loading conversation…")}
                       </div>
@@ -12592,18 +12768,9 @@ export default function App() {
                         seenByOther={hasMessageBeenSeenByOther(message)}
                         seenComplete={isSeenComplete(message)}
                         seenLabel={getSeenLabel(message)}
-                        onReact={addReaction}
-                        onRemoveReaction={removeOwnReaction}
-                        onStartEdit={startEditingMessage}
-                        onDelete={deleteMessage}
-                        onAnswer={startAnswerMessage}
-                        onQuote={startQuoteMessage}
-                        onForward={startForwardMessage}
+                        inGroup={activeIsGroup}
                         reactionEmojis={reactionEmojis}
-                        onToggleReactionEmoji={toggleReactionEmoji}
-                        messageRef={(node) => {
-                          messageRefs.current[String(message.id)] = node;
-                        }}
+                        {...bubbleActions}
                         highlighted={String(highlightedMessageId) === String(message.id)}
                       />
                     </Fragment>
@@ -13414,7 +13581,11 @@ export default function App() {
                     spellCheck
                     suppressContentEditableWarning
                     onFocus={closePickerForKeyboard}
-                    onInput={syncEditorState}
+                    onInput={() => {
+                      const content = messagesEndRef.current?.parentElement;
+                      if (content) getReadyToSlide(content);
+                      syncEditorState();
+                    }}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
                     onKeyUp={(event) => {

@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type SyntheticEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type SyntheticEvent } from "react";
 import { isKeyboardUp, isTyping, keyboardCover, keyboardTop, makesRoomForKeyboard } from "./keyboardSpace";
 import { t, type TextKey } from "./language";
 import { PickerIcon } from "./pickerIcons";
+import { settleHeight, slidePicker } from "./pickerSlide";
 
 export type PickerTab = "emojis" | "stickers" | "animated";
 export type PickerItem = { id: string; label: string; src?: string; emoji?: string; search?: string };
@@ -51,23 +52,37 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
   }
   const shownTab = lastTab.current;
 
-  // The emojis get ready while nobody waits for them, so that the first opening is as smooth as the next.
+  // Emojis and stickers get ready while nobody waits for them, so that the first opening is as smooth as the next.
   const [, setReady] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       visited.current.add("emojis");
       setReady(true);
     }, 2500);
-    return () => window.clearTimeout(timer);
+    const next = window.setTimeout(() => {
+      visited.current.add("stickers");
+      setReady(false);
+    }, 3500);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(next);
+    };
   }, []);
 
   // It slides, unless the keyboard is on its way in or out: then it must be in its place at once.
   const [place, setPlace] = useState(() => ({ open, top: keyboardTop(), cover: keyboardCover(), slides: false }));
   if (open !== place.open) setPlace({ open, top: keyboardTop(), cover: keyboardCover(), slides: !isKeyboardUp() && !isTyping() });
-  useEffect(() => {
-    if (!place.slides) return;
-    const timer = window.setTimeout(() => setPlace({ ...place, slides: false }), 300);
-    return () => window.clearTimeout(timer);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // How far it has come: turned back on its way, it goes on from there.
+  const there = useRef(0);
+  useLayoutEffect(() => {
+    const rest = () => setPlace((now) => (now === place ? { ...place, slides: false } : now));
+    const stop = place.slides ? slidePicker(rootRef.current!, place.open, there.current, rest) : null;
+    if (stop) return () => void (there.current = stop());
+    // It has slid away already: in an iPhone's browser, where its height glides with the keyboard, that must not move it again.
+    if (!place.open && there.current < 1) settleHeight(rootRef.current!);
+    there.current = place.open ? 1 : 0;
+    if (place.slides) rest();
   }, [place]);
 
   useEffect(() => {
@@ -86,12 +101,15 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
 
   return (
     <div
+      ref={rootRef}
       className="phone-picker"
-      data-open={open || undefined}
+      // On its way out it still needs its height.
+      data-open={open || place.slides || undefined}
       data-slides={place.slides || undefined}
       style={{ "--keyboard-top": `${place.top}px`, "--keyboard-cover": `${place.cover}px` } as CSSProperties}
       onMouseDown={onMouseDown}
     >
+      <div className="phone-picker-home" />
       <div className="phone-picker-panel" aria-hidden={!open}>
         {TABS.filter(({ id }) => visited.current.has(id)).map(({ id }) => {
           const hidden = id !== shownTab;
@@ -153,6 +171,34 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
   );
 }
 
+/** Hundreds of pictures: drawn again only when they change. `waits`: they come from the internet, once they are in view. */
+const PickerGrid = memo(function PickerGrid({ section: { id, label, items, hint }, cell, picture, waits, renderEmoji }: {
+  section: PickerSection;
+  cell: number;
+  picture: string;
+  waits: boolean;
+  renderEmoji: Props["renderEmoji"];
+}) {
+  return (
+    <section data-section={id} aria-label={label}>
+      <h3 className="px-1.5 pb-1 pt-2.5 text-[12px] font-semibold text-slate-500">{label}</h3>
+      {items.length ? (
+        <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${cell}px, 1fr))` }}>
+          {items.map((item) => (
+            <button key={item.id} type="button" data-item={item.id} aria-label={item.label} className="flex items-center justify-center rounded-xl active:bg-shade/[0.07]" style={{ height: cell }}>
+              <span className={`pointer-events-none flex items-center justify-center text-[42px] leading-none ${picture}`}>
+                {item.src ? <img src={item.src} alt="" loading={waits ? "lazy" : "eager"} decoding={waits ? "async" : "sync"} draggable={false} className="h-full w-full object-contain" /> : renderEmoji(item.emoji || "")}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="px-1.5 pb-2 text-[14px] text-slate-400">{hint}</p>
+      )}
+    </section>
+  );
+});
+
 /** One tab: its sections one below the other, and above them an icon for each to jump there. */
 function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, onPick, onHold, onStopSearching }: {
   tab: PickerTab;
@@ -182,27 +228,8 @@ function PickerPage({ tab, hidden, sections, loading, searching, renderEmoji, on
     return [{ id: "results", label: t("Results"), items: found, hint: t("Nothing found.") }];
   }, [sections, words]);
 
-  // Hundreds of pictures: drawn again only when they change.
   const grids = useMemo(
-    () =>
-      shown.map(({ id, label, items, hint }) => (
-        <section key={id} data-section={id} aria-label={label}>
-          <h3 className="px-1.5 pb-1 pt-2.5 text-[12px] font-semibold text-slate-500">{label}</h3>
-          {items.length ? (
-            <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${cell}px, 1fr))` }}>
-              {items.map((item) => (
-                <button key={item.id} type="button" data-item={item.id} aria-label={item.label} className="flex items-center justify-center rounded-xl active:bg-shade/[0.07]" style={{ height: cell }}>
-                  <span className={`pointer-events-none flex items-center justify-center text-[42px] leading-none ${picture}`}>
-                    {item.src ? <img src={item.src} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain" /> : renderEmoji(item.emoji || "")}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="px-1.5 pb-2 text-[14px] text-slate-400">{hint}</p>
-          )}
-        </section>
-      )),
+    () => shown.map((section) => <PickerGrid key={section.id} section={section} cell={cell} picture={picture} waits={tab === "animated"} renderEmoji={renderEmoji} />),
     [shown, cell, picture, renderEmoji]
   );
 

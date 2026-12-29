@@ -146,8 +146,8 @@ export function callText(call: CallEntry): string {
 }
 
 /** 14:05 today, then "Yesterday", the weekday for a week, and the date after that. */
-export function callTimeText(startedAt: string, now = new Date()): string {
-  const date = new Date(startedAt);
+export function shortTimeText(at: string, now = new Date()): string {
+  const date = new Date(at);
   const midnight = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const daysAgo = Math.round((midnight(now) - midnight(date)) / 86_400_000);
   const two = (value: number) => String(value).padStart(2, "0");
