@@ -2,7 +2,7 @@ import XCTest
 
 /// Temporary: the ten updates of 2026-12-29 (1.1.73) on a simulated iPhone: swiping a chat in the list, and whether
 /// the messages stand where they stood once the emoji picker is away again.
-final class SwipeWalk: SettingsWalk {
+class SwipeWalk: SettingsWalk {
     struct Chat: Decodable {
         let name: String
         let time: String

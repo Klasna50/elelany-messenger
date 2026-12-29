@@ -255,7 +255,12 @@
     return {
       messages: [...list.querySelectorAll(".message-copy")].filter(inView).map((e) => Math.round(e.getBoundingClientRect().top * 10) / 10),
       reactions: list.querySelectorAll("[data-reactions] button").length,
-      stickers: ((here) => ({ shown: here.length, onTheirWay: here.filter((id) => id.startsWith("temp-")).length }))([...list.querySelectorAll("[data-message-id]")].filter((e) => e.querySelector("[data-sticker]")).map((e) => e.dataset.messageId)),
+      stickers: ((here) => {
+        const all = window.demoTest?.db.messages || [], conv = all.find((m) => here.includes(m.id) || document.querySelector(`.message-flow-surface [data-message-id="${m.id}"]`))?.conversation_id;
+        const mine = all.filter((m) => m.conversation_id === conv && m.sender_id === window.demoTest.ids.ME && /data-sticker/.test(m.body_html || "")).map((m) => m.id);
+        // By their names, not by their number: a chat that is still being loaded shows fewer older ones.
+        return { sent: mine.length, onTheirWay: here.filter((id) => id.startsWith("temp-")).length, twice: here.filter((id, i) => here.indexOf(id) !== i).length, missing: mine.filter((id) => !here.includes(id)).length };
+      })([...list.querySelectorAll("[data-message-id]")].filter((e) => e.querySelector("[data-sticker]")).map((e) => e.dataset.messageId)),
       sent: (window.demoTest?.db.messages || []).filter((m) => m.sender_id === window.demoTest.ids.ME && /data-sticker/.test(m.body_html || "")).length,
       background: list.hasAttribute("data-chat-background") ? `${c.backgroundSize} at ${c.backgroundPosition} from ${Math.round(from * 10) / 10}`.replace(/(\.\d)\d+/g, "$1") : "none",
       row: row && { emojis: row.childElementCount, high: row.offsetHeight, lines: new Set([...row.children].map((e) => e.offsetTop)).size, wide: row.clientWidth, all: row.scrollWidth, moved: Math.round(row.scrollLeft), fades: `${row.hasAttribute("data-more-before") ? "<" : ""}${row.hasAttribute("data-more-after") ? ">" : ""}` },
