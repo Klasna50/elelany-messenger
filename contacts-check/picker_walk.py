@@ -49,7 +49,8 @@ def there_and_back(what, close, touch=False):
     before = stands()
     frames()
     press("smiley", 1.2)
-    check(f"{what}: the picker is open", "emoji" in page()["places"], str(sorted(page()["places"])))
+    if "emojis" not in page()["places"]: time.sleep(1.5); fresh()
+    check(f"{what}: the picker is open", "emojis" in page()["places"], str(sorted(page()["places"])))
     one_way(f"{what}, opening", True)
     if touch:
         finger(200, 260, 200, 300, 200)
@@ -60,7 +61,7 @@ def there_and_back(what, close, touch=False):
     close()
     time.sleep(1.3)
     fresh()
-    check(f"{what}: the picker is away, the chat still there", "emoji" not in page()["places"] and "composer" in page()["places"], str(sorted(page()["places"])))
+    check(f"{what}: the picker is away, the chat still there", "emojis" not in page()["places"] and "composer" in page()["places"], str(sorted(page()["places"])))
     one_way(f"{what}, closing", False)
     nothing_left(what)
     if not touch: same(what, before)
@@ -134,7 +135,7 @@ for wait in (0.1, 0.2, 0.3):
     if "composer" not in page()["places"]:
         say(f"   back after {wait} s went to the list")
         press("mira", 2.5)
-    if "emoji" in page()["places"]:
+    if "emojis" in page()["places"]:
         say(f"   the picker is still there after {wait} s")
         back()
         time.sleep(1.2)

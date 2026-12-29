@@ -222,6 +222,8 @@
     emojis: () => document.querySelector(".phone-picker[data-open]") && button((label, text) => text === "Emojis"),
     sticker: () => [...document.querySelectorAll(".phone-picker[data-open] button[data-item]")].find((e) => e.querySelector("img") && isFree(e)),
   });
+  // Where the list of chats itself begins: what scrolls there.
+  const listTop = () => { let e = document.querySelector(".chat-swipe-action"); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e?.offsetParent ? Math.round(e.getBoundingClientRect().top) : undefined; };
   const edges = (e) => { if (!e?.getClientRects().length) return null; const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom].map((n) => Math.round(n * 10) / 10); };
   const rows = () => [...document.querySelectorAll(".active-chat-title")].filter((e) => e.offsetParent).map((title) => {
     const line = title.parentElement, row = title.closest("button"), moved = row.parentElement, action = moved.previousElementSibling;
@@ -464,7 +466,7 @@
       const e = find[name](), q = e?.getBoundingClientRect();
       if (q?.width && isFree(e)) places[name] = [q.left + q.width / 2 - v.left, q.top + q.height / 2 - v.top];
     }
-    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [], taps, view: views, connection: window.demoTest?.connection, news: news(), bars: bars(), calm: calm(), rows: rows(), messages: messages(), missing: missing(), waiting: waiting(), left: left(), marks: (window.demoTest?.db.chat_unread_marks || []).map((m) => `${window.demoTest.db.conversations.find((c) => c.id === m.conversation_id)?.title} ${m.unread}`), look: `${document.documentElement.dataset.theme} ${document.documentElement.dataset.palette || ""}` }));
+    post("/where", JSON.stringify({ site: "4173", time: Date.now(), places, height: v.height, page: innerHeight, ratio: devicePixelRatio, standalone: navigator.standalone === true, tapped: tapped || [], taps, view: views, connection: window.demoTest?.connection, news: news(), bars: bars(), calm: calm(), rows: rows(), messages: messages(), listtop: listTop(), missing: missing(), waiting: waiting(), left: left(), marks: (window.demoTest?.db.chat_unread_marks || []).map((m) => `${window.demoTest.db.conversations.find((c) => c.id === m.conversation_id)?.title} ${m.unread}`), look: `${document.documentElement.dataset.theme} ${document.documentElement.dataset.palette || ""}` }));
     fetch("http://localhost:4173/todo").then((r) => r.text()).then((text) => text && ask(text), () => {});
     if (lines.length) post("/diary", lines.splice(0).join("\n"));
   };

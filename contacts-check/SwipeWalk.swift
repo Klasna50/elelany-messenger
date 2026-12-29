@@ -18,6 +18,7 @@ final class SwipeWalk: SettingsWalk {
         let left: String
         let missing: Int
         let waiting: [String: Int]
+        let listtop: CGFloat?
     }
 
     func more() -> More? {
@@ -31,12 +32,21 @@ final class SwipeWalk: SettingsWalk {
 
     func chat(_ name: String) -> Chat? { more()?.rows.first { $0.name == name } }
 
+    /// Where the chats begin, below their three tabs.
+    func listTop() -> CGFloat { more()?.listtop ?? 440 }
+
+    func toTop() {
+        let top = listTop()
+        for _ in 0..<2 { at(200, top + 60).press(forDuration: 0.03, thenDragTo: at(200, top + 260), withVelocity: .fast, thenHoldForDuration: 0); sleep(1) }
+    }
+
     /// Scrolls the list until the chat lies clear of the menu bar, as a person does.
     func intoView(_ name: String) -> [CGFloat]? {
         for _ in 0..<8 {
             guard let row = chat(name)?.row, let page = page() else { break }
-            if row[1] >= 100, row[3] <= (page.bars.barfrom ?? page.height - 110) - 4 { return row }
-            at(330, 420).press(forDuration: 0.03, thenDragTo: at(330, 420 + (row[1] < 100 ? 200 : -200)), withVelocity: 500, thenHoldForDuration: 0.1)
+            let top = listTop()
+            if row[1] >= top - 2, row[3] <= (page.bars.barfrom ?? page.height - 110) - 4 { return row }
+            at(330, row[1] < top ? top + 60 : 640).press(forDuration: 0.03, thenDragTo: at(330, row[1] < top ? top + 220 : 480), withVelocity: 500, thenHoldForDuration: 0.1)
             sleep(1)
         }
         check("\(name) can be reached in the list", false, "\(page()?.view ?? "") \(String(describing: chat(name)))")
@@ -90,9 +100,9 @@ final class SwipeWalk: SettingsWalk {
     func thereAndBack(_ what: String) {
         let before = stands()
         press("smiley", rest: 2)
-        check("\(what): the picker is open", page()?.places["emoji"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+        check("\(what): the picker is open", page()?.places["emojis"] != nil, "\(page()?.places.keys.sorted() ?? [])")
         beside()
-        check("\(what): the picker is away, the chat still there", page()?.places["emoji"] == nil && page()?.places["composer"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+        check("\(what): the picker is away, the chat still there", page()?.places["emojis"] == nil && page()?.places["composer"] != nil, "\(page()?.places.keys.sorted() ?? [])")
         nothingLeft(what)
         same(what, before)
     }
@@ -152,14 +162,12 @@ final class SwipeWalk: SettingsWalk {
         swipe("Ada", 100, from: 0.02)
         say("   a swipe that begins at the very left: \(String(describing: chat("Ada")?.at)) \(page()?.view ?? "")")
         if (chat("Ada")?.at ?? 0) > 0 { press("rowada") }
-        at(200, 350).press(forDuration: 0.03, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
-        sleep(2)
+        toTop()
         let was = intoView("Weekend trip")?[1] ?? 0
         swipe("Weekend trip", 14, 500, from: 0.5, down: -170)
         let now = more()?.rows ?? []
         check("the list still scrolls", (now.first { $0.name == "Weekend trip" }?.row?[1] ?? was) < was - 60 && now.allSatisfy { $0.at == 0 }, "\(was) then \(String(describing: now.first { $0.name == "Weekend trip" }?.row))")
-        at(200, 350).press(forDuration: 0.03, thenDragTo: at(200, 700), withVelocity: .fast, thenHoldForDuration: 0)
-        sleep(2)
+        toTop()
 
         // A long press must neither move the row nor bring up the phone's own menu.
         if let row = intoView("Ada") {
@@ -170,6 +178,7 @@ final class SwipeWalk: SettingsWalk {
             if page()?.view.hasPrefix("chat") == true { press("back") }
         }
 
+        toTop()
         press("mira", rest: 3)
         sees("the chat is open", "Mira")
         nothingLeft("open")
@@ -207,6 +216,7 @@ final class SwipeWalk: SettingsWalk {
         if (chat("Ada")?.at ?? 0) > 0 { press("rowada") }
 
         for name in ["Tom", "Weekend trip"] {
+            _ = intoView(name)
             press(name == "Tom" ? "rowtom" : "rowweekend", rest: 3)
             shot("other-\(name.prefix(3))")
             thereAndBack(name)

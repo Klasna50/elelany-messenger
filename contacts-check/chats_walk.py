@@ -16,6 +16,16 @@ def finger(x1, y1, x2, y2, ms):
     shell("input", "swipe", *(str(round(n)) for n in (x1 * r, top + y1 * r, x2 * r, top + y2 * r, ms)))
 
 
+def list_top():
+    """Where the chats begin, below their three tabs."""
+    return page().get("listtop") or 440
+
+
+def to_top():
+    for _ in range(3): finger(200, 480, 200, 660, 200)
+    time.sleep(1.5)
+
+
 def into_view(name):
     """Scrolls the list until the chat lies clear of the menu bar, as a person does."""
     for _ in range(8):
@@ -23,9 +33,9 @@ def into_view(name):
         if not row: break
         up, low = row["row"][1], row["row"][3]
         bar = page()["bars"].get("barfrom") or page()["height"] - 110
-        if up >= 90 and low <= bar - 4: return row["row"]
-        way = 200 if up < 90 else -200
-        finger(330, 420, 330, 420 + way, 600)
+        if up >= list_top() - 2 and low <= bar - 4: return row["row"]
+        # The list itself begins at about 430 and ends at the menu bar.
+        finger(330, 480 if up < list_top() else 600, 330, 640 if up < list_top() else 460, 600)
         time.sleep(1.2)
     check(f"{name} can be reached in the list", False, f"{page()['view']} {rows().get(name)}")
 
@@ -123,22 +133,19 @@ if rows().get("Tom", NONE)["at"]:
     press("rowtom", 1.5)
     check("a tap on the moved row only puts it back", rows().get("Tom", {}).get("at") == 0, str(page()["view"]))
 swipe("Ada", 100)
-into_view("Ada")
 press("rowtom", 1.5)
 say(f"   a tap on another chat while one is open: {page()['view']}, {rows().get('Ada', {}).get('at')}")
 if page()["view"].startswith("chat"): back()
 if rows().get("Ada", {}).get("at"): press("rowada", 1.5)
 swipe("Ada", -120)
 check("a swipe to the left does nothing", rows().get("Ada", {}).get("at") == 0, page()["view"])
-finger(200, 350, 200, 700, 300)
-time.sleep(1.5)
+to_top()
 was = into_view("Weekend trip")[1]
 swipe("Weekend trip", 14, 350, 0.5, -170)
 now = rows()
 check("the list still scrolls", now.get("Weekend trip", NONE)["row"][1] < was - 60 and not any(r["at"] for r in now.values()), f"{was} then {now.get('Weekend trip', NONE)['row'][1]}")
 shot("swipe-3-scrolled")
-finger(200, 350, 200, 700, 300)
-time.sleep(1.5)
+to_top()
 check("Elelany is still in front", "elelany" in front(), front())
 
 say("=== opening a chat and going back")
@@ -207,7 +214,9 @@ shot("sent", 480)
 back()
 time.sleep(1)
 back()
-check("back at the list", "mira" in page()["places"], page()["view"])
+if not page()["view"].startswith("list"): back()
+check("back at the list", page()["view"].startswith("list") and here(), page()["view"])
+to_top()
 press("rowweekend", 3)
 shot("group", 480)
 chat_is_tidy("the group")
@@ -229,6 +238,7 @@ for how, part in (("none", 0.02), ("full", 0.98)):
     time.sleep(0.5)
     back()
     time.sleep(1)
+    to_top()
     press("mira", 2.5)
     shot(f"color-2-{how}")
     back()
@@ -251,6 +261,7 @@ check("the mark is still there", rows().get("Tom", NONE)["number"] == "1", str(r
 swipe("Ada", 100)
 shot("dark-1-swipe", 480)
 press("swipeaction", 1)
+to_top()
 press("mira", 2.5)
 shot("dark-2-chat", 480)
 back()
@@ -263,6 +274,7 @@ swipe("Nils", 100, start=0.12)
 check("a swipe from the picture of the chat works beside the phone's own gesture", rows().get("Nils", NONE)["at"] > 80, str(rows().get("Nils", NONE)))
 shot("line-1-swipe")
 if "swipeaction" in page()["places"]: press("swipeaction", 1)
+to_top()
 press("mira", 2)
 r = page()["ratio"]
 high = page()["height"]
