@@ -353,6 +353,12 @@ body {
   -webkit-touch-callout: none;
 }
 
+/* As high as the closed picker, for pickerSlide.ts to measure. */
+.phone-picker-home {
+  position: absolute;
+  height: var(--home-bar);
+}
+
 .phone-picker input {
   user-select: text;
   -webkit-user-select: text;
@@ -405,7 +411,6 @@ body {
   padding-bottom: var(--picker-tabs-gap);
 }
 
-.phone-picker[data-slides],
 :root[data-makes-room] .phone-picker:not([data-open]) {
   transition: height 0.22s ease-out;
 }
@@ -428,10 +433,6 @@ body {
 /* Otherwise a finger at the end of the chat would pull the whole page along. */
 :root[data-makes-room] .message-flow-surface {
   overscroll-behavior-y: contain;
-}
-
-.phone-picker[data-slides]:not([data-open]) > .phone-picker-panel {
-  transition: opacity 0.22s ease-in, visibility 0s 0.22s;
 }
 
 /* Boxes that are part of a message. Their light colours are saved with it, so the dark ones have to win here. */

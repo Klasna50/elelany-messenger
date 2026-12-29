@@ -99,7 +99,7 @@ export function ChatSwipe({ unread, onToggle, onStart, children }: { unread: boo
       <button
         ref={buttonRef}
         type="button"
-        className="chat-swipe-action absolute inset-0 flex items-center rounded-2xl text-white"
+        className="chat-swipe-action absolute inset-px flex items-center rounded-2xl text-white"
         tabIndex={open ? 0 : -1}
         aria-hidden={!open}
         aria-label={saysRead ? t("Mark as read") : t("Mark as unread")}

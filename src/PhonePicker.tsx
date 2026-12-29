@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { isKeyboardUp, isTyping, keyboardCover, keyboardTop, makesRoomForKeyboard } from "./keyboardSpace";
 import { t, type TextKey } from "./language";
 import { PickerIcon } from "./pickerIcons";
+import { settleHeight, slidePicker } from "./pickerSlide";
 
 export type PickerTab = "emojis" | "stickers" | "animated";
 export type PickerItem = { id: string; label: string; src?: string; emoji?: string; search?: string };
@@ -71,10 +72,17 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
   // It slides, unless the keyboard is on its way in or out: then it must be in its place at once.
   const [place, setPlace] = useState(() => ({ open, top: keyboardTop(), cover: keyboardCover(), slides: false }));
   if (open !== place.open) setPlace({ open, top: keyboardTop(), cover: keyboardCover(), slides: !isKeyboardUp() && !isTyping() });
-  useEffect(() => {
-    if (!place.slides) return;
-    const timer = window.setTimeout(() => setPlace({ ...place, slides: false }), 300);
-    return () => window.clearTimeout(timer);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // How far it has come: turned back on its way, it goes on from there.
+  const there = useRef(0);
+  useLayoutEffect(() => {
+    const rest = () => setPlace((now) => (now === place ? { ...place, slides: false } : now));
+    const stop = place.slides ? slidePicker(rootRef.current!, place.open, there.current, rest) : null;
+    if (stop) return () => void (there.current = stop());
+    // It has slid away already: in an iPhone's browser, where its height glides with the keyboard, that must not move it again.
+    if (!place.open && there.current < 1) settleHeight(rootRef.current!);
+    there.current = place.open ? 1 : 0;
+    if (place.slides) rest();
   }, [place]);
 
   useEffect(() => {
@@ -93,12 +101,15 @@ export function PhonePicker({ tab, sections, loading, packManager, renderEmoji, 
 
   return (
     <div
+      ref={rootRef}
       className="phone-picker"
-      data-open={open || undefined}
+      // On its way out it still needs its height.
+      data-open={open || place.slides || undefined}
       data-slides={place.slides || undefined}
       style={{ "--keyboard-top": `${place.top}px`, "--keyboard-cover": `${place.cover}px` } as CSSProperties}
       onMouseDown={onMouseDown}
     >
+      <div className="phone-picker-home" />
       <div className="phone-picker-panel" aria-hidden={!open}>
         {TABS.filter(({ id }) => visited.current.has(id)).map(({ id }) => {
           const hidden = id !== shownTab;

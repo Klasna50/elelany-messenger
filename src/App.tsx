@@ -45,6 +45,7 @@ import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMa
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { usePaneSlide } from "./paneSlide";
 import { smallSticker } from "./smallStickers";
+import { letDown, reachTop } from "./pickerSlide";
 import { ChatSwipe } from "./ChatSwipe";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -5817,6 +5818,8 @@ export default function App() {
     messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
     const { scrollHeight, scrollTop, clientHeight } = messagesScrollRef.current;
     leftAtEndRef.current[activeConversation.id] = scrollHeight - scrollTop - clientHeight < 60;
+    const list = messagesScrollRef.current;
+    if (phoneLayout && list.scrollTop < 300) void newestRef.current?.atRest().then(() => reachTop(list));
     // Without a mouse wheel, older messages load when scrolling gets near them.
     if (phoneLayout && messagesScrollRef.current.scrollTop < messagesScrollRef.current.clientHeight * 5) void loadOlderMessages(activeConversation.id);
   };
@@ -6411,6 +6414,8 @@ export default function App() {
     if (initialScrollTargetRef.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [composerHeight]);
+
+  useLayoutEffect(() => letDown(messagesScrollRef.current), [activeConversation?.id]);
 
   useEffect(() => {
     const list = messagesScrollRef.current;
@@ -12693,6 +12698,7 @@ export default function App() {
             ref={messagesListRef}
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
+            onTouchStart={() => messagesScrollRef.current && reachTop(messagesScrollRef.current)}
             onClick={(event) => {
               // Ctrl/Cmd-click keeps its usual meaning: open outside the app.
               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -12712,7 +12718,7 @@ export default function App() {
                 {t("Drop photos or files here — upload starts immediately")}
               </div>
             ) : null}
-            <div className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
+            <div data-messages className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
               {activeConversation ? (
                 <>
                   <div className="mb-3 text-center text-[17px] font-medium uppercase tracking-[0.2em] text-slate-400"><span className="chat-note">{activeIsGroup ? t("Group chat") : t("Private chat")}</span></div>
