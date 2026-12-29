@@ -1,0 +1,211 @@
+name: Try the Contacts page on phones
+
+# Temporary, not for merging: made-up chats on simulated phones.
+on:
+  workflow_dispatch:
+    inputs:
+      phones:
+        description: "all, android or iphone. With iphone the app's shell comes from the run in app"
+        default: all
+      androids:
+        description: "The Android phones: system, browser (whose web view, its own if left out) and walk"
+        default: '[{ "system": 36, "browser": 37.2, "walk": "news" }, { "system": 34, "walk": "news" }, { "system": 36, "browser": 37.2, "walk": "contacts" }]'
+      app:
+        description: "Number of the run that has built the iPhone app"
+      phone:
+        description: "The iPhone that gets the app right after it was built"
+        default: SE
+      walks:
+        description: "What is walked there"
+        default: "NewsWalk/testFilms NewsWalk/testNews ContactsWalk/testContacts"
+      old:
+        description: "yes: the app as it is on main"
+        default: "no"
+      iphones:
+        description: "The iPhones. More to say: system, such as iOS-18"
+        default: |
+          [{ "machine": "macos-26", "phone": "iPhone (16 Pro|17|17 Pro)", "walks": "NewsWalk/testFilms NewsWalk/testNews" }]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  # Which web views do the systems without Google bring along, and for which phones are they made?
+  look:
+    if: inputs.phones == 'look'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["36.1", "37.0", "37.1", "37.2"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: What there is
+        if: matrix.system == '37.2'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2> /dev/null | grep -oE "system-images;android-[0-9.]+;[a-z0-9_]+;x86(_64)?" | grep -vE "wear|tv|tablet|auto|xr|glass|desktop" | sort -u
+          curl -s "https://android.googlesource.com/platform/external/chromium-webview/+log/refs/heads/main?format=JSON" | tail -n +2 | grep '"message"' | cut -c1-200 | head -8 || true
+          for place in "https://gitlab.com/api/v4/projects/LineageOS%2Fandroid%2Fandroid_external_chromium-webview_prebuilt_x86_64/repository/commits?per_page=3" "https://gitlab.com/api/v4/projects/LineageOS%2Fandroid%2Fandroid_external_chromium-webview_prebuilt_x86_64"; do curl -s "$place" | cut -c1-900; echo; done
+      - run: bash contacts-check/webview.sh take ${{ matrix.system }}
+        env: { KIND: default }
+      - run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          for f in /tmp/webview/*.apk; do echo "== $f"; "$aapt" dump badging "$f" | grep -E "^package|sdkVersion|targetSdk|native-code|alt-native" ; ls -la "$f"; done
+
+  android-app:
+    if: inputs.phones == 'all' || inputs.phones == 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          if [ "${{ inputs.old }}" = yes ]; then git fetch -q --depth 1 origin main; git rm -rq src android/app/src/main/java; git checkout FETCH_HEAD -- src android/app/src/main/java capacitor.config.json; git log -1 --format=%h FETCH_HEAD; ls src | head -5; fi
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          cp contacts-check/watch.js dist/watch.js
+          sed -i 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          npx cap sync android
+          python3 contacts-check/look_log.py
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+          (cd android && ./gradlew assembleRelease --no-daemon -q)
+          bash contacts-check/sign.sh android/app/build/outputs/apk/release/app-release-unsigned.apk app.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: contacts-check-apk, path: app.apk, retention-days: 1 }
+      # Films without a picture get one on the phone that shows them. For that the storage has to let other addresses read.
+      - name: What the real storage allows, asked for a file that does not exist
+        env:
+          STORAGE: ${{ secrets.VITE_SUPABASE_URL }}
+        run: |
+          for from in capacitor://localhost https://localhost https://elelany-messenger.netlify.app; do
+            echo "from $from"
+            curl -s -o /dev/null -D - -H "Origin: $from" -H "Range: bytes=0-1" "$STORAGE/storage/v1/object/public/chat-uploads/none/none.mp4" | tr -d '\r' | grep -iE "^HTTP|^access-control" || true
+          done
+
+  android:
+    needs: android-app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.androids) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: contacts-check-apk }
+      - name: Take the web view of a newer phone
+        if: matrix.browser
+        env: { KIND: "${{ matrix.kind }}" }
+        run: bash contacts-check/webview.sh take ${{ matrix.browser }}
+      - name: Start the simulated phone
+        env: { KIND: "${{ matrix.kind }}" }
+        run: bash contacts-check/phone.sh ${{ matrix.system }}
+      - name: Give it the newer web view
+        if: matrix.browser
+        run: bash contacts-check/webview.sh give
+      - name: Walk
+        timeout-minutes: 25
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          nohup node contacts-check/serve.mjs > /tmp/serve.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for n in 1 2 3 4 5; do "$adb" install app.apk && break; sleep 4; done
+          python3 -u contacts-check/${{ matrix.walk }}_walk.py "$adb" a${{ matrix.system }}
+      - name: What the phone wrote down
+        if: always()
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" logcat -b crash -d | cut -c1-260 | tail -40 || true
+          grep -E "ERROR|REJECTED|VIEW|ASKED" /tmp/diary.log | cut -c1-300 | tail -80 || true
+          [ "${{ matrix.walk }}" = bars ] || [ "${{ matrix.walk }}" = keys ] && grep -E "BEGIN|STATE|PAGE|seen .*room" /tmp/diary.log | cut -c1-190 | head -700 || true
+          [ "${{ matrix.walk }}" = edit ] && grep -E "BEGIN|TAP|VIEW|focus|seen .*chat" /tmp/diary.log | cut -c1-230 | head -500 || true
+          [ "${{ matrix.walk }}" = chats ] && grep -E "BEGIN|TAP|VIEW|SLIDE|ASKED" /tmp/diary.log | cut -c1-170 | head -1500 || true
+          for f in /tmp/shots/*.jpg; do echo "SCREEN $(basename "$f" .jpg) $(base64 -w0 "$f")"; done
+          for f in /tmp/shots/*.mp4; do [ -f "$f" ] && base64 -w 50000 "$f" | sed "s/^/PIECE $(basename "$f") /"; done || true
+
+  # Builds the iPhone's app, and walks through it on the smallest iPhone.
+  iphone-app:
+    if: inputs.phones == 'all' || inputs.phones == 'iphone-app'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    env: { PHONE_NAME: "${{ inputs.phone }}", WALKS: "${{ inputs.walks }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          set -o pipefail
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          cp contacts-check/watch.js dist/watch.js
+          sed -i '' 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          npx cap sync ios
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/App/App/Info.plist
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+          tar -czf app.tgz -C build-ios/Build/Products/Debug-iphonesimulator App.app
+          cp -R build-ios/Build/Products/Debug-iphonesimulator/App.app App.app
+      - uses: actions/upload-artifact@v4
+        with: { name: contacts-check-app, path: app.tgz, retention-days: 1 }
+      - name: Build the walk
+        run: bash contacts-check/iphone.sh build
+      - name: Start the simulated iPhone
+        timeout-minutes: 12
+        run: bash contacts-check/iphone.sh start
+      - name: Walk
+        timeout-minutes: 28
+        run: bash contacts-check/iphone.sh walk
+      - name: Print the pictures
+        if: always()
+        run: bash contacts-check/iphone.sh print
+
+  iphone:
+    if: inputs.phones == 'iphone'
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.iphones) }}
+    env: { PHONE_NAME: "${{ matrix.phone }}", SYSTEM: "${{ matrix.system }}", WALKS: "${{ matrix.walks }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@v4
+        with:
+          name: contacts-check-app
+          run-id: ${{ inputs.app }}
+          github-token: ${{ github.token }}
+      - name: Put today's pages into the app
+        run: |
+          tar -xzf app.tgz
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npm ci --silent --no-audit --no-fund
+          npx vite build --logLevel error
+          cp contacts-check/watch.js dist/watch.js
+          sed -i '' 's#<head>#<head><script src="/watch.js"></script>#' dist/index.html
+          rsync -a --delete --exclude cordova.js --exclude cordova_plugins.js dist/ App.app/public/
+      - name: Build the walk
+        run: bash contacts-check/iphone.sh build
+      - name: Start the simulated iPhone
+        timeout-minutes: 12
+        run: bash contacts-check/iphone.sh start
+      - name: Walk
+        timeout-minutes: 20
+        run: bash contacts-check/iphone.sh walk
+      - name: Print the pictures
+        if: always()
+        run: bash contacts-check/iphone.sh print
