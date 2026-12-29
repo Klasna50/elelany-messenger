@@ -3,7 +3,7 @@ import { useDark } from "./appearance";
 import { darkTint } from "./darkColors";
 import { drawingImage, type Drawing } from "./chatDoodles";
 import type { TextKey } from "./language";
-import { shrinkImage } from "./shrinkImage";
+import { ownCopy, shrinkImage } from "./shrinkImage";
 
 // What lies behind the messages: nothing, one of the app's own drawings, or a photo of one's own.
 // Like the theme it belongs to the device. The photo never leaves it.
@@ -104,7 +104,7 @@ async function openPhoto(file: Blob): Promise<Photo> {
 }
 
 export async function chooseOwnPhoto(file: File): Promise<void> {
-  const small = await shrinkImage(file, { maxSide: 2048, types: ["image/jpeg", "image/png", "image/webp"], minBytes: 500 * 1024 });
+  const small = await shrinkImage(await ownCopy(file), { maxSide: 2048, types: ["image/jpeg", "image/png", "image/webp"], minBytes: 0 });
   const photo = await openPhoto(small);
   const before = current.photo;
   change({ photo });
