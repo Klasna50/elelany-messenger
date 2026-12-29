@@ -55,6 +55,29 @@ export function darkThemeStyle(style: CSSProperties): CSSProperties {
   } as CSSProperties;
 }
 
+/**
+ * The theme's colours with less (below 1) or more (up to 2) colour in them. Less mixes each with the gray that is
+ * as bright. Most are as full as they get at their brightness, so more also brings them nearer to the middle.
+ */
+export function saturateThemeStyle(style: CSSProperties, amount: number): CSSProperties {
+  if (amount === 1) return style;
+  return Object.fromEntries(
+    Object.entries(style).map(([name, color]) => {
+      const hsl = parse(String(color));
+      if (!hsl) return [name, color];
+      if (amount < 1) {
+        const [r, g, b] = [1, 3, 5].map((start) => parseInt(String(pen!.fillStyle).slice(start, start + 2), 16));
+        const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return [name, `rgb(${[r, g, b].map((part) => Math.round(gray + (part - gray) * amount)).join(" ")})`];
+      }
+      const more = amount - 1;
+      // Words have to stay readable, and tints must not turn into full colours.
+      const nearer = name === "--accent-700" ? 0 : /-(300|400|500)$/.test(name) ? 0.55 : 0.2;
+      return [name, css({ h: hsl.h, s: hsl.s ? hsl.s + (1 - hsl.s) * more * 0.6 : 0, l: hsl.l + (0.5 - hsl.l) * more * nearer })];
+    })
+  ) as CSSProperties;
+}
+
 /** Words in a dark colour, made light enough to be read on a dark bubble. */
 export function readableOnDark(color: string): string {
   const hsl = parse(color);

@@ -8,7 +8,7 @@ import { APPEARANCES, AppearanceSetting } from "./AppearanceSetting";
 import { ChatBackgroundSetting, LookPreview } from "./ChatBackgroundSetting";
 import { useAppearance, useDark } from "./appearance";
 import { useBackgroundOf } from "./chatBackground";
-import { darkThemeStyle, darkTint, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
+import { darkThemeStyle, darkTint, saturateThemeStyle, isPaleGray, messageColorsOnDark, readableOnDark } from "./darkColors";
 import { LanguageSetting } from "./LanguageSetting";
 import { isPhoneApp, onPhoneLayout, onTouchScreen, phoneUpdatesText, publicAppUrl, usePhoneLayout } from "./platform";
 import { leaveNewest, usePressOutside } from "./pressOutside";
@@ -718,6 +718,9 @@ const ACCENT_VARS: Record<AccentTheme, React.CSSProperties> = {
   turquoise: makeAccentVars("#f0fdfa", "#ccfbf1", "#99f6e4", "#5eead4", "#2dd4bf", "#0d9488", "#115e59", "#f0fdfa", "#ecfeff"),
   burgundy: makeAccentVars("#fdf2f4", "#fce7ea", "#f9d0d8", "#f2a3b3", "#e11d48", "#9f1239", "#881337", "#fdf2f4", "#fff1f2"),
 };
+
+/** In percent; 100 are the colors as they were made. */
+const MAX_COLOR_SATURATION = 200;
 
 /** The theme "Monochrome" has no color at all, whatever was chosen for the others. */
 const MONOCHROME_VARS = makeAccentVars("#c8c8c8", "#ebebeb", "#d4d4d4", "#a3a3a3", "#404040", "#262626", "#171717", "#f3f3f3", "#f3f3f3");
@@ -2843,6 +2846,10 @@ export default function App() {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [accentTheme, setAccentTheme] = useState<AccentTheme>("peach");
   const [accentEffect, setAccentEffect] = useState<AccentEffect>("plain");
+  const [colorSaturation, setColorSaturation] = useState(() => {
+    const saved = Number(window.localStorage.getItem("elelany-color-saturation") ?? 100);
+    return saved >= 0 && saved <= MAX_COLOR_SATURATION ? saved : 100;
+  });
   const [uiTextSize, setUiTextSize] = useState<UiTextSize>("normal");
   const [richTextIconSize, setRichTextIconSize] = useState<RichTextIconSize>("normal");
   const [richTextToolbarMode, setRichTextToolbarMode] = useState<RichTextToolbarMode>("all");
@@ -3243,7 +3250,11 @@ export default function App() {
   const dark = useDark();
   const monochrome = appearance === "monochrome";
   const lightThemeStyle = monochrome ? MONOCHROME_VARS : { ...ACCENT_VARS[accentTheme], ...(ACCENT_EFFECTS.find((effect) => effect.id === accentEffect)?.vars || {}) } as React.CSSProperties;
-  const themeStyle = dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle;
+  const themeStyle = useMemo(
+    () => saturateThemeStyle(dark ? darkThemeStyle(lightThemeStyle) : lightThemeStyle, monochrome ? 1 : colorSaturation / 100),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dark, monochrome, accentTheme, accentEffect, colorSaturation]
+  );
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
@@ -3790,6 +3801,10 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem("elelany-accent-effect", accentEffect);
   }, [accentEffect]);
+
+  useEffect(() => {
+    window.localStorage.setItem("elelany-color-saturation", String(colorSaturation));
+  }, [colorSaturation]);
 
 
   useEffect(() => {
@@ -10293,7 +10308,7 @@ export default function App() {
       id: "appearance",
       label: t("Appearance"),
       value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
-      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color style"), t("Text size")],
+      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color saturation"), t("Color style"), t("Text size")],
       content: (
         <>
           <AppearanceSetting />
@@ -10316,6 +10331,24 @@ export default function App() {
                       />
                     </button>
                   ))}
+                </div>
+              </SettingsSection>
+              <SettingsSection title={t("Color saturation")} value={`${colorSaturation} %`}>
+                <div className="flex items-center gap-4 p-4">
+                  <input
+                    type="range"
+                    className="settings-slider min-w-0 flex-1"
+                    aria-label={t("Color saturation")}
+                    min={0}
+                    max={MAX_COLOR_SATURATION}
+                    step={10}
+                    value={colorSaturation}
+                    onChange={(event) => setColorSaturation(Number(event.target.value))}
+                  />
+                  {/* Keeps its place, or the slider would change its length under the finger. */}
+                  <span className={colorSaturation === 100 ? "invisible" : ""}>
+                    <SettingsButton onClick={() => setColorSaturation(100)}>{t("Reset")}</SettingsButton>
+                  </span>
                 </div>
               </SettingsSection>
               <SettingsSection title={t("Color style")} value={t(ACCENT_EFFECTS.find(({ id }) => id === accentEffect)!.label)}>
@@ -11177,12 +11210,12 @@ export default function App() {
               color-mix(in srgb, var(--app-gradient-b) 58%, rgb(var(--surface))),
               color-mix(in srgb, var(--app-gradient-c) 62%, rgb(var(--surface)))
             ) !important;
-          border: 1px solid color-mix(in srgb, var(--app-gradient-b) 34%, rgb(var(--surface))) !important;
+          border: 0 !important;
           box-shadow: 0 4px 14px rgba(15, 23, 42, 0.055) !important;
         }
 
         .elelany-lato:not(.accent-effect-plain) .other-message-bubble {
-          border-color: color-mix(in srgb, var(--app-gradient-b) 30%, rgb(var(--surface))) !important;
+          border-color: transparent !important;
           /* Received bubbles: a very light gray instead of white. */
           background: rgb(var(--bubble)) !important;
         }
@@ -11311,7 +11344,8 @@ export default function App() {
         }
 
         .elelany-lato .other-message-bubble {
-          border-color: var(--accent-50) !important;
+          /* No frame in the theme's color (Klasna, 2026-12-29). */
+          border-color: transparent !important;
           /* Received bubbles: a very light gray instead of white. */
           background-color: rgb(var(--bubble)) !important;
         }
@@ -11472,6 +11506,11 @@ export default function App() {
             transform: scale(1.025);
             filter: brightness(1.06);
           }
+        }
+
+        /* White on white: here only a gray frame tells the bubble from the ground. */
+        [data-palette="monochrome"] .elelany-lato .other-message-bubble {
+          border-color: rgb(var(--frame)) !important;
         }
 
         /* On dark ground the mix with the surface would leave hardly any colour. */
