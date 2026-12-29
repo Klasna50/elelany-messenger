@@ -4,6 +4,7 @@ import type { Words } from "../language";
 const words: Words = {
   Recent: "Recenti",
   Unread: "Non letti",
+  Read: "Letto",
   "Unread first": "Prima i non letti",
   "A–Z": "A–Z",
   Groups: "Gruppi",

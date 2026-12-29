@@ -86,11 +86,11 @@ export default defineConfig({
           {
             // Sticker images: cache the first time they're shown, then serve
             // from cache (offline-friendly without bloating the install).
-            urlPattern: /\/assets\/(flower|sticker)-[^/]+\.png$/,
+            urlPattern: /\/assets\/(flower|sticker)-[^/]+\.(png|webp)$/,
             handler: "CacheFirst",
             options: {
               cacheName: "elelany-stickers",
-              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 90 },
             },
           },
           {

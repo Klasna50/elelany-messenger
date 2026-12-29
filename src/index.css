@@ -550,3 +550,20 @@ body {
 .emoji-row[data-more-after] {
   --after: 24px;
 }
+
+/* What comes out from below a chat in the phone's list (ChatSwipe.tsx). Letting go now would do it. */
+.chat-swipe-action {
+  visibility: hidden;
+  background: var(--accent-500);
+  background: color-mix(in srgb, var(--accent-500) 82%, #0f172a);
+}
+
+.chat-swipe-action > span {
+  opacity: 0.85;
+  transition: transform 0.18s ease-out, opacity 0.18s ease-out;
+}
+
+.chat-swipe-action[data-far] > span {
+  opacity: 1;
+  transform: translateX(14px) scale(1.18);
+}

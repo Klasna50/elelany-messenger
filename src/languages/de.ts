@@ -2,6 +2,7 @@
 const words = {
   Recent: "Neueste",
   Unread: "Ungelesen",
+  Read: "Gelesen",
   "Unread first": "Ungelesene zuerst",
   "A–Z": "A–Z",
   Groups: "Gruppen",
