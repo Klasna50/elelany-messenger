@@ -9,7 +9,7 @@ final class KeyboardWalk: SwipeWalk {
     }
 
     func testKeyboard() {
-        app.launch()
+        film("start") { app.launch(); _ = wait(for: "mira") }
         check("starts", wait(for: "mira"))
         press("mira", rest: 3)
 
