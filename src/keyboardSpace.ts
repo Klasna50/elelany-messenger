@@ -163,14 +163,19 @@ const LATE_MS = 1500;
 let late = 0;
 /** The keyboard goes, and the page has its full height already. */
 let isLeaving = false;
+/** The room for the phone's home bar. The window names none while the keyboard is up, and again only after it has gone. */
+let homeBar = "";
 
 function takeHeight(height: number) {
   const root = document.documentElement;
   root.style.setProperty("--screen-height", `${height}px`);
+  if (isLeaving && homeBar) root.style.setProperty("--phone-bottom", homeBar);
+  else root.style.removeProperty("--phone-bottom");
   window.clearTimeout(late);
   late = window.setTimeout(() => {
     isLeaving = false;
     root.style.removeProperty("--screen-height");
+    root.style.removeProperty("--phone-bottom");
     root.removeAttribute("data-makes-room");
   }, LATE_MS);
 }
@@ -208,19 +213,28 @@ if (heightComesLate) {
   });
   document.addEventListener("focusin", () => {
     if (!isTyping()) return;
+    const root = document.documentElement;
     isLeaving = false;
-    document.documentElement.removeAttribute("data-makes-room");
+    root.removeAttribute("data-makes-room");
     makeRoom(0);
     takeHeight(window.innerHeight);
+    const bar = getComputedStyle(root).getPropertyValue("--phone-bottom");
+    if (parseFloat(bar)) homeBar = bar;
   });
 }
 
-/** Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. */
-export function closeKeyboard() {
+/**
+ * Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. `then` is for what takes the
+ * field out of sight: while the cursor is still in it, an iPhone slides the whole page after it.
+ */
+export function closeKeyboard(then?: () => void) {
   const field = document.activeElement as HTMLElement | null;
-  if (!growBehindKeyboard(field)) return field?.blur();
-  const goes = () => document.activeElement === field && field?.blur();
-  window.requestAnimationFrame(() => window.requestAnimationFrame(goes));
+  const goes = () => {
+    if (document.activeElement === field) field?.blur();
+    then?.();
+  };
+  if (growBehindKeyboard(field)) window.requestAnimationFrame(() => window.requestAnimationFrame(goes));
+  else goes();
 }
 
 /** What puts the cursor into the message box. A second tap on the way there replaces the first. */

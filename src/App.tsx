@@ -3237,6 +3237,10 @@ export default function App() {
     if (window.history.state?.[CHAT_STEP]) window.history.back();
   };
 
+  // The keyboard goes first, because an iPhone slides the whole page after a cursor that leaves with its chat. Then all
+  // is drawn at once, or the step back in the history would take the chat away before it slides.
+  const backToList = () => closeKeyboard(() => flushSync(() => showListPane()));
+
   // Leave the current chat and go back to the empty "pick a chat" state.
   const closeActiveChat = () => {
     activeConversationIdRef.current = null;
@@ -12337,9 +12341,9 @@ export default function App() {
                 <button
                   type="button"
                   className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
-                  // `showPane` puts the keyboard away, once the list can be seen behind it.
+                  // `backToList` puts the keyboard away, once what lies behind it has been drawn.
                   onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
-                  onClick={() => showListPane()}
+                  onClick={backToList}
                   aria-label={t("Back to chats")}
                   title={t("Back to chats")}
                 >

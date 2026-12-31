@@ -342,6 +342,8 @@
     if (what === "old") window.demoTest.insert("messages", { conversation_id: window.demoTest.ids.C_MIRA, sender_id: window.demoTest.ids.MIRA, body_text: `File: ${name}`,
       body_html: `<a data-attachment="file" href="https://demo.supabase.co/storage/v1/object/public/chat-uploads/old/${name}?download=${name}" target="_blank" rel="noreferrer" download="${name}" style="display:flex;"><span data-attachment-icon="true">📎</span><span><span>${name}</span><span>VIDEO</span></span></a>` });
     if (what === "way") window.fileWay = name === "app" ? "" : name;
+    // Other ways to leave a chat with the keyboard up: "noselection" also takes the cursor away, with "fixed" the page cannot slide.
+    if (what === "try") document.documentElement.dataset.try = name;
     if (what === "message") {
       const { db, ids, insert } = window.demoTest, chat = db.conversations.find((c) => c.title === name).id;
       insert("messages", { conversation_id: chat, sender_id: db.conversation_members.find((m) => m.conversation_id === chat && m.user_id !== ids.ME).user_id, body_text: "Are you there?", body_html: "Are you there?" });
@@ -424,6 +426,12 @@
   addEventListener("click", (e) => line(`  click #${e.detail} counts`));
   addEventListener("scroll", () => line(`  scroll ${Math.round(scrollY)}`));
   visualViewport.addEventListener("resize", () => line(`  view ${Math.round(visualViewport.height)} of ${innerHeight}`));
+  addEventListener("focusout", () => document.documentElement.dataset.try === "noselection" && getSelection().removeAllRanges());
+  addEventListener("DOMContentLoaded", () => {
+    const style = document.createElement("style");
+    style.textContent = 'html[data-try="fixed"] [data-phone-view] { position: fixed; inset: 0 0 auto 0; } html[data-try="fixed"] .app-bg { min-height: 0; }';
+    document.head.append(style);
+  });
   for (const type of ["focusin", "focusout"]) addEventListener(type, (e) => line(`${type} ${e.target.className?.toString().slice(0, 30) || e.target.tagName}`), true);
   // Where the field with the cursor lies in its form.
   const inForm = () => {
