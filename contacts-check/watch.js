@@ -344,6 +344,8 @@
     if (what === "way") window.fileWay = name === "app" ? "" : name;
     // Other ways to leave a chat with the keyboard up: "noselection" also takes the cursor away, with "fixed" the page cannot slide.
     if (what === "try") document.documentElement.dataset.try = name;
+    // What a swipe from the edge does to the page. The simulated iPhone knows no such swipe.
+    if (what === "leave") window.history.back();
     if (what === "message") {
       const { db, ids, insert } = window.demoTest, chat = db.conversations.find((c) => c.title === name).id;
       insert("messages", { conversation_id: chat, sender_id: db.conversation_members.find((m) => m.conversation_id === chat && m.user_id !== ids.ME).user_id, body_text: "Are you there?", body_html: "Are you there?" });

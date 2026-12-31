@@ -62,26 +62,24 @@ final class KeyboardWalk: SwipeWalk {
             keyboard()
         }
 
-        // The same with a finger that comes in from the left edge.
+        // What a swipe from the left edge does to the page.
         for round in 1...2 {
-            film("swipe-back-\(round)") {
-                at(1, 300).press(forDuration: 0.05, thenDragTo: at(360, 300), withVelocity: 900, thenHoldForDuration: 0)
-                sleep(3)
-            }
-            check("\(round): swiped back, the list is there", page()?.places["mira"] != nil, "\(page()?.places.keys.sorted() ?? [])")
-            shot("swipe-back-\(round)")
-            if page()?.places["mira"] == nil { press("back", rest: 3) }
+            film("leave-\(round)") { ask("leave"); sleep(2) }
+            check("\(round): the step back shows the list", page()?.places["mira"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+            shot("leave-\(round)")
             press("mira", rest: 3)
             if round == 1 { keyboard() }
         }
         film("back-without-keyboard") { press("back", rest: 3) }
 
-        // Into a chat from the search, where the keyboard is up as well.
+        // Into a chat from the search, where the keyboard is up as well and covers half of the chat found.
         press("search", rest: 3)
         app.typeText("Mir")
         sleep(2)
         shot("search")
-        film("search") { press("mira", rest: 3) }
+        if let row = chat("Mira")?.row {
+            film("search") { at(row[0] + 90, row[1] + 16).tap(); sleep(3) }
+        }
         check("the chat is open", page()?.places["composer"] != nil, "\(page()?.places.keys.sorted() ?? [])")
         shot("search-chat")
         press("back", rest: 3)
