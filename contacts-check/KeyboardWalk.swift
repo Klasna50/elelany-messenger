@@ -8,6 +8,38 @@ final class KeyboardWalk: SwipeWalk {
         say("   message box with the keyboard at \(page()?.places["composer"] ?? [])")
     }
 
+    /// Only the ways out of a chat, for when the rest has been seen.
+    func testLeaving() {
+        app.launch()
+        check("starts", wait(for: "mira"))
+        press("mira", rest: 3)
+        for round in 1...3 {
+            keyboard()
+            film("back-\(round)") { press("back", rest: 3) }
+            check("\(round): the list is there", page()?.places["mira"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+            shot("back-\(round)")
+            press("mira", rest: 3)
+        }
+        for round in 1...2 {
+            if round == 1 { keyboard() }
+            film("leave-\(round)") { ask("leave"); sleep(2) }
+            check("\(round): the step back shows the list", page()?.places["mira"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+            shot("leave-\(round)")
+            press("mira", rest: 3)
+        }
+        film("back-without-keyboard") { press("back", rest: 3) }
+        // The found chat lies half under the keyboard, so remember where it is and tap on its upper half.
+        let found = page()?.places["mira"] ?? [199, 500]
+        press("search", rest: 3)
+        app.typeText("Mir")
+        sleep(2)
+        shot("search")
+        film("search") { at(found[0], found[1] - 25).tap(); sleep(3) }
+        check("the chat is open", page()?.places["composer"] != nil, "\(page()?.places.keys.sorted() ?? [])")
+        shot("search-chat")
+        say("the end")
+    }
+
     func testKeyboard() {
         film("start") { app.launch(); _ = wait(for: "mira") }
         check("starts", wait(for: "mira"))

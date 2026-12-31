@@ -55,11 +55,19 @@ case $1 in
     # A walk writes a name into /tmp/film-start, and /tmp/film-stop when it has seen enough.
     (while sleep 0.2; do if [ -f /tmp/film-start ]; then
       film=$(cat /tmp/film-start); rm -f /tmp/film-start /tmp/film-stop
-      xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/films-$film.mov" > /tmp/recorder.log 2>&1 & recorder=$!
-      for n in {1..50}; do if grep -q "Recording started" /tmp/recorder.log; then break; fi; sleep 0.2; done
+      # The recorder can give up by itself: then once more, and this loop must live on.
+      for try in 1 2 3; do
+        xcrun simctl io "$PHONE" recordVideo --codec h264 --force "/tmp/films-$film.mov" > /tmp/recorder.log 2>&1 & recorder=$!
+        for n in {1..20}; do if grep -q "Recording started" /tmp/recorder.log || ! kill -0 $recorder 2> /dev/null; then break; fi; sleep 0.2; done
+        if grep -q "Recording started" /tmp/recorder.log; then break; fi
+        echo "FILM $film, try $try, did not start: $(tr '\n' ' ' < /tmp/recorder.log)" >> /tmp/look.log
+        kill -9 $recorder 2> /dev/null || true
+        sleep 1
+      done
       echo "$film" > /tmp/film-runs
       while [ ! -f /tmp/film-stop ]; do sleep 0.2; done
-      kill -INT $recorder; wait $recorder || true
+      kill -INT $recorder 2> /dev/null || echo "FILM $film: the recorder was gone already" >> /tmp/look.log
+      wait $recorder || true
       echo "FILM $film: $(tr '\n' ' ' < /tmp/recorder.log)" >> /tmp/look.log
       rm -f /tmp/film-runs
     fi; done) &
