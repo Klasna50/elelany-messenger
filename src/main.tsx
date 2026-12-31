@@ -5,7 +5,7 @@ import InstallPrompt from "./InstallPrompt";
 import { startAppearance } from "./appearance";
 import { startChatBackground } from "./chatBackground";
 import { startLanguage } from "./language";
-import { isPhoneApp, isWebsite } from "./platform";
+import { isAndroidApp, isPhoneApp, isWebsite } from "./platform";
 import "./index.css";
 
 // Register the service worker only on the web. The Electron desktop build is
@@ -20,6 +20,7 @@ if (isWebsite) {
 
 const onAndroid = /Android/.test(navigator.userAgent);
 document.documentElement.toggleAttribute("data-android", onAndroid);
+document.documentElement.toggleAttribute("data-iphone-app", isPhoneApp && !isAndroidApp);
 
 const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
 

@@ -18,7 +18,8 @@ final class SwipingViewController: CAPBridgeViewController {
 
         Appearance.apply(to: self)
         webView?.backgroundColor = Appearance.background
-        webView?.scrollView.backgroundColor = Appearance.background
+        // Where the page is not drawn yet, as behind a keyboard that goes, it takes the page's own ground (src/index.css).
+        webView?.scrollView.backgroundColor = nil
     }
 
     /// Only now there is a window, which the keyboard goes by.

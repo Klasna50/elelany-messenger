@@ -292,7 +292,8 @@ if (onTouchScreen()) {
 
 // Going on to a field with a lower keyboard, such as the one for email addresses, an iPhone leaves the app's page
 // standing that much below the top. No finger can pull it there, so it goes back at once.
-if (isPhoneApp) window.addEventListener("scroll", () => window.scrollY < 0 && window.scrollTo(0, 0));
+// The same if it follows the cursor out of sight while a chat is left.
+if (isPhoneApp) window.addEventListener("scroll", () => (window.scrollY < 0 || (isLeaving && window.scrollY > 0)) && window.scrollTo(0, 0));
 
 let keyboardIsThere = false;
 

@@ -171,8 +171,32 @@ jobs:
         if: always()
         run: bash contacts-check/iphone.sh print
 
+  # Only the app's shell, for when its own code has changed.
+  shell:
+    if: inputs.phones == 'iphone' && inputs.app == ''
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Build the app with made-up chats
+        run: |
+          set -o pipefail
+          cp contacts-check/supabaseClient.ts src/supabaseClient.ts
+          npx vite build --logLevel error
+          npx cap sync ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD"
+          tar -czf app.tgz -C build-ios/Build/Products/Debug-iphonesimulator App.app
+      - uses: actions/upload-artifact@v4
+        with: { name: phone-check-app, path: app.tgz, retention-days: 3 }
+
   iphone:
-    if: inputs.phones == 'iphone'
+    needs: shell
+    if: ${{ !cancelled() && inputs.phones == 'iphone' && needs.shell.result != 'failure' }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     strategy:
@@ -186,8 +210,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/download-artifact@v4
         with:
-          name: phone-check-app # another workflow has built it, and only its shell is used
-          run-id: ${{ inputs.app }}
+          name: phone-check-app # from the job above or another run, and only its shell is used
+          run-id: ${{ inputs.app || github.run_id }}
           github-token: ${{ github.token }}
       - name: Put today's pages into the app
         run: |

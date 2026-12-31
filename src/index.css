@@ -324,6 +324,15 @@ body {
     background: rgb(var(--ground));
   }
 
+  /* In the iPhone app this is also what shows where the keyboard was, until the page is drawn there. */
+  html[data-iphone-app]:has([data-phone-view="chat"]) {
+    background: rgb(var(--surface));
+  }
+
+  html[data-iphone-app][data-theme="light"]:not(:has([data-phone-view])) {
+    background: rgb(var(--orange-50)); /* signing in */
+  }
+
   /* The website's "Install Elelany" banner stands above the menu bar, and never covers a chat's message box. */
   body:has([data-phone-view]) .install-prompt {
     display: none;
@@ -397,12 +406,18 @@ body {
   visibility: hidden;
 }
 
-/* A layer of its own: an iPhone draws it while it still lies behind the keyboard. As a part of the page, all but the
-   emojis themselves came a moment after the keyboard had gone. */
+/* As high as its panel, so nothing has to be cut off, not even the outline there. */
+.phone-picker[data-open] {
+  overflow: visible;
+}
+
+/* An iPhone draws what lies behind the keyboard only if it is a layer of its own that reaches into the window. So the
+   unseen outline goes above the keyboard's edge. Without it, all but the emojis came after the keyboard had gone. */
 .phone-picker[data-open] > .phone-picker-panel {
   opacity: 1;
   visibility: visible;
   will-change: transform;
+  outline: 2px solid transparent;
 }
 
 /* The second tap of a double tap on the smiley must not pick an emoji. */
