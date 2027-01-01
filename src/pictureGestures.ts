@@ -228,12 +228,16 @@ export function usePictureGestures({
     field.addEventListener("pointerup", onUp);
     field.addEventListener("pointercancel", onUp);
     field.addEventListener("wheel", onWheel, { passive: false });
+    // An iPhone could still take two fingers for zooming the whole page.
+    const keepPage = (event: TouchEvent) => event.cancelable && event.preventDefault();
+    field.addEventListener("touchmove", keepPage, { passive: false });
     return () => {
       field.removeEventListener("pointerdown", onDown);
       field.removeEventListener("pointermove", onMove);
       field.removeEventListener("pointerup", onUp);
       field.removeEventListener("pointercancel", onUp);
       field.removeEventListener("wheel", onWheel);
+      field.removeEventListener("touchmove", keepPage);
     };
   }, [active, pictureKey]);
 
