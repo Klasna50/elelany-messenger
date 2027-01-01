@@ -549,6 +549,43 @@ body {
   }
 }
 
+/* The window behind the "+" on phones comes up from the bottom and goes back there (NewChatSheet.tsx). */
+.new-chat[data-leaving] {
+  pointer-events: none;
+}
+
+.new-chat[data-leaving] .new-chat-sheet {
+  transform: translateY(100%) !important;
+}
+
+.new-chat[data-leaving] .new-chat-shade {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .new-chat-sheet {
+    transition: transform 0.22s ease-in;
+    animation: new-chat-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .new-chat-shade {
+    transition: opacity 0.22s ease-in;
+    animation: new-chat-shade 0.25s ease-out;
+  }
+
+  @keyframes new-chat-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes new-chat-shade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
 /* The emojis to react with: one line that is swiped or scrolled, and fades where it goes on (reactionPanel.ts). */
 .emoji-row {
   --before: 0px;

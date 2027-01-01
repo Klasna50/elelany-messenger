@@ -3,6 +3,8 @@ import type { AttachmentItem } from "./attachmentItems";
 import { t } from "./language";
 import { withDownloadName } from "./messageLinks";
 import { usePressOutside } from "./pressOutside";
+import { usePictureGestures } from "./pictureGestures";
+import { onTouchScreen } from "./platform";
 import type { MessageRow } from "./types";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -42,7 +44,6 @@ const BOTTOM_BUTTON =
 
 const ZOOMS = [1, 1.5, 2, 3];
 /** A swipe that begins this close to the side of the screen goes back or forward, not to the next photo. */
-const SCREEN_EDGE = 24;
 /** Marks the step in the browser history that an open file takes. */
 export const VIEWER_STEP = "elelanyViewer";
 
@@ -115,7 +116,11 @@ export function AttachmentViewer(props: Props) {
   const [notice, setNotice] = useState("");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const currentThumbRef = useRef<HTMLButtonElement | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const pictureRef = useRef<HTMLDivElement | null>(null);
+  const groundRef = useRef<HTMLDivElement | null>(null);
+  const topBarRef = useRef<HTMLDivElement | null>(null);
+  const bottomBarRef = useRef<HTMLDivElement | null>(null);
   const lastIndexRef = useRef(0);
   const preparedShareRef = useRef<{ key: string; file: File } | null>(null);
 
@@ -168,6 +173,28 @@ export function AttachmentViewer(props: Props) {
   useEffect(() => {
     if (!items.length) close();
   }, [items.length]);
+
+  // With a finger the photo follows the fingers. A mouse keeps its click that zooms.
+  const byFinger = onTouchScreen() && item?.kind === "image" && !failed;
+  const gestures = usePictureGestures({
+    active: byFinger && !allMediaOpen,
+    pictureKey: item?.key || "",
+    area: areaRef,
+    picture: pictureRef,
+    around: () => [groundRef.current, topBarRef.current, bottomBarRef.current].filter((part) => part !== null),
+    onSide: (step) => {
+      if (!items[index + step]) return false;
+      show(index + step);
+      return true;
+    },
+    onClose: close,
+    findOrigin: () => {
+      const inChat = document.querySelector(`[data-message-id="${CSS.escape(String(item?.message.id))}"]`);
+      const photo = [...(inChat?.querySelectorAll<HTMLElement>("img[data-attachment-image]") || [])].find((image) => image.getAttribute("src") === item?.url);
+      const place = photo?.getBoundingClientRect();
+      return photo && place && place.bottom > 60 && place.top < window.innerHeight - 60 ? photo : null;
+    },
+  });
 
   useEffect(() => {
     if (paused) return;
@@ -269,9 +296,11 @@ export function AttachmentViewer(props: Props) {
       aria-label={item.name}
       tabIndex={-1}
       // Below the forward (z-40) and call (z-50) windows, so those open on top.
-      className="attachment-viewer fixed inset-0 z-[39] flex flex-col bg-white text-slate-900 outline-none"
+      className="attachment-viewer fixed inset-0 z-[39] flex flex-col text-slate-900 outline-none"
     >
+      <div ref={groundRef} className="absolute inset-0 bg-white" />
       <div
+        ref={topBarRef}
         className="relative z-10 flex shrink-0 items-center gap-0.5 border-b border-slate-300 bg-[#f1f2f4] dark:bg-ground px-1 pb-1.5 pt-1.5 sm:gap-1 sm:px-3"
         // The Mac app's window buttons float over the top of the page.
         style={{ paddingTop: onMacDesktop ? 34 : "max(6px, env(safe-area-inset-top))" }}
@@ -304,8 +333,8 @@ export function AttachmentViewer(props: Props) {
               </button>
               {popup === "more" ? (
                 <div className="absolute right-0 top-full mt-1 w-[210px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-                  {zoomable && zoomStep < ZOOMS.length - 1 ? menuItem(t("Zoom in"), () => setZoomStep(zoomStep + 1)) : null}
-                  {zoomable && zoomStep > 0 ? menuItem(t("Zoom out"), () => setZoomStep(zoomStep - 1)) : null}
+                  {zoomable && zoomStep < ZOOMS.length - 1 ? menuItem(t("Zoom in"), () => (byFinger ? gestures.current?.zoomBy(1.6) : setZoomStep(zoomStep + 1))) : null}
+                  {zoomable && (byFinger || zoomStep > 0) ? menuItem(t("Zoom out"), () => (byFinger ? gestures.current?.zoomBy(1 / 1.6) : setZoomStep(zoomStep - 1))) : null}
                   {isImage ? menuItem(t("Rotate"), () => setTurns(turns + 1)) : null}
                   {menuItem(t("Quote"), () => closeThen(props.onQuote))}
                   {shareable ? menuItem(t("Share"), () => void share(), "sm:hidden") : null}
@@ -341,7 +370,7 @@ export function AttachmentViewer(props: Props) {
       </div>
 
       {allMediaOpen ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
           {listed.length ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2">
               {[...listed].reverse().map((entry) => (
@@ -369,19 +398,8 @@ export function AttachmentViewer(props: Props) {
         </div>
       ) : (
         <div
-          className="relative min-h-0 flex-1 bg-white"
-          onTouchStart={(event) => {
-            const { clientX: x, clientY: y } = event.touches[0];
-            const atEdge = x < SCREEN_EDGE || x > window.innerWidth - SCREEN_EDGE;
-            touchStartRef.current = event.touches.length === 1 && zoomStep === 0 && item.kind === "image" && !atEdge ? { x, y } : null;
-          }}
-          onTouchEnd={(event) => {
-            const start = touchStartRef.current;
-            touchStartRef.current = null;
-            if (!start || event.touches.length) return;
-            const moved = event.changedTouches[0].clientX - start.x;
-            if (Math.abs(moved) > 60 && Math.abs(moved) > Math.abs(event.changedTouches[0].clientY - start.y) * 1.5) show(index + (moved < 0 ? 1 : -1));
-          }}
+          ref={areaRef}
+          className={`relative min-h-0 flex-1 ${byFinger ? "touch-none select-none" : ""}`}
         >
           {failed ? (
             <div className="grid h-full place-items-center px-6 text-center text-[16px] leading-6 text-slate-600">
@@ -396,15 +414,16 @@ export function AttachmentViewer(props: Props) {
               <PdfPages key={item.key} url={item.url} zoom={zoom} onFail={() => setFailed(true)} />
             </Suspense>
           ) : item.kind === "image" ? (
-            <div className="flex h-full w-full overflow-auto" style={{ containerType: "size" }}>
+            <div ref={pictureRef} className={`flex h-full w-full ${byFinger ? "" : "overflow-auto"}`} style={{ containerType: "size" }}>
               <img
                 key={item.key}
                 src={item.url}
                 alt={item.name}
                 draggable={false}
                 onError={() => setFailed(true)}
-                onClick={() => setZoomStep(zoomStep ? 0 : 2)}
-                className={`m-auto shrink-0 object-contain ${zoomStep ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+                data-sideways={turns % 2 ? true : undefined}
+                onClick={byFinger ? undefined : () => setZoomStep(zoomStep ? 0 : 2)}
+                className={`m-auto shrink-0 object-contain ${byFinger ? "" : zoomStep ? "cursor-zoom-out" : "cursor-zoom-in"}`}
                 style={{
                   ...(zoomStep
                     ? { width: `${zoom * 100}%`, maxWidth: "none" }
@@ -447,7 +466,8 @@ export function AttachmentViewer(props: Props) {
 
       {allMediaOpen ? null : (
         <div
-          className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-300 bg-white px-2 pt-2 sm:flex-nowrap sm:px-3"
+          ref={bottomBarRef}
+          className="relative z-10 flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-300 bg-white px-2 pt-2 sm:flex-nowrap sm:px-3"
           style={{ paddingBottom: "max(8px, var(--phone-bottom))" }}
         >
           <button type="button" className={BOTTOM_BUTTON} onClick={() => setAllMediaOpen(true)}>{t("All media")}</button>
