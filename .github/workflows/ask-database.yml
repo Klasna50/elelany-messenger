@@ -1,0 +1,19 @@
+name: Ask the database
+# Temporary: only looks whether the part for the ticks is there. Changes nothing.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      U: ${{ secrets.VITE_SUPABASE_URL }}
+      K: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - run: |
+          ask() { echo "RESULT $1: $(curl -s -m 20 -w ' %{http_code}' -H "apikey: $K" -H 'content-type: application/json' "${@:3}" "$U/rest/v1/$2")"; }
+          ask table 'chat_deliveries?select=user_id&limit=1'
+          ask open-app rpc/mark_chats_delivered -d '{}'
+          ask closed-phone rpc/message_arrived -d '{"target_message_id":"00000000-0000-4000-8000-000000000000","device_token":"nobody"}'
+          ask not-there rpc/there_is_no_such_thing -d '{}'
