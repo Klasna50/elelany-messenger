@@ -50,7 +50,10 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
   // As high as the screen it lies over the chat, which notices nothing of it (fullComposer.ts).
   const boxHeight = () => (box ? box.offsetHeight + (parseFloat(box.style.marginTop) || 0) : 0);
   let boxWas = boxHeight();
-  let topWas = list.scrollTop;
+  /** Where the list stood when it was last at rest, unless the app has scrolled it since. */
+  let topWas: number | null = list.scrollTop;
+  /** Where it belongs: a line that was taken away may just have moved it, but never further than the message box is high. */
+  const place = () => (topWas !== null && Math.abs(list.scrollTop - topWas) < 150 ? topWas : list.scrollTop);
 
   /**
    * The message box has got a line more or less. Scrolling would make up for that too late on an iPhone (pickerSlide.ts):
@@ -62,8 +65,9 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
     // Never while the emoji picker slides.
     if (!grown || list.style.marginBottom) return;
     const drawn = drawnUp(content);
+    const top = place();
     // The bare ground below the last message, or less than none.
-    const bare = list.clientHeight - parseFloat(getComputedStyle(list).paddingBottom) - (endOf(content) - topWas);
+    const bare = list.clientHeight - parseFloat(getComputedStyle(list).paddingBottom) - (endOf(content) - top);
     let by = grown;
     if (grown > 0) {
       // A chat that does not fill the screen makes way only as far as it has to.
@@ -76,7 +80,7 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
     if (!by) return;
     drawUp(content, drawn + by);
     // With a line less the list was too high for its place for an instant, and the browser has moved it.
-    if (list.scrollTop !== topWas) list.scrollTop = topWas;
+    if (list.scrollTop !== top) list.scrollTop = top;
   };
 
   const own = (ms = OWN_MS) => {
@@ -96,10 +100,12 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
     rest = window.setTimeout(() => {
       goal = null;
       patience = REST_MS;
-      if (!height) return;
+      // With a new size that the observer below has not heard of yet, the place would be measured wrong. It comes back here.
+      if (!height || list.clientHeight !== height) return;
       if (fromEnd() < AT_THE_END) follows = true;
       if (follows) goBack();
       away = fromEnd();
+      topWas = list.scrollTop;
     }, patience);
   };
 
@@ -108,15 +114,16 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
 
   const onScroll = () => {
     lastMove = Date.now();
-    if (list.clientHeight === height) topWas = list.scrollTop;
     patience = REST_MS;
-    // The observer below hears of a new size later than this.
+    // The observer below hears of a new size later than this. And nothing may be asked for first: while the keyboard moves,
+    // an answer lays out a page that is only half done (`growBehindKeyboard`).
     if (Date.now() < ownUntil || list.clientHeight !== height) {
       own();
       onceAtRest();
       return;
     }
     away = fromEnd();
+    topWas = list.scrollTop;
     follows = away < AT_THE_END;
   };
   const onTouch = (event: Event) => {
@@ -167,6 +174,7 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
     /** The app is about to scroll to the newest message. */
     follow: () => {
       follows = true;
+      topWas = null;
       own(1000);
       onceAtRest();
     },
@@ -174,6 +182,7 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
     leave: () => {
       follows = false;
       goal = null;
+      topWas = null;
       own(1000);
       onceAtRest();
     },
@@ -185,6 +194,7 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
       if (height && list.clientHeight && height !== list.clientHeight) makeWay();
       height = list.clientHeight;
       const way = fromEnd();
+      topWas = null;
       if (way > 0 && goal !== end()) {
         const smooth = gently && canMove() && way < height * 3;
         goal = smooth ? end() : null;
@@ -201,7 +211,7 @@ export function followNewest(list: HTMLElement, content: HTMLElement) {
       if (list.clientHeight !== height) onSizes();
       // For the first or last letter of a line Safari takes the line away and puts it back. In between the list is too high
       // for its place and is moved down a line, and nothing but this moves it back.
-      else if (list.scrollTop !== topWas && !fingers && goal === null && Date.now() - lastTouch > SWING_MS) list.scrollTop = topWas;
+      else if (!fingers && goal === null && Date.now() - lastTouch > SWING_MS && list.scrollTop !== place()) list.scrollTop = place();
     },
     /** `added` pixels of older messages have come in above, and the list was moved on by as much. */
     olderCame: async (added: number) => {

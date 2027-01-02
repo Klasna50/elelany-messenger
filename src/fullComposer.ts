@@ -72,6 +72,9 @@ export function useFullComposer(shellRef: RefObject<HTMLElement | null>) {
     const text = Math.max(LOWEST, Math.min(HIGHEST, Math.ceil(written.getBoundingClientRect().height / line) * line + 16)) + 2;
     const from = surface.getBoundingClientRect();
     const height = shell.offsetHeight - from.height + text - (parseFloat(getComputedStyle(shell).paddingTop) - LOW_PADDING);
+    // The chat makes way for a longer text while it is still covered.
+    low.current.height = height;
+    fillScreen(shell, height);
     const moves = slide(shell, from.bottom - text, height, true);
     let isDone = false;
     const end = () => {
@@ -107,6 +110,10 @@ function slide(shell: HTMLElement, top: number, height: number, back: boolean) {
   const way = top - surface.getBoundingClientRect().top;
   const timing: KeyframeAnimationOptions = { duration: MS, easing: EASING, fill: "forwards" };
   const move = (element: HTMLElement, inChat: Keyframe, high: Keyframe) => element.animate(back ? [high, inChat] : [inChat, high], back ? timing : { ...timing, fill: "none" });
+  // An iPhone draws the cursor itself, and it does not come along.
+  const editor = surface.querySelector<HTMLElement>(".composer-copy")!;
+  editor.style.caretColor = "transparent";
+  window.setTimeout(() => (editor.style.caretColor = ""), MS);
   return [
     move(surface, { transform: `translateY(${way}px)` }, { transform: "none" }),
     move(shell, { clipPath: `inset(${shell.offsetHeight - height}px 0 0 0)` }, { clipPath: "inset(0px 0 0 0)" }),

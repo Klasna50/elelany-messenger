@@ -13098,7 +13098,7 @@ export default function App() {
 
             {/* Toolbar sits BELOW the editor (order-2), on the same line as the
                 Send button but outside the white composer box. */}
-            <div className={`order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3 ${composerIsFull ? "relative z-10 bg-white" : ""}`}>
+            <div className={`order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3 ${composerIsFull ? "relative z-10 -mb-1 bg-white pb-1" : ""}`}>
               {/* Wraps to a second row on a phone rather than overflowing.
                   Wrapping (not overflow-x) keeps overflow-visible intact, which
                   the emoji, colour and sticker popups need to escape the bar. */}
