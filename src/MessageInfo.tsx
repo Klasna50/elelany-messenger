@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BubbleCopy } from "./BubbleCopy";
 import { dayText, timeText } from "./chatDays";
 import { t } from "./language";
-import { useReceipts, type Receipt } from "./messageInfo";
+import { useReceipts, type Receipt } from "./messageReceipts";
 import { usePressOutside } from "./pressOutside";
 import type { MessageRow, Profile } from "./types";
 
