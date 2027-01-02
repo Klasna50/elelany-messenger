@@ -4,7 +4,11 @@ import { dayText, timeText } from "./chatDays";
 import { t } from "./language";
 import { useReceipts, type Receipt } from "./messageReceipts";
 import { usePressOutside } from "./pressOutside";
+import { useSwipeToClose } from "./swipeToClose";
 import type { MessageRow, Profile } from "./types";
+
+/** The step in the browser's history, so that going back closes this page and not the chat. */
+export const INFO_STEP = "elelanyInfo";
 
 const when = (at: string) => `${dayText(at)}, ${timeText(at)}`;
 const byTime = (key: "readAt" | "deliveredAt") => (a: Receipt, b: Receipt) => String(b[key] || "").localeCompare(String(a[key] || ""));
@@ -35,13 +39,14 @@ export function MessageInfo({
   const windowRef = useRef<HTMLDivElement | null>(null);
   const receipts = useReceipts(message, members, news);
   usePressOutside(true, (target) => windowRef.current?.contains(target), onClose);
+  const { leave, finger } = useSwipeToClose(windowRef, onClose);
 
   useEffect(() => {
     windowRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
-      onClose();
+      leave();
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("popstate", onClose);
@@ -84,22 +89,23 @@ export function MessageInfo({
   );
 
   return (
-    <div className="message-info-overlay fixed inset-0 z-40 flex bg-slate-900/20 md:items-center md:justify-center md:p-4">
+    <div className="message-info-overlay fixed inset-0 z-40 flex md:bg-slate-900/20 md:items-center md:justify-center md:p-4">
       <div
         ref={windowRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("Message info")}
         tabIndex={-1}
-        className="message-info flex w-full flex-col overflow-hidden bg-ground outline-none md:max-h-[86vh] md:max-w-[460px] md:rounded-3xl md:shadow-2xl"
+        {...finger}
+        className="message-info flex touch-pan-y w-full flex-col overflow-hidden bg-ground shadow-2xl outline-none md:max-h-[86vh] md:max-w-[460px] md:rounded-3xl md:shadow-2xl"
       >
         <div className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 pb-2 md:px-3 md:pt-2" style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}>
-          <button type="button" aria-label={t("Back")} title={t("Back")} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-800 transition hover:bg-shade/5">
+          <button type="button" aria-label={t("Back")} title={t("Back")} onClick={leave} className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-800 transition hover:bg-shade/5">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </button>
           <div className="text-[18px] font-semibold text-slate-900">{t("Message info")}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto" style={{ paddingBottom: "max(16px, var(--phone-bottom, 0px))" }}>
+        <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto" style={{ paddingBottom: "max(16px, var(--phone-bottom, 0px))" }}>
           <div className="flex justify-end bg-white px-4 py-6">
             <div className="max-h-[260px] overflow-hidden" style={{ width, maxWidth: "100%" }}>
               <BubbleCopy of={bubble} />

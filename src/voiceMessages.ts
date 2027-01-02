@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 // A voice message is saved as a file card with two more marks, so that versions of the app from before it show a
 // sound file, which they can play.
 
-export type Voice = { url: string; seconds: number; wave: string; isForwarded: boolean };
+export type Voice = { url: string; seconds: number; wave: string };
 
 export const voiceAttributes = (seconds: number, wave: string) => ({ "data-voice-seconds": String(Math.max(1, Math.round(seconds))), "data-voice-wave": wave });
 
@@ -20,7 +20,6 @@ export function readVoice(html: string): Voice | null {
     url,
     seconds: Math.min(3600, Math.max(0, Number(card.getAttribute("data-voice-seconds")) || 0)),
     wave: (card.getAttribute("data-voice-wave") || "").replace(/\D/g, "").slice(0, 60),
-    isForwarded: Boolean(template.content.querySelector("[data-forwarded-message]")),
   };
 }
 

@@ -61,7 +61,7 @@ import { keepMenuInList, placeReactionPanel, scrollSideways } from "./reactionPa
 import { usePressAndHold } from "./pressAndHold";
 import { MessageHoldMenu } from "./MessageHoldMenu";
 import { ActionIcon, actionSign, type MessageAction } from "./messageActions";
-import { MessageInfo } from "./MessageInfo";
+import { INFO_STEP, MessageInfo } from "./MessageInfo";
 import { ForwardWindow } from "./ForwardWindow";
 import { VoiceMessage } from "./VoiceMessage";
 import { VoiceComposer } from "./VoiceComposer";
@@ -1232,7 +1232,7 @@ const translateSavedPreview = (text: string) =>
   text === "Animated emoji" || text === "Sticker" || text === "Attachment" || text === "Photo" || text === "Voice message" ? t(text) : text;
 
 function translateSavedHtml(html: string): string {
-  if (!/data-message-context=|data-forwarded-message=/i.test(html)) return html;
+  if (!/data-message-context=/i.test(html)) return html;
   return html
     .replace(
       /(<div\b[^>]*data-message-context=[^>]*>(?:<img\b[^>]*>)?<div\b[^>]*><div\b[^>]*>)(Answering|Quoted) ([^<]*)(<\/div><div\b[^>]*>)([^<]*)/i,
@@ -1241,8 +1241,7 @@ function translateSavedHtml(html: string): string {
         t(kind === "Answering" ? "Answering {name}" : "Quoted {name}", { name: translateSavedName(name) }) +
         between +
         translateSavedPreview(preview)
-    )
-    .replace(/(<div\b[^>]*data-forwarded-message=[^>]*>↪ )Forwarded(?=<\/div>)/gi, (_all, start: string) => start + t("Forwarded"));
+    );
 }
 
 function wordForMessage(html: string) {
@@ -1337,7 +1336,7 @@ function buildContextBannerHtml(context: ComposerContext): string {
   return `<div data-message-context="${context.kind}" data-source-message-id="${escapeHtml(context.sourceMessageId)}" style="display:flex;gap:10px;align-items:flex-start;border-left:3px solid var(--accent-300,#fdba74);background:color-mix(in srgb,var(--accent-50,#fff7ed) 82%,white);border-radius:14px;padding:8px 10px;margin-bottom:8px;color:#475569;font-size:13px;line-height:18px;">${thumbnail}<div style="min-width:0;"><div style="font-weight:700;color:#334155;margin-bottom:2px;">${label} ${escapeHtml(context.senderName)}</div><div>${escapeHtml(shortenText(context.previewText, 220))}</div></div></div>`;
 }
 
-/** A message that is forwarded once more says so only once. */
+/** The app shows "Forwarded" itself, and a message that is forwarded once more is saved with it only once. */
 function withoutForwardedBanner(html: string): string {
   if (!html.includes("data-forwarded-message")) return html;
   const template = document.createElement("template");
@@ -2356,7 +2355,9 @@ const MessageBubble = memo(function MessageBubble({
   const language = useLanguage();
   const dark = useDark();
   const senderName = message.profiles?.display_name || t("User");
-  const rawMessageHtml = message.body_html || textToHtml(message.body_text);
+  const savedHtml = message.body_html || textToHtml(message.body_text);
+  const isForwarded = savedHtml.includes("data-forwarded-message=");
+  const rawMessageHtml = useMemo(() => withoutForwardedBanner(savedHtml), [savedHtml]);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const filesVersion = useOpenFiles(rawMessageHtml);
   const messageHtml = useMemo(
@@ -2367,7 +2368,7 @@ const MessageBubble = memo(function MessageBubble({
     [rawMessageHtml, language, videoPreviewVersion, filesVersion, dark]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
-  const linkBelow = /data-message-context=|data-forwarded-message=/.test(messageHtml);
+  const linkBelow = /data-message-context=/.test(messageHtml);
   const isStickerMessage = isStickerMessageRow(message);
   const isAttachmentMessage = isAttachmentMessageRow(message);
   const isAnimatedEmojiOnlyMessage = isAnimatedEmojiOnlyHtml(messageHtml);
@@ -2468,19 +2469,33 @@ const MessageBubble = memo(function MessageBubble({
 
   // Inside the bubble: on phones the time (the day stands between the messages), and on sent messages the ticks. In a bubble it lies in the gap
   // below the text, so the bubble is as high as without it, and only so wide that it fits.
+  const bubbleLook = mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700";
+  // A forwarded photo or file lies in a bubble, together with the word above it.
+  const framed = isAttachmentMessage && isForwarded;
+  // As in WhatsApp, and where the message has no bubble above it.
+  const forwardedLabel = isForwarded ? (
+    <div data-forwarded-label className={`flex h-4 items-center text-[13px] italic leading-4 text-slate-500 ${inBubble ? "-mt-[38px] mb-[22px] max-md:-mt-[17px] max-md:mb-px" : framed ? "mx-2 mb-1.5 mt-1" : "mb-1"}`}>
+      <span className={`flex items-center gap-1 ${inBubble || framed || voice ? "" : "chat-note"}`}>
+        <ActionIcon id="forward" size={15} />
+        {t("Forwarded")}
+      </span>
+    </div>
+  ) : null;
   const meta = mine || phone || editedAt ? (
     <div
       className={`message-meta flex h-[14px] items-center justify-end gap-1 whitespace-nowrap text-[12px] leading-none ${
         inBubble
           ? "-mb-7 mt-3.5 text-slate-500 max-md:-mb-[18px] max-md:mt-1"
           : onPhoto
-            ? "pointer-events-none absolute bottom-2 right-2 h-[20px] rounded-full bg-slate-950/60 px-2 text-white"
+            ? `pointer-events-none absolute ${framed ? "bottom-3 right-3" : "bottom-2 right-2"} h-[20px] rounded-full bg-slate-950/60 px-2 text-white`
             : voice
               ? "pointer-events-none -mt-[14px] text-slate-500"
-              : "mb-1.5 mt-0.5 text-slate-500"
+              : framed
+                ? "mb-1 mr-2 mt-1 text-slate-500"
+                : "mb-1.5 mt-0.5 text-slate-500"
       }`}
     >
-      <span className={`flex items-center gap-1 ${inBubble || onPhoto || voice ? "" : "chat-note"}`}>
+      <span className={`flex items-center gap-1 ${inBubble || onPhoto || voice || framed ? "" : "chat-note"}`}>
         {editedAt ? <span>{t("Edited")}</span> : null}
         {phone ? <span>{timeText(message.created_at)}</span> : null}
         {mine && !failed ? <MessageTicks status={localPending ? "sent" : status} toAll={inGroup} onPhoto={onPhoto} /> : null}
@@ -2525,9 +2540,10 @@ const MessageBubble = memo(function MessageBubble({
             <ActionIcon id="forward" size={20} />
           </button>
         ) : null}
+        {forwardedLabel && !voice && !framed && !inBubble ? forwardedLabel : null}
         {voice ? (
-          <div className={`voice-bubble rounded-3xl px-3 pb-2 pt-2.5 shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700"}`}>
-            {voice.isForwarded ? <div className="mb-1 text-[12px] italic text-slate-500">↪ {t("Forwarded")}</div> : null}
+          <div className={`voice-bubble rounded-3xl px-3 pb-2 pt-2.5 shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${bubbleLook}`}>
+            {forwardedLabel}
             <VoiceMessage id={String(message.id)} voice={voice} avatar={<AvatarCircle imageUrl={senderAvatarUrl} label={senderName} size="sm" />} />
             {meta}
           </div>
@@ -2547,12 +2563,13 @@ const MessageBubble = memo(function MessageBubble({
 
           </div>
         ) : isAttachmentMessage ? (
-          <div className={`attachment-message-content max-w-[360px] bg-transparent p-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
+          <div className={`attachment-message-content max-w-[368px] ${framed ? `rounded-3xl p-1 shadow-sm ${bubbleLook}` : "bg-transparent p-0 shadow-none"} ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
+            {forwardedLabel}
             <div
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px]"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
             />
-
+            {framed ? meta : null}
           </div>
         ) : isPlainEmojiOnlyMessage ? (
           <div className={`plain-emoji-message-content mx-5 max-w-[360px] bg-transparent px-0 py-5 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
@@ -2566,8 +2583,9 @@ const MessageBubble = memo(function MessageBubble({
           // Roomy top/bottom padding so text sits well clear of the bubble edges:
           // 50px on a computer, half of it on a phone. Only this branch: emoji-only,
           // animated-emoji, sticker and attachment messages have no such gap.
-          <div className={`rounded-3xl px-4 py-[50px] max-md:py-[25px] shadow-sm has-[.link-preview]:max-w-[348px] ${highlighted ? "activity-message-highlight" : ""} ${mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700"}`}>
-            {linkUrl && !linkBelow ? <LinkPreviewCard url={linkUrl} below={false} /> : null}
+          <div className={`rounded-3xl px-4 py-[50px] max-md:py-[25px] shadow-sm has-[.link-preview]:max-w-[348px] ${highlighted ? "activity-message-highlight" : ""} ${bubbleLook}`}>
+            {forwardedLabel}
+            {linkUrl && !linkBelow ? <LinkPreviewCard url={linkUrl} below={false} belowLabel={isForwarded} /> : null}
             <div
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
@@ -2576,7 +2594,7 @@ const MessageBubble = memo(function MessageBubble({
             {meta}
           </div>
         )}
-        {inBubble || voice ? null : meta}
+        {inBubble || voice || framed ? null : meta}
         </div>
 
         {/* As high with reactions as without, so that nothing below moves when somebody
@@ -8941,7 +8959,14 @@ export default function App() {
 
   const showMessageInfo = (message: MessageRow) => {
     const bubble = messageRefs.current[message.id]?.querySelector<HTMLElement>("[data-bubble]");
-    if (bubble) setInfoMessage({ message, bubble });
+    if (!bubble) return;
+    setInfoMessage({ message, bubble });
+    if (onPhoneLayout()) window.history.pushState({ ...window.history.state, [INFO_STEP]: true }, "");
+  };
+
+  const closeMessageInfo = () => {
+    setInfoMessage(null);
+    if (window.history.state?.[INFO_STEP]) window.history.back();
   };
 
   const getActiveCallRecipientIds = () => {
@@ -9903,7 +9928,10 @@ export default function App() {
       if (page) return setSettingsOpen(true);
     }
 
-    if (step?.[VIEWER_STEP]) {
+    if (step?.[INFO_STEP]) {
+      // Forward to a page that was closed.
+      window.history.back();
+    } else if (step?.[VIEWER_STEP]) {
       // Forward to the file that was just closed, unless it is gone by now.
       const key = lastAttachmentKeyRef.current;
       if (viewerItems(messages).some((item) => item.key === key)) void openAttachmentViewer(key);
@@ -13908,7 +13936,7 @@ export default function App() {
             news={`${statusOfMessage(infoMessage.message)} ${getSeenLabel(infoMessage.message) || ""}`}
             renderTicks={(status) => <MessageTicks status={status} toAll={activeIsGroup} onPhoto={false} />}
             renderAvatar={(person) => <AvatarCircle imageUrl={getAvatarUrl(person)} label={person.display_name} size="sm" />}
-            onClose={() => setInfoMessage(null)}
+            onClose={closeMessageInfo}
           />
         ) : null}
 

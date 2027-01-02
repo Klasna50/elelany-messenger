@@ -45,7 +45,7 @@ function websiteOf(url: string): string {
   }
 }
 
-export function LinkPreviewCard({ url, below }: { url: string; /** Under the words, where an answered message stands above them. */ below: boolean }) {
+export function LinkPreviewCard({ url, below, belowLabel = false }: { url: string; /** Under the words, where an answered message stands above them. */ below: boolean; /** "Forwarded" stands above the card. */ belowLabel?: boolean }) {
   const [card, setCard] = useState(() => known.get(url) || null);
   const isLateRef = useRef(false);
   const cardRef = useRef<HTMLAnchorElement | null>(null);
@@ -86,7 +86,7 @@ export function LinkPreviewCard({ url, below }: { url: string; /** Under the wor
       target="_blank"
       rel="noopener noreferrer"
       // Close to the bubble's edge, past the gap that only the words have.
-      className={`link-preview -mx-3 w-[min(340px,calc(80vw-34px))] min-w-[calc(100%+24px)] max-w-[calc(100%+24px)] overflow-hidden rounded-[20px] bg-shade/[0.06] text-slate-700 no-underline transition hover:bg-shade/10 ${small ? "flex min-h-[88px] items-stretch" : "block"} ${below ? "mt-3" : "-mt-[46px] mb-3 max-md:-mt-[21px] max-md:mb-2"}`}
+      className={`link-preview -mx-3 w-[min(340px,calc(80vw-34px))] min-w-[calc(100%+24px)] max-w-[calc(100%+24px)] overflow-hidden rounded-[20px] bg-shade/[0.06] text-slate-700 no-underline transition hover:bg-shade/10 ${small ? "flex min-h-[88px] items-stretch" : "block"} ${below ? "mt-3" : belowLabel ? "-mt-[18px] mb-3 max-md:mb-2 max-md:mt-[3px]" : "-mt-[46px] mb-3 max-md:-mt-[21px] max-md:mb-2"}`}
     >
       {card.picture === "none" ? null : (
         <img src={card.image} alt="" referrerPolicy="no-referrer" draggable={false} className={`block bg-shade/5 object-cover ${small ? "w-[88px] shrink-0" : "aspect-[1.91] w-full"}`} />
