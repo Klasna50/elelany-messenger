@@ -10782,6 +10782,22 @@ export default function App() {
     />
   ) : null;
 
+  const microphone = canSpeak ? (
+    <VoiceComposer
+      // Leaving the chat throws away what is being recorded.
+      key={`voice-${activeConversation?.id}`}
+      place={() => composerShellRef.current}
+      className={
+        phoneLayout
+          ? "my-1 -ml-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 [&_svg]:h-[23px] [&_svg]:w-[23px]"
+          : // In the corner of the message box, where nothing is written yet. Beside the tools it took the room of one of them.
+            "absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-shade/5 hover:text-slate-700"
+      }
+      onSend={(recording) => void sendVoiceMessage(recording)}
+      onProblem={setAttachmentStatus}
+    />
+  ) : null;
+
   return (
     <>
       <style>{`
@@ -10952,6 +10968,27 @@ export default function App() {
         .elelany-lato .composer-toolbar .composer-media-tool {
           width: var(--media-tool-button) !important;
           height: var(--media-tool-button) !important;
+        }
+
+        /* On a computer the tools stay on one line, and move closer together where the chat is narrow. */
+        @media (min-width: 768px) {
+          .elelany-lato .composer-toolbar {
+            --tools: 14;
+            flex-wrap: nowrap;
+            column-gap: clamp(0px, calc((100% - var(--tools) * 32px) / (var(--tools) - 1)), 6px);
+          }
+
+          .elelany-lato .composer-toolbar .rich-editor-tool,
+          .elelany-lato .composer-toolbar .composer-media-tool {
+            flex-shrink: 1;
+            min-width: 0;
+            padding-inline: 0;
+          }
+
+          .elelany-lato .composer-toolbar .rich-editor-tool svg,
+          .elelany-lato .composer-toolbar .composer-media-tool svg {
+            max-width: 100%;
+          }
         }
 
         .elelany-lato .composer-toolbar .rich-editor-tool svg,
@@ -13738,20 +13775,7 @@ export default function App() {
                 )}
               </div>
 
-              {canSpeak ? (
-                <VoiceComposer
-                  // Leaving the chat throws away what is being recorded.
-                  key={`voice-${activeConversation?.id}`}
-                  place={() => composerShellRef.current}
-                  className={
-                    phoneLayout
-                      ? "my-1 -ml-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 [&_svg]:h-[23px] [&_svg]:w-[23px]"
-                      : "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-slate-600 transition hover:bg-shade/5"
-                  }
-                  onSend={(recording) => void sendVoiceMessage(recording)}
-                  onProblem={setAttachmentStatus}
-                />
-              ) : null}
+              {phoneLayout ? microphone : null}
 
               <button
                 disabled={!activeConversation}
@@ -13762,7 +13786,7 @@ export default function App() {
                 className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300"
                 type="button"
               >
-                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? t("Save") : t("Send")}</span></span>
+                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden lg:inline">{editingMessage ? t("Save") : t("Send")}</span></span>
               </button>
             </div>
 
@@ -13829,6 +13853,7 @@ export default function App() {
                     data-placeholder={editingMessage ? t("Edit your message") : activeConversation ? t("Type a message") : t("Select a chat first")}
                     className={`composer-copy h-full w-full overflow-y-auto px-4 py-3 ${composerIsFull ? "overscroll-contain" : "max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px]"} max-md:py-2 max-md:pr-11 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5`}
                   />
+                  {phoneLayout ? null : microphone}
                   {phoneLayout && activeConversation ? (
                     <button
                       type="button"
