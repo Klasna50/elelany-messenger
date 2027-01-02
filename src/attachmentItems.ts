@@ -33,7 +33,8 @@ function readLink(link: Element): Pick<AttachmentItem, "kind" | "url" | "name" |
     return { kind: "image", url: plainFileUrl((picture.startsWith("data:") && link.getAttribute("href")) || picture), name: link.closest("[data-file-name]")?.getAttribute("data-file-name") || "Photo" };
   }
 
-  if (link.getAttribute("data-attachment") !== "file") return null;
+  // A voice message is played in the chat.
+  if (link.getAttribute("data-attachment") !== "file" || link.hasAttribute("data-voice-seconds")) return null;
   const name = link.getAttribute("download") || "";
   const kind = attachmentKind(name);
   const url = storedFileUrl(link.getAttribute("href") || "");

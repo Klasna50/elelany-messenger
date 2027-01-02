@@ -477,14 +477,10 @@ body {
   color: rgb(var(--rose-600)) !important;
 }
 
-:root[data-theme="dark"] :is([data-message-context], [data-forwarded-message]) {
+:root[data-theme="dark"] [data-message-context] {
   background: rgb(var(--shade) / 0.07) !important;
   border-color: var(--accent-300) !important;
   color: rgb(var(--slate-600)) !important;
-}
-
-:root[data-theme="dark"] [data-forwarded-message] {
-  border-color: transparent !important;
 }
 
 :root[data-theme="dark"] [data-message-context] [style*="color"] {
@@ -632,5 +628,65 @@ body {
 @keyframes elelany-appear-late {
   from {
     opacity: 0;
+  }
+}
+
+/* The day, between the messages of a phone's chat. */
+.chat-day {
+  display: inline-block;
+  border-radius: 9px;
+  background: rgb(var(--surface));
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.14);
+  padding: 5px 11px;
+  color: rgb(var(--slate-600));
+  font-size: 12.5px;
+  line-height: 15px;
+}
+
+:root:not([data-theme="dark"]) .chat-day {
+  outline: 1px solid rgb(var(--slate-200) / 0.7);
+}
+
+:root[data-theme="dark"] .chat-day {
+  background: rgb(var(--slate-100));
+}
+
+/* The same while somebody scrolls, at the top of the chat. */
+.chat-day-floating {
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.chat-day-floating[data-shown] {
+  opacity: 1;
+}
+
+/* Behind a message that is held (MessageHoldMenu). */
+.hold-menu-ground {
+  background: rgb(var(--ground) / 0.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+.hold-menu-cut {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+
+/* What belongs to the message in the chat only. */
+:is([data-hold-menu], .message-info) [data-forward-arrow] {
+  display: none;
+}
+
+/* Beside a photo or file there has to be room for the forward arrow and the sender's picture. */
+@media (max-width: 767px) {
+  .elelany-lato [data-bubble] .attachment-message-content img[data-attachment-image] {
+    max-width: min(320px, calc(100vw - 132px)) !important;
+  }
+
+  .elelany-lato [data-bubble] .attachment-message-content [data-attachment="file"],
+  .elelany-lato [data-bubble] .attachment-message-content [data-attachment="pending-file"] {
+    max-width: min(340px, calc(100vw - 132px)) !important;
   }
 }

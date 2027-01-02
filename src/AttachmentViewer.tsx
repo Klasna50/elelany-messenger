@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { AttachmentItem } from "./attachmentItems";
 import { plainFileUrl } from "./chatFiles";
 import { t } from "./language";
 import { withDownloadName } from "./messageLinks";
 import { usePressOutside } from "./pressOutside";
-import { usePictureGestures } from "./pictureGestures";
+import { PHOTO_GAP, usePictureGestures } from "./pictureGestures";
 import { onTouchScreen } from "./platform";
 import type { MessageRow } from "./types";
 import { VideoPlayer } from "./VideoPlayer";
@@ -44,7 +45,6 @@ const BOTTOM_BUTTON =
   "h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-3.5 text-[15px] font-medium text-slate-800 shadow-sm transition hover:bg-slate-50";
 
 const ZOOMS = [1, 1.5, 2, 3];
-/** A swipe that begins this close to the side of the screen goes back or forward, not to the next photo. */
 /** Marks the step in the browser history that an open file takes. */
 export const VIEWER_STEP = "elelanyViewer";
 
@@ -108,7 +108,7 @@ export function AttachmentViewer(props: Props) {
   const { items, currentUserId, starredIds, paused, onClose } = props;
   const [currentKey, setCurrentKey] = useState(props.startKey);
   const [zoomStep, setZoomStep] = useState(0);
-  const [turns, setTurns] = useState(0);
+  const [turned, setTurned] = useState({ key: "", times: 0 });
   const [failed, setFailed] = useState(false);
   const [popup, setPopup] = useState<"more" | "react" | null>(null);
   usePressOutside(popup !== null, (target) => target.closest("[data-popup]"), () => setPopup(null));
@@ -118,6 +118,7 @@ export function AttachmentViewer(props: Props) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const currentThumbRef = useRef<HTMLButtonElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const pictureRef = useRef<HTMLDivElement | null>(null);
   const groundRef = useRef<HTMLDivElement | null>(null);
   const topBarRef = useRef<HTMLDivElement | null>(null);
@@ -143,7 +144,6 @@ export function AttachmentViewer(props: Props) {
 
   useEffect(() => {
     setZoomStep(0);
-    setTurns(0);
     setFailed(false);
     setPopup(null);
     setNotice("");
@@ -183,11 +183,9 @@ export function AttachmentViewer(props: Props) {
     area: areaRef,
     picture: pictureRef,
     around: () => [groundRef.current, topBarRef.current, bottomBarRef.current].filter((part) => part !== null),
-    onSide: (step) => {
-      if (!items[index + step]) return false;
-      show(index + step);
-      return true;
-    },
+    track: trackRef,
+    hasSide: (step) => Boolean(items[index + step]),
+    onSide: (step) => flushSync(() => show(index + step)),
     onClose: close,
     findOrigin: () => {
       const inChat = document.querySelector(`[data-message-id="${CSS.escape(String(item?.message.id))}"]`);
@@ -228,6 +226,7 @@ export function AttachmentViewer(props: Props) {
   const zoomable = !failed && (item.kind === "image" || item.kind === "pdf");
   const onMacDesktop = desktop()?.platform === "darwin";
   const zoom = ZOOMS[zoomStep];
+  const turns = turned.key === item.key ? turned.times : 0;
 
   const loadFile = async () => {
     const response = await fetch(item.url);
@@ -336,7 +335,7 @@ export function AttachmentViewer(props: Props) {
                 <div className="absolute right-0 top-full mt-1 w-[210px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
                   {zoomable && zoomStep < ZOOMS.length - 1 ? menuItem(t("Zoom in"), () => (byFinger ? gestures.current?.zoomBy(1.6) : setZoomStep(zoomStep + 1))) : null}
                   {zoomable && (byFinger || zoomStep > 0) ? menuItem(t("Zoom out"), () => (byFinger ? gestures.current?.zoomBy(1 / 1.6) : setZoomStep(zoomStep - 1))) : null}
-                  {isImage ? menuItem(t("Rotate"), () => setTurns(turns + 1)) : null}
+                  {isImage ? menuItem(t("Rotate"), () => setTurned({ key: item.key, times: turns + 1 })) : null}
                   {menuItem(t("Quote"), () => closeThen(props.onQuote))}
                   {shareable ? menuItem(t("Share"), () => void share(), "sm:hidden") : null}
                   {isImage ? menuItem(t("Draw"), () => void draw(), "sm:hidden") : null}
@@ -414,8 +413,48 @@ export function AttachmentViewer(props: Props) {
             <Suspense fallback={<div className="grid h-full place-items-center text-[15px] text-slate-500">{t("Opening…")}</div>}>
               <PdfPages key={item.key} url={item.url} zoom={zoom} onFail={() => setFailed(true)} />
             </Suspense>
+          ) : byFinger ? (
+            // The photos before and after lie beside this one. Each keeps its element when it becomes the open one,
+            // so nothing is loaded or drawn anew at the end of a swipe.
+            <div ref={trackRef} className="absolute inset-0 will-change-transform">
+              {[-1, 0, 1].map((step) => {
+                const entry = items[index + step];
+                if (!entry) return null;
+                const sideways = step === 0 && turns % 2 === 1;
+                return (
+                  <div
+                    key={entry.key}
+                    ref={step ? undefined : pictureRef}
+                    aria-hidden={step ? true : undefined}
+                    data-photo={step}
+                    className="absolute inset-y-0 flex w-full"
+                    style={{ containerType: "size", left: `calc(${step} * (100% + ${PHOTO_GAP}px))` }}
+                  >
+                    {entry.kind === "image" ? (
+                      <img
+                        src={entry.url}
+                        alt={step ? "" : entry.name}
+                        decoding="sync"
+                        draggable={false}
+                        onError={step ? undefined : () => setFailed(true)}
+                        data-sideways={sideways || undefined}
+                        className="m-auto shrink-0 object-contain"
+                        style={{
+                          ...(sideways ? { maxWidth: "100cqh", maxHeight: "100cqw" } : { maxWidth: "100%", maxHeight: "100%" }),
+                          transform: step === 0 && turns ? `rotate(${turns * 90}deg)` : undefined,
+                        }}
+                      />
+                    ) : (
+                      <div className="m-auto h-40 w-40 overflow-hidden rounded-2xl bg-slate-100">
+                        <Thumbnail item={entry} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : item.kind === "image" ? (
-            <div ref={pictureRef} className={`flex h-full w-full ${byFinger ? "" : "overflow-auto"}`} style={{ containerType: "size" }}>
+            <div className="flex h-full w-full overflow-auto" style={{ containerType: "size" }}>
               <img
                 key={item.key}
                 src={item.url}
@@ -423,8 +462,8 @@ export function AttachmentViewer(props: Props) {
                 draggable={false}
                 onError={() => setFailed(true)}
                 data-sideways={turns % 2 ? true : undefined}
-                onClick={byFinger ? undefined : () => setZoomStep(zoomStep ? 0 : 2)}
-                className={`m-auto shrink-0 object-contain ${byFinger ? "" : zoomStep ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+                onClick={() => setZoomStep(zoomStep ? 0 : 2)}
+                className={`m-auto shrink-0 object-contain ${zoomStep ? "cursor-zoom-out" : "cursor-zoom-in"}`}
                 style={{
                   ...(zoomStep
                     ? { width: `${zoom * 100}%`, maxWidth: "none" }

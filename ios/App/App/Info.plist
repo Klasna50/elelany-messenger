@@ -29,7 +29,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Elelany uses your camera for video calls and for photos you send.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Elelany uses your microphone for voice and video calls.</string>
+	<string>Elelany uses your microphone for voice messages and for voice and video calls.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Elelany saves photos from your chats when you ask it to.</string>
 	<key>UIApplicationSceneManifest</key>

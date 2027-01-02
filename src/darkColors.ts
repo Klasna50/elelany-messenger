@@ -2,12 +2,12 @@ import type { CSSProperties } from "react";
 
 // Colours that are not in index.css: the ones a person chose, for the app or for words in a message.
 
-type Hsl = { h: number; s: number; l: number };
+export type Hsl = { h: number; s: number; l: number };
 
 const pen = document.createElement("canvas").getContext("2d");
 
 /** Null for what is no plain colour, such as var(…), and for see-through ones. */
-function parse(color: string): Hsl | null {
+export function parseColor(color: string): Hsl | null {
   if (!pen || !color || color.includes("var(")) return null;
   pen.fillStyle = "#010203";
   pen.fillStyle = color;
@@ -25,29 +25,29 @@ function parse(color: string): Hsl | null {
   return { h: h * 60, s, l };
 }
 
-const css = ({ h, s, l }: Hsl) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
+export const colorCss = ({ h, s, l }: Hsl) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
 
 /** The same hue, deep enough for white words on it. */
 export function darkTint(color: string, l: number): string {
-  const hsl = parse(color);
-  return hsl ? css({ h: hsl.h, s: Math.min(hsl.s, 0.4), l }) : color;
+  const hsl = parseColor(color);
+  return hsl ? colorCss({ h: hsl.h, s: Math.min(hsl.s, 0.4), l }) : color;
 }
 
 /** The theme's colours: light tints become deep ones, and the deep one for words becomes light. */
 export function darkThemeStyle(style: CSSProperties): CSSProperties {
   const light = style as Record<string, string>;
-  const main = parse(light["--accent-400"]);
+  const main = parseColor(light["--accent-400"]);
   if (!main) return style;
 
-  const shade = (s: number, l: number) => css({ h: main.h, s: Math.min(main.s, s), l });
-  const strong = parse(light["--accent-500"]) || main;
+  const shade = (s: number, l: number) => colorCss({ h: main.h, s: Math.min(main.s, s), l });
+  const strong = parseColor(light["--accent-500"]) || main;
   return {
     ...style,
     "--accent-50": shade(0.3, 0.2),
     "--accent-100": shade(0.3, 0.26),
     "--accent-200": shade(0.34, 0.34),
     "--accent-300": shade(0.5, 0.48),
-    "--accent-500": css({ ...strong, l: Math.max(strong.l, 0.48) }),
+    "--accent-500": colorCss({ ...strong, l: Math.max(strong.l, 0.48) }),
     "--accent-700": shade(0.85, 0.77),
     "--app-gradient-a": darkTint(light["--app-gradient-a"], 0.24),
     "--app-gradient-b": darkTint(light["--app-gradient-b"], 0.29),
@@ -63,7 +63,7 @@ export function saturateThemeStyle(style: CSSProperties, amount: number): CSSPro
   if (amount === 1) return style;
   return Object.fromEntries(
     Object.entries(style).map(([name, color]) => {
-      const hsl = parse(String(color));
+      const hsl = parseColor(String(color));
       if (!hsl) return [name, color];
       if (amount < 1) {
         const [r, g, b] = [1, 3, 5].map((start) => parseInt(String(pen!.fillStyle).slice(start, start + 2), 16));
@@ -73,23 +73,23 @@ export function saturateThemeStyle(style: CSSProperties, amount: number): CSSPro
       const more = amount - 1;
       // Words have to stay readable, and tints must not turn into full colours.
       const nearer = name === "--accent-700" ? 0 : /-(300|400|500)$/.test(name) ? 0.55 : 0.2;
-      return [name, css({ h: hsl.h, s: hsl.s ? hsl.s + (1 - hsl.s) * more * 0.6 : 0, l: hsl.l + (0.5 - hsl.l) * more * nearer })];
+      return [name, colorCss({ h: hsl.h, s: hsl.s ? hsl.s + (1 - hsl.s) * more * 0.6 : 0, l: hsl.l + (0.5 - hsl.l) * more * nearer })];
     })
   ) as CSSProperties;
 }
 
 /** Words in a dark colour, made light enough to be read on a dark bubble. */
 export function readableOnDark(color: string): string {
-  const hsl = parse(color);
+  const hsl = parseColor(color);
   // Blue and violet look darker than other colours of the same lightness.
   const least = hsl && hsl.s > 0.3 && hsl.h > 210 && hsl.h < 300 ? 0.74 : 0.64;
   if (!hsl || hsl.l >= least) return color;
-  return css({ ...hsl, l: hsl.s < 0.5 && hsl.l < 0.4 ? 0.85 : least });
+  return colorCss({ ...hsl, l: hsl.s < 0.5 && hsl.l < 0.4 ? 0.85 : least });
 }
 
 /** White or light gray, as copied from a dark page. Most people would read it on a light bubble. */
 export function isPaleGray(color: string): boolean {
-  const hsl = parse(color);
+  const hsl = parseColor(color);
   return Boolean(hsl && hsl.l > 0.65 && (hsl.s < 0.35 || hsl.l > 0.95));
 }
 
@@ -110,7 +110,7 @@ export function messageColorsOnDark(html: string): string {
 
       let onMarker = marked;
       let hasColor = colored;
-      const background = parse(style.backgroundColor);
+      const background = parseColor(style.backgroundColor);
       if (background && background.l > 0.96) {
         style.removeProperty("background-color"); // the page it was copied from
       } else if (background && background.l > 0.6) {

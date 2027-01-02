@@ -49,7 +49,7 @@ import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMa
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { usePaneSlide } from "./paneSlide";
 import { smallSticker } from "./smallStickers";
-import { letDown, reachTop } from "./pickerSlide";
+import { drawnUp, letDown, reachTop } from "./pickerSlide";
 import { ChatSwipe } from "./ChatSwipe";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -58,6 +58,19 @@ import { SettingsButton, SettingsChoice, SettingsRow, SettingsSection, SettingsW
 import { shownSize, takeVideoPreview, useMissingVideoPreview, videoPreviewAttributes, type VideoPreview } from "./videoPreview";
 import { AnimatedEmojiIcon, EmojiModernIcon, KeyboardIcon, StickerModernIcon } from "./pickerIcons";
 import { keepMenuInList, placeReactionPanel, scrollSideways } from "./reactionPanel";
+import { usePressAndHold } from "./pressAndHold";
+import { MessageHoldMenu } from "./MessageHoldMenu";
+import { ActionIcon, actionSign, type MessageAction } from "./messageActions";
+import { COMPOSER_STEP, useFullComposer } from "./fullComposer";
+import { INFO_STEP, MessageInfo } from "./MessageInfo";
+import { ForwardWindow } from "./ForwardWindow";
+import { VoiceMessage } from "./VoiceMessage";
+import { VoiceComposer } from "./VoiceComposer";
+import { canRecord, type VoiceRecording } from "./voiceRecorder";
+import { clock, isVoice, pauseVoice, readVoice, stopVoice, voiceAttributes } from "./voiceMessages";
+import { BubbleColorSetting } from "./BubbleColorSetting";
+import { bubbleStyle, useBubbleColors } from "./bubbleColors";
+import { dayText, isSameDay, showDayWhileScrolling, timeText } from "./chatDays";
 import { isRepeatedTap } from "./secondTap";
 import { CHAT_PHOTO, PROFILE_PICTURE, STICKER, ownCopy, shrinkImage } from "./shrinkImage";
 import fisherGirlCat from "./assets/stickers/sticker-fisher-girl-cat.png";
@@ -445,6 +458,15 @@ function RichToolbarMenuIcon() {
   );
 }
 
+
+/** Two arrows that point out of the corners, or back. */
+function FullScreenIcon({ back }: { back: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={back ? "M20 4l-6.500 6.500M13.500 5v5.500H19M4 20l6.500-6.500M10.500 19v-5.500H5" : "M13.500 10.500 20 4M14.500 4H20v5.500M10.500 13.500 4 20M9.500 20H4v-5.500"} />
+    </svg>
+  );
+}
 
 function PaperclipModernIcon() {
   return (
@@ -1217,10 +1239,10 @@ function shortenText(value: string, maxLength = 160): string {
 // The names and texts in there belong to people and stay as they are.
 const translateSavedName = (name: string) => (name === "You" || name === "User" ? t(name) : name);
 const translateSavedPreview = (text: string) =>
-  text === "Animated emoji" || text === "Sticker" || text === "Attachment" || text === "Photo" ? t(text) : text;
+  text === "Animated emoji" || text === "Sticker" || text === "Attachment" || text === "Photo" || text === "Voice message" ? t(text) : text;
 
 function translateSavedHtml(html: string): string {
-  if (!/data-message-context=|data-forwarded-message=/i.test(html)) return html;
+  if (!/data-message-context=/i.test(html)) return html;
   return html
     .replace(
       /(<div\b[^>]*data-message-context=[^>]*>(?:<img\b[^>]*>)?<div\b[^>]*><div\b[^>]*>)(Answering|Quoted) ([^<]*)(<\/div><div\b[^>]*>)([^<]*)/i,
@@ -1229,8 +1251,7 @@ function translateSavedHtml(html: string): string {
         t(kind === "Answering" ? "Answering {name}" : "Quoted {name}", { name: translateSavedName(name) }) +
         between +
         translateSavedPreview(preview)
-    )
-    .replace(/(<div\b[^>]*data-forwarded-message=[^>]*>↪ )Forwarded(?=<\/div>)/gi, (_all, start: string) => start + t("Forwarded"));
+    );
 }
 
 function wordForMessage(html: string) {
@@ -1240,8 +1261,14 @@ function wordForMessage(html: string) {
   return "Message";
 }
 
+function voicePreview(html: string): string {
+  const voice = readVoice(html);
+  return voice ? `🎤 ${t("Voice message")} (${clock(voice.seconds)})` : "";
+}
+
 /** What a message says, in one line and in English, for saving it with an answer to it. */
 function getMessagePreviewToSave(message: MessageRow): string {
+  if (isVoice(message.body_html || "")) return "Voice message";
   const fileName = attachedFileName(message.body_html || "");
   if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(message.body_html || textToHtml(message.body_text)).trim() || message.body_text || "";
@@ -1249,6 +1276,8 @@ function getMessagePreviewToSave(message: MessageRow): string {
 }
 
 function getMessagePreviewText(message: MessageRow): string {
+  const voice = voicePreview(message.body_html || "");
+  if (voice) return voice;
   const fileName = attachedFileName(message.body_html || "");
   if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(translateSavedHtml(message.body_html || textToHtml(message.body_text))).trim() || message.body_text || "";
@@ -1261,6 +1290,8 @@ function getMessagePreviewText(message: MessageRow): string {
 // running them together. (line-clamp can't clamp pre-line text, so we cap the
 // lines here and the container hard-clips the height.)
 function getMessagePreviewMultiline(message: MessageRow): string {
+  const voice = voicePreview(message.body_html || "");
+  if (voice) return voice;
   const fileName = attachedFileName(message.body_html || "");
   if (fileName) return `📎 ${shortenText(fileName, 180)}`;
   const raw = htmlToText(translateSavedHtml(message.body_html || textToHtml(message.body_text))).trim();
@@ -1313,6 +1344,18 @@ function buildContextBannerHtml(context: ComposerContext): string {
     : "";
 
   return `<div data-message-context="${context.kind}" data-source-message-id="${escapeHtml(context.sourceMessageId)}" style="display:flex;gap:10px;align-items:flex-start;border-left:3px solid var(--accent-300,#fdba74);background:color-mix(in srgb,var(--accent-50,#fff7ed) 82%,white);border-radius:14px;padding:8px 10px;margin-bottom:8px;color:#475569;font-size:13px;line-height:18px;">${thumbnail}<div style="min-width:0;"><div style="font-weight:700;color:#334155;margin-bottom:2px;">${label} ${escapeHtml(context.senderName)}</div><div>${escapeHtml(shortenText(context.previewText, 220))}</div></div></div>`;
+}
+
+/** The app shows "Forwarded" itself, and a message that is forwarded once more is saved with it only once. */
+function withoutForwardedBanner(html: string): string {
+  if (!html.includes("data-forwarded-message")) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const banner of template.content.querySelectorAll("[data-forwarded-message]")) {
+    if (banner.nextElementSibling?.tagName === "BR") banner.nextElementSibling.remove();
+    banner.remove();
+  }
+  return template.innerHTML;
 }
 
 function buildForwardedBannerHtml(): string {
@@ -1556,13 +1599,14 @@ function buildAttachmentHtml({
   fileName,
   fileType,
   fileSize,
-  videoAttributes = {},
+  attributes = {},
 }: {
   fileUrl: string;
   fileName: string;
   fileType: string;
   fileSize: number;
-  videoAttributes?: Record<string, string>;
+  /** More marks for the card: the preview of a video, or what makes a sound file a voice message. */
+  attributes?: Record<string, string>;
 }): string {
   const safeUrl = escapeHtml(fileType.startsWith("image/") ? fileUrl : withDownloadName(fileUrl, fileName));
   const safeName = escapeHtml(displayFileName(fileName));
@@ -1574,7 +1618,7 @@ function buildAttachmentHtml({
     return `<div data-attachment="image" data-file-name="${safeName}" style="display:flex;flex-direction:column;gap:8px;"><a href="${safeUrl}" target="_blank" rel="noreferrer"><img data-attachment-image="true" src="${safeUrl}" alt="Attachment image" style="display:block;max-width:320px;max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:20px;" /></a></div>`;
   }
 
-  const extra = Object.entries(videoAttributes).map(([name, value]) => `${name}="${escapeHtml(value)}" `).join("");
+  const extra = Object.entries(attributes).map(([name, value]) => `${name}="${escapeHtml(value)}" `).join("");
   return `<a data-attachment="file" ${extra}href="${safeUrl}" target="_blank" rel="noreferrer" download="${safeName}" style="display:flex;align-items:center;gap:12px;min-width:220px;max-width:340px;padding:14px 16px;border-radius:22px;border:1px solid rgba(15,23,42,0.08);background:rgba(255,255,255,0.9);text-decoration:none;color:#334155;"><span data-attachment-icon="true" style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;background:rgba(15,23,42,0.05);font-size:18px;">📎</span><span style="min-width:0;display:flex;flex-direction:column;"><span style="font-size:15px;font-weight:700;line-height:1.25;">${safeName}</span><span style="font-size:12px;line-height:1.25;color:#64748b;">${subtitle || "FILE"}</span></span></a>`;
 }
 
@@ -2169,6 +2213,7 @@ const MessageBubble = memo(function MessageBubble({
   onAnswer,
   onQuote,
   onForward,
+  onInfo,
   messageRef,
   highlighted,
   reactionEmojis,
@@ -2190,6 +2235,8 @@ const MessageBubble = memo(function MessageBubble({
   onAnswer: (message: MessageRow) => void;
   onQuote: (message: MessageRow) => void;
   onForward: (message: MessageRow) => void;
+  /** Only for messages of one's own. */
+  onInfo: (message: MessageRow) => void;
   messageRef: (messageId: string, node: HTMLDivElement | null) => void;
   highlighted?: boolean;
   reactionEmojis: string[];
@@ -2202,26 +2249,29 @@ const MessageBubble = memo(function MessageBubble({
   const messageRootRef = useRef<HTMLDivElement | null>(null);
   const actionBarRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
-  const bubbleColumnRef = useRef<HTMLDivElement | null>(null);
   const reactionPanelRef = useRef<HTMLDivElement | null>(null);
   const emojiRowRef = useRef<HTMLDivElement | null>(null);
 
-  // What a mouse finds by hovering, a finger gets with a tap: "message" shows the
-  // emojis and the buttons of the message, and the id of whoever reacted shows their name.
+  // What a mouse finds by hovering or with its right button, a finger gets by staying on the message.
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const [held, setHeld] = useState(false);
+  const hold = usePressAndHold(() => {
+    if (!localPending) setHeld(true);
+  });
+
+  // The id of whoever reacted, to show their name after a tap.
   const [tapped, setTapped] = useState("");
   const toggleTapped = (what: string) => setTapped((current) => (current === what ? "" : what));
   usePressOutside(tapped !== "", (target) => messageRootRef.current?.contains(target), () => setTapped(""), { alsoTaps: true });
 
-  const reactionsOpen = pickerOpen || (tapped === "message" && !actionsOpen);
-
   // On every change of its size, too.
   useLayoutEffect(() => {
-    const [panel, root, bubble, buttons] = [reactionPanelRef.current, messageRootRef.current, bubbleColumnRef.current, actionBarRef.current];
-    if (!reactionsOpen || !panel || !root || !bubble || !buttons) return;
-    placeReactionPanel({ panel, message: root, bubble, buttons, forFinger: tapped === "message", mine: message.sender_id === currentUserId });
-  }, [reactionsOpen, reactionCustomizeOpen, reactionEmojis.length, tapped]);
+    const [panel, root, buttons] = [reactionPanelRef.current, messageRootRef.current, actionBarRef.current];
+    if (!pickerOpen || !panel || !root || !buttons) return;
+    placeReactionPanel({ panel, message: root, buttons });
+  }, [pickerOpen, reactionCustomizeOpen, reactionEmojis.length]);
 
-  useEffect(() => (reactionsOpen && emojiRowRef.current ? scrollSideways(emojiRowRef.current) : undefined), [reactionsOpen]);
+  useEffect(() => (pickerOpen && emojiRowRef.current ? scrollSideways(emojiRowRef.current) : undefined), [pickerOpen]);
 
   const popupOpen = pickerOpen || actionsOpen || contextMenu !== null;
   const closePopups = () => {
@@ -2280,6 +2330,8 @@ const MessageBubble = memo(function MessageBubble({
   const openContextMenu = (event: React.MouseEvent) => {
     if (localPending) return;
     event.preventDefault();
+    // Android sends this for a finger that stays. usePressAndHold deals with that.
+    if (onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch") return;
     setPickerOpen(false);
     setActionsOpen(false);
 
@@ -2303,7 +2355,7 @@ const MessageBubble = memo(function MessageBubble({
     }
 
     const menuWidth = 180;
-    const menuHeight = selection ? 56 : 268;
+    const menuHeight = selection ? 56 : 18 + actions.length * 37;
     const x = Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth));
     const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight));
     setContextMenu({ x, y, selection });
@@ -2313,7 +2365,9 @@ const MessageBubble = memo(function MessageBubble({
   const language = useLanguage();
   const dark = useDark();
   const senderName = message.profiles?.display_name || t("User");
-  const rawMessageHtml = message.body_html || textToHtml(message.body_text);
+  const savedHtml = message.body_html || textToHtml(message.body_text);
+  const isForwarded = savedHtml.includes("data-forwarded-message=");
+  const rawMessageHtml = useMemo(() => withoutForwardedBanner(savedHtml), [savedHtml]);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const filesVersion = useOpenFiles(rawMessageHtml);
   const messageHtml = useMemo(
@@ -2324,6 +2378,7 @@ const MessageBubble = memo(function MessageBubble({
     [rawMessageHtml, language, videoPreviewVersion, filesVersion, dark]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
+  const linkBelow = /data-message-context=/.test(messageHtml);
   const isStickerMessage = isStickerMessageRow(message);
   const isAttachmentMessage = isAttachmentMessageRow(message);
   const isAnimatedEmojiOnlyMessage = isAnimatedEmojiOnlyHtml(messageHtml);
@@ -2337,6 +2392,17 @@ const MessageBubble = memo(function MessageBubble({
   const editedAt = (message as MessageRow & { edited_at?: string | null }).edited_at;
   const localPending = (message as LocalPendingMessage).is_local_pending;
   const localStatus = (message as LocalPendingMessage).local_status;
+  const voice = useMemo(() => readVoice(localPending ? rawMessageHtml : messageHtml), [localPending, rawMessageHtml, messageHtml]);
+
+  const actions: MessageAction[] = [
+    { id: "answer", label: "Answer", run: () => onAnswer(message) },
+    { id: "quote", label: "Quote", run: () => onQuote(message) },
+    { id: "forward", label: "Forward", run: () => onForward(message) },
+    ...(voice ? [] : [{ id: "copy", label: "Copy Message", run: () => void copyMessageToClipboard() } as const]),
+    ...(mine ? [{ id: "info", label: "Info", run: () => onInfo(message) } as const] : []),
+    ...(editable ? [{ id: "edit", label: "Edit", run: () => onStartEdit(message) } as const] : []),
+    ...(deletable ? [{ id: "delete", label: "Delete", run: () => onDelete(message) } as const] : []),
+  ];
 
   const reactionChips = reactions.map((reaction) => {
     const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
@@ -2366,29 +2432,82 @@ const MessageBubble = memo(function MessageBubble({
       </button>
     );
   });
+  /** Which emojis stand in the row of quick reactions. */
+  const emojiChoice = (
+    <>
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">
+          {t("Your quick reactions")}
+        </span>
+        <span className="text-[11px] font-semibold text-slate-400">{reactionEmojis.length}/{REACTION_EMOJIS_MAX}</span>
+      </div>
+
+      <div className="grid max-h-[140px] grid-cols-9 gap-1 overflow-y-auto pr-1">
+        {REACTION_EMOJI_CHOICES.map((emoji) => {
+          const selected = reactionEmojis.includes(emoji);
+          const full = reactionEmojis.length >= REACTION_EMOJIS_MAX && !selected;
+
+          return (
+            <button
+              key={emoji}
+              type="button"
+              disabled={full}
+              onClick={() => onToggleReactionEmoji(emoji)}
+              className={`inline-flex h-[28px] w-[28px] items-center justify-center rounded-lg transition ${selected ? "bg-emerald-100 ring-1 ring-emerald-300" : full ? "opacity-30" : "hover:bg-slate-100"}`}
+              title={selected ? t("Remove from quick reactions") : full ? t("Remove one first") : t("Add to quick reactions")}
+            >
+              <TwemojiImage emoji={emoji} className="h-[17px] w-[17px] shrink-0" />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-1.5 text-[11px] text-slate-400">
+        {reactionEmojis.length >= REACTION_EMOJIS_MAX
+          ? t("Full ({count}). Tap a highlighted one to remove it.", { count: REACTION_EMOJIS_MAX })
+          : t("Tap to add up to {count} more. These stay on this device.", { count: REACTION_EMOJIS_MAX - reactionEmojis.length })}
+      </div>
+    </>
+  );
   const phone = usePhoneLayout();
   const failed = localPending && localStatus === "failed";
   // There "Seen by ..." stands below the bubble too, so the reactions stand beside it.
   const reactionsInRow = phone && mine && inGroup;
-  const inBubble = !isAnimatedEmojiOnlyMessage && !isStickerMessage && !isAttachmentMessage && !isPlainEmojiOnlyMessage;
+  const inBubble = !voice && !isAnimatedEmojiOnlyMessage && !isStickerMessage && !isAttachmentMessage && !isPlainEmojiOnlyMessage;
   // On a photo of its own, as in WhatsApp. What else has no bubble has it below.
   const onPhoto = isAttachmentMessage && /data-attachment="image"/.test(messageHtml) && !htmlToText(messageHtml).trim();
 
-  // Inside the bubble: on phones the date and time, and on sent messages the ticks. In a bubble it lies in the gap
+  // Inside the bubble: on phones the time (the day stands between the messages), and on sent messages the ticks. In a bubble it lies in the gap
   // below the text, so the bubble is as high as without it, and only so wide that it fits.
+  const bubbleLook = mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700";
+  // A forwarded photo or file lies in a bubble, together with the word above it.
+  const framed = isAttachmentMessage && isForwarded;
+  // As in WhatsApp, and where the message has no bubble above it.
+  const forwardedLabel = isForwarded ? (
+    <div data-forwarded-label className={`flex h-4 items-center text-[13px] italic leading-4 text-slate-500 ${inBubble ? "-mt-[38px] mb-[22px] max-md:-mt-[17px] max-md:mb-px" : framed ? "mx-2 mb-1.5 mt-1" : "mb-1"}`}>
+      <span className={`flex items-center gap-1 ${inBubble || framed || voice ? "" : "chat-note"}`}>
+        <ActionIcon id="forward" size={15} />
+        {t("Forwarded")}
+      </span>
+    </div>
+  ) : null;
   const meta = mine || phone || editedAt ? (
     <div
       className={`message-meta flex h-[14px] items-center justify-end gap-1 whitespace-nowrap text-[12px] leading-none ${
         inBubble
           ? "-mb-7 mt-3.5 text-slate-500 max-md:-mb-[18px] max-md:mt-1"
           : onPhoto
-            ? "pointer-events-none absolute bottom-2 right-2 h-[20px] rounded-full bg-slate-950/60 px-2 text-white"
-            : "mb-1.5 mt-0.5 text-slate-500"
+            ? `pointer-events-none absolute ${framed ? "bottom-3 right-3" : "bottom-2 right-2"} h-[20px] rounded-full bg-slate-950/60 px-2 text-white`
+            : voice
+              ? "pointer-events-none -mt-[14px] text-slate-500"
+              : framed
+                ? "mb-1 mr-2 mt-1 text-slate-500"
+                : "mb-1.5 mt-0.5 text-slate-500"
       }`}
     >
-      <span className={`flex items-center gap-1 ${inBubble || onPhoto ? "" : "chat-note"}`}>
+      <span className={`flex items-center gap-1 ${inBubble || onPhoto || voice || framed ? "" : "chat-note"}`}>
         {editedAt ? <span>{t("Edited")}</span> : null}
-        {phone ? <span>{formatDateTime(message.created_at)}</span> : null}
+        {phone ? <span>{timeText(message.created_at)}</span> : null}
         {mine && !failed ? <MessageTicks status={localPending ? "sent" : status} toAll={inGroup} onPhoto={onPhoto} /> : null}
       </span>
     </div>
@@ -2402,13 +2521,6 @@ const MessageBubble = memo(function MessageBubble({
       }}
       data-message-id={message.id}
       className={`group relative my-1.5 flex flex-wrap items-start gap-x-2 gap-y-2.5 ${mine ? "justify-end" : "justify-start"}`}
-      onClick={(event) => {
-        const byFinger = onTouchScreen() || (event.nativeEvent as PointerEvent).pointerType === "touch";
-        if (byFinger && !isRepeatedTap() && !(event.target as Element).closest("a, button, [data-reaction-panel]")) {
-          setReactionCustomizeOpen(false);
-          toggleTapped("message");
-        }
-      }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
       <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872] max-md:hidden">
@@ -2421,11 +2533,31 @@ const MessageBubble = memo(function MessageBubble({
         </div>
       ) : null}
 
-      <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
+      <div className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
         {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500"><span className="chat-note">{senderName}</span></div> : null}
 
-        <div className={`relative flex max-w-full flex-col ${mine ? "items-end" : "items-start"}`}>
-        {isAnimatedEmojiOnlyMessage ? (
+        <div ref={bubbleRef} data-bubble className={`relative flex max-w-full flex-col ${mine ? "items-end" : "items-start"}`} {...hold}>
+        {/* As in WhatsApp: photos, videos, files and voice messages have the way to other chats right beside them. */}
+        {(isAttachmentMessage || voice) && !localPending ? (
+          <button
+            type="button"
+            data-forward-arrow
+            aria-label={t("Forward")}
+            title={t("Forward")}
+            onClick={() => onForward(message)}
+            className={`absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-slate-500/25 text-slate-600 transition hover:bg-slate-500/40 ${mine ? "right-full mr-1.5" : "left-full ml-1.5"}`}
+          >
+            <ActionIcon id="forward" size={20} />
+          </button>
+        ) : null}
+        {forwardedLabel && !voice && !framed && !inBubble ? forwardedLabel : null}
+        {voice ? (
+          <div className={`voice-bubble rounded-3xl px-3 pb-2 pt-2.5 shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${bubbleLook}`}>
+            {forwardedLabel}
+            <VoiceMessage id={String(message.id)} voice={voice} avatar={<AvatarCircle imageUrl={senderAvatarUrl} label={senderName} size="sm" />} />
+            {meta}
+          </div>
+        ) : isAnimatedEmojiOnlyMessage ? (
           <div className={`animated-emoji-message-content mx-5 max-w-[320px] bg-transparent py-5 px-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
             <div
               className="message-copy break-words whitespace-pre-wrap text-[50px] leading-none [&_[data-animated-emoji]]:inline-block [&_[data-animated-emoji]]:origin-center [&_[data-animated-emoji]]:scale-[2] [&_[data-animated-emoji]]:bg-transparent [&_[data-animated-emoji]]:p-0 [&_[data-animated-emoji]]:shadow-none [&_[data-animated-emoji]]:mx-[26px] [&_[data-animated-emoji]]:my-[34px] [&_img[data-animated-emoji]]:h-[50px] [&_img[data-animated-emoji]]:w-[50px] [&_img[data-animated-emoji]]:object-contain"
@@ -2441,12 +2573,13 @@ const MessageBubble = memo(function MessageBubble({
 
           </div>
         ) : isAttachmentMessage ? (
-          <div className={`attachment-message-content max-w-[360px] bg-transparent p-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
+          <div className={`attachment-message-content max-w-[368px] ${framed ? `rounded-3xl p-1 shadow-sm ${bubbleLook}` : "bg-transparent p-0 shadow-none"} ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
+            {forwardedLabel}
             <div
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px]"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
             />
-
+            {framed ? meta : null}
           </div>
         ) : isPlainEmojiOnlyMessage ? (
           <div className={`plain-emoji-message-content mx-5 max-w-[360px] bg-transparent px-0 py-5 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
@@ -2460,16 +2593,18 @@ const MessageBubble = memo(function MessageBubble({
           // Roomy top/bottom padding so text sits well clear of the bubble edges:
           // 50px on a computer, half of it on a phone. Only this branch: emoji-only,
           // animated-emoji, sticker and attachment messages have no such gap.
-          <div className={`rounded-3xl px-4 py-[50px] max-md:py-[25px] shadow-sm ${highlighted ? "activity-message-highlight" : ""} ${mine ? "mine-message-bubble rounded-br-lg bg-emerald-100/60 text-slate-700" : "other-message-bubble rounded-bl-lg border border-emerald-50 bg-white text-slate-700"}`}>
+          <div className={`rounded-3xl px-4 py-[50px] max-md:py-[25px] shadow-sm has-[.link-preview]:max-w-[348px] ${highlighted ? "activity-message-highlight" : ""} ${bubbleLook}`}>
+            {forwardedLabel}
+            {linkUrl && !linkBelow ? <LinkPreviewCard url={linkUrl} below={false} belowLabel={isForwarded} /> : null}
             <div
               className="message-copy break-words whitespace-pre-wrap text-[18px] leading-[30px] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
               dangerouslySetInnerHTML={{ __html: messageHtml }}
             />
-            {linkUrl ? <LinkPreviewCard url={linkUrl} /> : null}
+            {linkUrl && linkBelow ? <LinkPreviewCard url={linkUrl} below /> : null}
             {meta}
           </div>
         )}
-        {inBubble ? null : meta}
+        {inBubble || voice || framed ? null : meta}
         </div>
 
         {/* As high with reactions as without, so that nothing below moves when somebody
@@ -2516,27 +2651,26 @@ const MessageBubble = memo(function MessageBubble({
           )}
 
           {!localPending ? (
-            <div ref={actionBarRef} className={`${reactionsOpen ? "" : "relative"} z-20 -mb-9 ml-1 inline-flex self-start items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen || tapped === "message" ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100"}`}>
+            <div ref={actionBarRef} className={`${pickerOpen ? "" : "relative"} z-20 -mb-9 ml-1 inline-flex touch:hidden self-start items-center gap-1 rounded-full border border-slate-100 bg-white/95 px-1.5 py-1 text-slate-500 shadow-md transition ${actionsOpen || pickerOpen ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100"}`}>
               <button
                 type="button"
                 onClick={() => {
                   setActionsOpen(false);
                   setPickerOpen((value) => !value);
                 }}
-                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[15px] transition hover:bg-emerald-50 hover:text-slate-700"
                 aria-label={t("Add reaction")}
                 title={t("Reaction")}
               >
                 <EmojiModernIcon />
               </button>
 
-              {/* A finger gets the emojis with the tap on the message, a mouse with
-                  the button above. placeReactionPanel says where they stand. */}
-              {reactionsOpen ? (
+              {/* For a mouse. placeReactionPanel says where they stand, and a finger gets MessageHoldMenu. */}
+              {pickerOpen ? (
                 <div
                   ref={reactionPanelRef}
                   data-reaction-panel
-                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[304px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl touch:max-w-[min(340px,calc(100vw-16px))]`}
+                  className={`absolute z-30 ${reactionCustomizeOpen ? "w-[324px]" : "w-max max-w-[304px]"} rounded-[18px] border border-emerald-100 bg-white p-2 shadow-xl`}
                 >
                   <div className="flex items-center gap-1">
                     {/* One line, however many there are: a finger swipes it, a wheel scrolls it. */}
@@ -2546,23 +2680,22 @@ const MessageBubble = memo(function MessageBubble({
                           key={emoji}
                           type="button"
                           aria-label={t("React with {emoji}", { emoji })}
-                          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50 touch:h-10 touch:w-10"
+                          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-slate-50 px-1 text-[20px] leading-none transition hover:bg-emerald-50"
                           onClick={() => {
                             onReact(message.id, emoji);
-                            setTapped("");
                             setPickerOpen(false);
                             setActionsOpen(false);
                             setReactionCustomizeOpen(false);
                           }}
                         >
-                          <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0 touch:h-7 touch:w-7" />
+                          <TwemojiImage emoji={emoji} loading="eager" className="h-[23px] w-[23px] shrink-0" />
                         </button>
                       ))}
                     </div>
 
                     <button
                       type="button"
-                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl touch:h-10 touch:w-10 text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
+                      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl text-[19px] font-bold leading-none transition ${reactionCustomizeOpen ? "bg-emerald-100 text-emerald-700" : "bg-slate-50 text-slate-500 hover:bg-emerald-50"}`}
                       onClick={() => setReactionCustomizeOpen((open) => !open)}
                       title={t("Choose your quick reactions")}
                       aria-label={t("Choose your quick reactions")}
@@ -2572,40 +2705,7 @@ const MessageBubble = memo(function MessageBubble({
                   </div>
 
                   {reactionCustomizeOpen ? (
-                    <div className="mt-2 border-t border-emerald-50 pt-2">
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                          {t("Your quick reactions")}
-                        </span>
-                        <span className="text-[11px] font-semibold text-slate-400">{reactionEmojis.length}/{REACTION_EMOJIS_MAX}</span>
-                      </div>
-
-                      <div className="grid max-h-[140px] grid-cols-9 gap-1 overflow-y-auto pr-1">
-                        {REACTION_EMOJI_CHOICES.map((emoji) => {
-                          const selected = reactionEmojis.includes(emoji);
-                          const full = reactionEmojis.length >= REACTION_EMOJIS_MAX && !selected;
-
-                          return (
-                            <button
-                              key={emoji}
-                              type="button"
-                              disabled={full}
-                              onClick={() => onToggleReactionEmoji(emoji)}
-                              className={`inline-flex h-[28px] w-[28px] items-center justify-center rounded-lg transition ${selected ? "bg-emerald-100 ring-1 ring-emerald-300" : full ? "opacity-30" : "hover:bg-slate-100"}`}
-                              title={selected ? t("Remove from quick reactions") : full ? t("Remove one first") : t("Add to quick reactions")}
-                            >
-                              <TwemojiImage emoji={emoji} className="h-[17px] w-[17px] shrink-0" />
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="mt-1.5 text-[11px] text-slate-400">
-                        {reactionEmojis.length >= REACTION_EMOJIS_MAX
-                          ? t("Full ({count}). Tap a highlighted one to remove it.", { count: REACTION_EMOJIS_MAX })
-                          : t("Tap to add up to {count} more. These stay on this device.", { count: REACTION_EMOJIS_MAX - reactionEmojis.length })}
-                      </div>
-                    </div>
+                    <div className="mt-2 border-t border-emerald-50 pt-2">{emojiChoice}</div>
                   ) : null}
                 </div>
               ) : null}
@@ -2618,7 +2718,7 @@ const MessageBubble = memo(function MessageBubble({
                     setPickerOpen(false);
                     onStartEdit(message);
                   }}
-                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700 touch:hidden"
+                  className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[14px] transition hover:bg-emerald-50 hover:text-slate-700"
                   aria-label={t("Edit message")}
                   title={t("Edit message")}
                 >
@@ -2641,83 +2741,21 @@ const MessageBubble = memo(function MessageBubble({
 
               {actionsOpen ? (
                 <div ref={(menu) => menu && keepMenuInList(menu)} className="absolute bottom-full left-0 z-30 mb-2 w-max min-w-[156px] overflow-hidden rounded-[18px] border border-emerald-100 bg-white shadow-xl">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setPickerOpen(false);
-                      onAnswer(message);
-                    }}
-                    className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
-                  >
-                    <span>{t("Answer")}</span>
-                    <span>↩</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setPickerOpen(false);
-                      onQuote(message);
-                    }}
-                    className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
-                  >
-                    <span>{t("Quote")}</span>
-                    <span>❝</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setPickerOpen(false);
-                      onForward(message);
-                    }}
-                    className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
-                  >
-                    <span>{t("Forward")}</span>
-                    <span>↪</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActionsOpen(false);
-                      setPickerOpen(false);
-                      void copyMessageToClipboard();
-                    }}
-                    className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50"
-                  >
-                    <span>{t("Copy Message")}</span>
-                    <span>⧉</span>
-                  </button>
-                  {/* Only for a finger: a mouse has the pencil right beside the "…". */}
-                  {editable ? (
+                  {/* Editing has its pencil right beside the "…". */}
+                  {actions.filter(({ id }) => id !== "edit").map(({ id, label, run }) => (
                     <button
+                      key={id}
                       type="button"
                       onClick={() => {
                         closePopups();
-                        setTapped("");
-                        onStartEdit(message);
+                        run();
                       }}
-                      className="hidden w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-slate-700 transition hover:bg-emerald-50 touch:flex"
+                      className={`flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium transition ${id === "delete" ? "text-rose-500 hover:bg-rose-50" : "text-slate-700 hover:bg-emerald-50"}`}
                     >
-                      <span>{t("Edit")}</span>
-                      <span className="inline-flex items-center [&_svg]:h-[18px] [&_svg]:w-[18px]"><MessageEditMiniIcon /></span>
+                      <span>{t(label)}</span>
+                      <span className="inline-flex items-center">{id === "delete" ? <MessageTrashMiniIcon /> : actionSign(id)}</span>
                     </button>
-                  ) : null}
-                  {deletable ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionsOpen(false);
-                        setPickerOpen(false);
-                        onDelete(message);
-                      }}
-                      className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-[14px] font-medium text-rose-500 transition hover:bg-rose-50"
-                    >
-                      <span>{t("Delete")}</span>
-                      <span className="inline-flex items-center"><MessageTrashMiniIcon /></span>
-                    </button>
-                  ) : null}
+                  ))}
                 </div>
               ) : null}
             </div>
@@ -2755,62 +2793,37 @@ const MessageBubble = memo(function MessageBubble({
               <span>⧉</span>
             </button>
           ) : (
-            <>
+            actions.map(({ id, label, run }) => (
               <button
+                key={id}
                 type="button"
-                onClick={() => { setContextMenu(null); onAnswer(message); }}
-                className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
+                onClick={() => {
+                  setContextMenu(null);
+                  run();
+                }}
+                className={`flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition ${id === "delete" ? "text-rose-500 hover:bg-rose-50" : "hover:bg-emerald-50"}`}
               >
-                <span>{t("Answer")}</span>
-                <span>↩</span>
+                <span>{t(label)}</span>
+                <span>{actionSign(id)}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => { setContextMenu(null); onQuote(message); }}
-                className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
-              >
-                <span>{t("Quote")}</span>
-                <span>❝</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setContextMenu(null); onForward(message); }}
-                className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
-              >
-                <span>{t("Forward")}</span>
-                <span>↪</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setContextMenu(null); void copyMessageToClipboard(); }}
-                className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
-              >
-                <span>{t("Copy Message")}</span>
-                <span>⧉</span>
-              </button>
-              {editable ? (
-                <button
-                  type="button"
-                  onClick={() => { setContextMenu(null); onStartEdit(message); }}
-                  className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left transition hover:bg-emerald-50"
-                >
-                  <span>{t("Edit")}</span>
-                  <span>✎</span>
-                </button>
-              ) : null}
-              {deletable ? (
-                <button
-                  type="button"
-                  onClick={() => { setContextMenu(null); onDelete(message); }}
-                  className="flex w-full items-center justify-between gap-4 px-3 py-2 text-left text-rose-500 transition hover:bg-rose-50"
-                >
-                  <span>{t("Delete")}</span>
-                  <span>🗑</span>
-                </button>
-              ) : null}
-            </>
+            ))
           )}
         </div>
+      ) : null}
+
+      {held && bubbleRef.current ? (
+        <MessageHoldMenu
+          bubble={bubbleRef.current}
+          mine={mine}
+          emojis={reactionEmojis}
+          ownEmoji={reactions.find((reaction) => reaction.user_id === currentUserId)?.emoji}
+          renderEmoji={(emoji) => <TwemojiImage emoji={emoji} loading="eager" className="h-[30px] w-[30px] shrink-0" />}
+          actions={actions}
+          emojiChoice={emojiChoice}
+          onReact={(emoji) => onReact(message.id, emoji)}
+          onRemoveReaction={() => onRemoveReaction(message.id)}
+          onClose={() => setHeld(false)}
+        />
       ) : null}
     </div>
   );
@@ -2971,8 +2984,9 @@ export default function App() {
   const [editingMessage, setEditingMessage] = useState<MessageRow | null>(null);
   const [composerContext, setComposerContext] = useState<ComposerContext | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<MessageRow | null>(null);
-  const forwardWindowRef = useRef<HTMLDivElement | null>(null);
-  usePressOutside(forwardingMessage !== null, (target) => forwardWindowRef.current?.contains(target), () => setForwardingMessage(null));
+  const [infoMessage, setInfoMessage] = useState<{ message: MessageRow; bubble: HTMLElement } | null>(null);
+  const [composerIsEmpty, setComposerIsEmpty] = useState(true);
+  const bubbleColors = useBubbleColors();
   const [messageActionStatus, setMessageActionStatus] = useState("");
   const [attachmentStatus, setAttachmentStatus] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
@@ -3341,6 +3355,8 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dark, monochrome, accentTheme, accentEffect, colorSaturation]
   );
+  const themeColor = (lightThemeStyle as Record<string, string>)["--accent-400"];
+  const bubbles = useMemo(() => bubbleStyle(bubbleColors, themeColor, dark), [bubbleColors, themeColor, dark]);
   const textSizeClass = `elelany-size-${uiTextSize}`;
   const phoneLayout = usePhoneLayout();
   const toolbarIconSizeClass = `elelany-rich-icons-${richTextIconSize}`;
@@ -4512,6 +4528,12 @@ export default function App() {
   };
 
   const phonePickerOpen = phoneLayout && openPicker !== null;
+  // On phones the microphone stands where "Send" comes as soon as something is written, as in WhatsApp.
+  const composerShellRef = useRef<HTMLDivElement | null>(null);
+  const fullComposer = useFullComposer(composerShellRef);
+  const composerIsFull = fullComposer.full;
+  const canSpeak = Boolean(activeConversation) && composerIsEmpty && !composerIsFull && !editingMessage && !composerContext && callStatus === "idle" && canRecord();
+  useEffect(() => fullComposer.close(false), [activeConversation?.id, phoneLayout]);
   usePressOutside(composerWindowOpen && !phonePickerOpen, (target) => pickerToolbarRef.current?.contains(target), closeFloatingWindows);
   // On a phone the picker is no window over the chat but part of writing, like the keyboard.
   usePressOutside(phonePickerOpen, (target) => target.closest(".composer-shell, .phone-picker"), closeFloatingWindows, { alsoTaps: true });
@@ -5858,10 +5880,15 @@ export default function App() {
     void newestRef.current?.olderCame(list.scrollHeight - height);
   };
 
+  // The day at the top is for whoever looks for something, not for a chat that glides up with a new message.
+  const dayLabelRef = useRef<HTMLSpanElement | null>(null);
+  const scrolledByHandRef = useRef(0);
+
   const handleMessagesScroll = () => {
     if (!activeConversation || !messagesScrollRef.current) return;
+    if (phoneLayout && Date.now() - scrolledByHandRef.current < 2500) showDayWhileScrolling(messagesScrollRef.current, dayLabelRef.current);
 
-    messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop + drawnUp(messagesEndRef.current!.parentElement!);
     const { scrollHeight, scrollTop, clientHeight } = messagesScrollRef.current;
     leftAtEndRef.current[activeConversation.id] = scrollHeight - scrollTop - clientHeight < 60;
     const list = messagesScrollRef.current;
@@ -5879,6 +5906,7 @@ export default function App() {
 
   const handleMessagesWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     if (!activeConversation || !messagesScrollRef.current) return;
+    scrolledByHandRef.current = Date.now();
     if (event.deltaY >= 0) return;
     if (messagesFullyLoaded[activeConversation.id] || messagesLoadingOlder[activeConversation.id]) return;
 
@@ -6613,6 +6641,7 @@ export default function App() {
   const richEditorActiveClass = (active: boolean) => (active ? "rich-editor-active" : "");
 
   const syncEditorState = () => {
+    setComposerIsEmpty(!hasMeaningfulComposerContent(editorRef.current?.innerHTML || ""));
     // Keep typing instant: do not mirror the contentEditable HTML into React state
     // and do not send typing broadcasts directly inside the keypress event.
     // Send reads directly from editorRef.
@@ -7170,6 +7199,14 @@ export default function App() {
   const setEditorContent = (html: string) => {
     if (editorRef.current) editorRef.current.innerHTML = html;
     setComposerHtml(html);
+    setComposerIsEmpty(!hasMeaningfulComposerContent(html));
+  };
+
+  const toggleFullComposer = () => {
+    if (composerIsFull) return fullComposer.close();
+    fullComposer.open();
+    // For writing. With the emoji picker open it is writing already.
+    if (!openPicker && document.activeElement !== editorRef.current) openKeyboard(focusEditor);
   };
 
   const clearEditor = () => {
@@ -7183,6 +7220,7 @@ export default function App() {
     setRichTextPicker(null);
     setStickerManagerOpen(false);
     setNewStickerPackStatus("");
+    fullComposer.close(false);
   };
 
   const openConversation = async (item: ChatListItem, options?: { keepLeftPanelMode?: boolean; suppressAutoScroll?: boolean }) => {
@@ -8040,7 +8078,7 @@ export default function App() {
             fileName: file.name,
             fileType: file.type || "application/octet-stream",
             fileSize: file.size,
-            videoAttributes,
+            attributes: videoAttributes,
           }),
         })
         .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
@@ -8784,6 +8822,68 @@ export default function App() {
     void fetchSeenSummaries(activeConversationId);
   };
 
+  const sendVoiceMessage = async (recording: VoiceRecording) => {
+    if (!activeConversation || !session) return;
+
+    const conversationId = activeConversation.id;
+    const { file, seconds, wave } = recording;
+    const html = (fileUrl: string) => buildAttachmentHtml({ fileUrl, fileName: file.name, fileType: file.type, fileSize: file.size, attributes: voiceAttributes(seconds, wave) });
+    const ownUrl = URL.createObjectURL(file);
+    const text = `🎤 Voice message (${clock(seconds)})`;
+    const tempId = `temp-voice-${crypto.randomUUID()}`;
+    const optimisticMessage = {
+      id: tempId,
+      conversation_id: conversationId,
+      sender_id: session.user.id,
+      body_text: text,
+      body_html: html(ownUrl),
+      created_at: timeOfNewMessage(conversationId),
+      edited_at: null,
+      profiles: { display_name: currentProfile?.display_name || "You", avatar_url: getAvatarUrl(currentProfile) },
+      seen_at: null,
+      is_local_pending: true,
+      local_status: "sending",
+      local_client_id: tempId,
+    } as LocalPendingMessage;
+
+    // It can be heard at once, while it is still on its way.
+    addPendingTextMessage(conversationId, optimisticMessage);
+    setConversationMessages(conversationId, [optimisticMessage]);
+    scrollToConversationBottom("smooth");
+
+    const filePath = `${conversationId}/${session.user.id}/${Date.now()}-${crypto.randomUUID()}/${sanitizeStorageFileName(file.name)}`;
+    const fail = (error: { message?: string }) => {
+      console.error(error);
+      markLocalPendingMessageFailed(conversationId, tempId, error.message || t("Send failed."));
+      setAttachmentStatus(t("The voice message could not be sent. Please check your connection and try again."));
+    };
+    const { error: uploadError } = await supabase.storage.from(CHAT_UPLOAD_BUCKET).upload(filePath, file, { cacheControl: "3600", upsert: false, contentType: file.type });
+    if (uploadError) return fail(uploadError);
+
+    const { data: createdMessage, error } = await supabase
+      .from("messages")
+      .insert({ conversation_id: conversationId, sender_id: session.user.id, body_text: text, body_html: html(supabase.storage.from(CHAT_UPLOAD_BUCKET).getPublicUrl(filePath).data.publicUrl) })
+      .select("*, profiles!messages_sender_id_fkey(display_name, avatar_url)")
+      .single();
+    if (error) return fail(error);
+
+    const message = createdMessage as unknown as MessageRow;
+    await Promise.all([whenLanded(), openFilesIn([message.body_html])]);
+    removePendingTextMessage(conversationId, tempId);
+    removeLocalPendingFromMessageCache(conversationId, tempId);
+    setConversationMessages(conversationId, [{ ...message, local_client_id: tempId, is_local_pending: false } as MessageRow]);
+    window.setTimeout(() => URL.revokeObjectURL(ownUrl), 60_000);
+
+    void fetchConversations();
+    void fetchSeenSummaries(conversationId);
+  };
+
+  // There is no player outside of the chat, so a voice message ends with it. A call silences it.
+  useEffect(() => stopVoice, [activeConversation?.id]);
+  useEffect(() => {
+    if (callStatus !== "idle" || (phoneLayout && mobilePane !== "chat")) pauseVoice();
+  }, [callStatus, phoneLayout, mobilePane]);
+
   const toggleAnimatedEmojiFavorite = (itemId: string) => {
     setAnimatedEmojiFavorites((current) =>
       current.includes(itemId) ? current.filter((id) => id !== itemId) : [itemId, ...current].slice(0, 200)
@@ -8842,35 +8942,52 @@ export default function App() {
     setStickerManagerOpen(false);
   };
 
-  const forwardMessageToConversation = async (targetConversationId: string) => {
-    if (!session || !forwardingMessage) return;
+  /** To chats and groups by their id, and to people without a chat so far by `contact:` and theirs. Answers with what went wrong. */
+  const forwardMessageTo = async (targets: string[]): Promise<string> => {
+    if (!session || !forwardingMessage) return "";
 
-    const originalHtml = safeMessageHtml(forwardingMessage.body_html || textToHtml(forwardingMessage.body_text));
-    const originalText = htmlToText(originalHtml).trim() || forwardingMessage.body_text || "Message";
+    const originalHtml = withoutForwardedBanner(safeMessageHtml(forwardingMessage.body_html || textToHtml(forwardingMessage.body_text)));
+    const originalText = isVoice(originalHtml) ? voicePreview(originalHtml) : htmlToText(originalHtml).trim() || forwardingMessage.body_text || "Message";
 
-    const { error } = await supabase.from("messages").insert({
-      conversation_id: targetConversationId,
-      sender_id: session.user.id,
-      body_text: `Forwarded\n${originalText}`,
-      body_html: `${buildForwardedBannerHtml()}${originalHtml}`,
-    });
+    for (const target of targets) {
+      const contact = target.startsWith("contact:") ? contactsAtoZ.find(({ id }) => `contact:${id}` === target) : undefined;
+      const conversationId = contact ? (await getDirectChat(contact))?.id : target;
+      const { error } = conversationId
+        ? await supabase.from("messages").insert({
+            conversation_id: conversationId,
+            sender_id: session.user.id,
+            body_text: `Forwarded\n${originalText}`,
+            body_html: `${buildForwardedBannerHtml()}${originalHtml}`,
+          })
+        : { error: { message: "" } };
 
-    if (error) {
-      console.error(error);
-      setMessageActionStatus(error.message || t("Could not forward this message."));
-      return;
+      if (error) {
+        console.error(error);
+        return error.message || t("Could not forward this message.");
+      }
+      if (activeConversationIdRef.current === conversationId) {
+        void fetchMessages(conversationId);
+        void fetchSeenSummaries(conversationId);
+      }
     }
 
     setForwardingMessage(null);
-    setMessageActionStatus(t("Message forwarded."));
+    setAttachmentStatus(t("Message forwarded."));
+    window.setTimeout(() => setAttachmentStatus(""), 1800);
     await fetchConversations();
+    return "";
+  };
 
-    if (activeConversationIdRef.current === targetConversationId) {
-      await fetchMessages(targetConversationId);
-      await fetchSeenSummaries(targetConversationId);
-    }
+  const showMessageInfo = (message: MessageRow) => {
+    const bubble = messageRefs.current[message.id]?.querySelector<HTMLElement>("[data-bubble]");
+    if (!bubble) return;
+    setInfoMessage({ message, bubble });
+    if (onPhoneLayout()) window.history.pushState({ ...window.history.state, [INFO_STEP]: true }, "");
+  };
 
-    window.setTimeout(() => setMessageActionStatus(""), 1800);
+  const closeMessageInfo = () => {
+    setInfoMessage(null);
+    if (window.history.state?.[INFO_STEP]) window.history.back();
   };
 
   const getActiveCallRecipientIds = () => {
@@ -9832,7 +9949,11 @@ export default function App() {
       if (page) return setSettingsOpen(true);
     }
 
-    if (step?.[VIEWER_STEP]) {
+    if (!step?.[COMPOSER_STEP]) fullComposer.left();
+    if (step?.[INFO_STEP] || (step?.[COMPOSER_STEP] && !composerIsFull)) {
+      // Forward to a page that was closed.
+      window.history.back();
+    } else if (step?.[VIEWER_STEP]) {
       // Forward to the file that was just closed, unless it is gone by now.
       const key = lastAttachmentKeyRef.current;
       if (viewerItems(messages).some((item) => item.key === key)) void openAttachmentViewer(key);
@@ -9933,6 +10054,7 @@ export default function App() {
     onAnswer: startAnswerMessage,
     onQuote: startQuoteMessage,
     onForward: startForwardMessage,
+    onInfo: showMessageInfo,
     onToggleReactionEmoji: toggleReactionEmoji,
     messageRef: (messageId: string, node: HTMLDivElement | null) => {
       messageRefs.current[messageId] = node;
@@ -10500,7 +10622,7 @@ export default function App() {
       id: "appearance",
       label: t("Appearance"),
       value: t(APPEARANCES.find(({ id }) => id === appearance)!.label),
-      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color saturation"), t("Color style"), t("Text size")],
+      finds: [...APPEARANCES.map(({ label }) => t(label)), t("Chat background"), t("Theme color"), t("Color saturation"), t("Color style"), t("Text size"), t("Message bubbles"), t("Bubble color"), t("Bubble saturation")],
       content: (
         <>
           <AppearanceSetting />
@@ -10508,6 +10630,7 @@ export default function App() {
             <div className="other-message-bubble max-w-[80%] self-start rounded-2xl rounded-bl-md bg-white px-4 py-2.5 text-slate-700 shadow-sm">{t("How do you like the new look?")}</div>
             <div className="mine-message-bubble max-w-[80%] self-end rounded-2xl rounded-br-md bg-emerald-100/60 px-4 py-2.5 text-slate-700 shadow-sm">{t("Very nice, and easy to read!")}</div>
           </LookPreview>
+          <BubbleColorSetting themeColor={themeColor} />
           <ChatBackgroundSetting />
           {monochrome ? (
             <p className="mb-6 px-1 text-[13px] text-slate-500">{t("Monochrome does without a theme color. The other themes have one.")}</p>
@@ -10659,6 +10782,22 @@ export default function App() {
     />
   ) : null;
 
+  const microphone = canSpeak ? (
+    <VoiceComposer
+      // Leaving the chat throws away what is being recorded.
+      key={`voice-${activeConversation?.id}`}
+      place={() => composerShellRef.current}
+      className={
+        phoneLayout
+          ? "my-1 -ml-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 [&_svg]:h-[23px] [&_svg]:w-[23px]"
+          : // In the corner of the message box, where nothing is written yet. Beside the tools it took the room of one of them.
+            "absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-shade/5 hover:text-slate-700"
+      }
+      onSend={(recording) => void sendVoiceMessage(recording)}
+      onProblem={setAttachmentStatus}
+    />
+  ) : null;
+
   return (
     <>
       <style>{`
@@ -10746,6 +10885,16 @@ export default function App() {
           -webkit-user-drag: none;
         }
 
+        /* A finger that stays on a message opens its menu. Otherwise the phone would select words or offer to save the photo. */
+        @media not all and (hover: hover) and (pointer: fine) {
+          .elelany-lato [data-messages] [data-bubble],
+          .elelany-lato [data-messages] [data-bubble] * {
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -webkit-touch-callout: none !important;
+          }
+        }
+
         .elelany-lato .message-copy *,
         .elelany-lato .mine-message-bubble,
         .elelany-lato .other-message-bubble,
@@ -10819,6 +10968,27 @@ export default function App() {
         .elelany-lato .composer-toolbar .composer-media-tool {
           width: var(--media-tool-button) !important;
           height: var(--media-tool-button) !important;
+        }
+
+        /* On a computer the tools stay on one line, and move closer together where the chat is narrow. */
+        @media (min-width: 768px) {
+          .elelany-lato .composer-toolbar {
+            --tools: 14;
+            flex-wrap: nowrap;
+            column-gap: clamp(0px, calc((100% - var(--tools) * 32px) / (var(--tools) - 1)), 6px);
+          }
+
+          .elelany-lato .composer-toolbar .rich-editor-tool,
+          .elelany-lato .composer-toolbar .composer-media-tool {
+            flex-shrink: 1;
+            min-width: 0;
+            padding-inline: 0;
+          }
+
+          .elelany-lato .composer-toolbar .rich-editor-tool svg,
+          .elelany-lato .composer-toolbar .composer-media-tool svg {
+            max-width: 100%;
+          }
         }
 
         .elelany-lato .composer-toolbar .rich-editor-tool svg,
@@ -11225,29 +11395,6 @@ export default function App() {
           }
         }
 
-        .elelany-lato .message-forward-dialog {
-          background: linear-gradient(145deg, rgb(var(--surface)), color-mix(in srgb, var(--accent-50) 70%, rgb(var(--surface)))) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 84%, rgb(var(--surface))) !important;
-          color: rgb(var(--slate-600)) !important;
-        }
-
-        .elelany-lato .message-forward-preview {
-          background-color: color-mix(in srgb, var(--accent-50) 78%, rgb(var(--surface))) !important;
-          border-color: color-mix(in srgb, var(--accent-100) 76%, rgb(var(--surface))) !important;
-          color: rgb(var(--slate-600)) !important;
-        }
-
-        .elelany-lato .message-forward-chat {
-          border-color: color-mix(in srgb, var(--accent-100) 64%, rgb(var(--slate-200))) !important;
-        }
-
-        @media (hover: hover) and (pointer: fine) {
-          .elelany-lato .message-forward-chat:hover {
-            background-color: color-mix(in srgb, var(--accent-50) 76%, rgb(var(--surface))) !important;
-            border-color: color-mix(in srgb, var(--accent-200) 86%, rgb(var(--surface))) !important;
-          }
-        }
-
         .elelany-lato img[data-twemoji="true"],
         .elelany-lato .twemoji-inline {
           display: inline-block;
@@ -11388,7 +11535,7 @@ export default function App() {
           transition: background 0.24s ease;
         }
 
-        .elelany-lato.app-bg > div {
+        .elelany-lato.app-bg > div:not([data-hold-menu]) {
           /* Same gray as the sidebar, so the floating message card sits on one
              even gray ground. */
           background: rgb(var(--ground)) !important;
@@ -11715,6 +11862,20 @@ export default function App() {
           border-color: transparent !important;
         }
 
+        /* Colors of one's own for the bubbles (src/bubbleColors.ts) win over every theme and style. */
+        .elelany-lato[data-bubble-mine]:not(#own) .mine-message-bubble {
+          background: var(--bubble-mine) !important;
+        }
+
+        .elelany-lato[data-bubble-theirs]:not(#own) .other-message-bubble {
+          background: var(--bubble-theirs) !important;
+        }
+
+        .elelany-lato[data-bubble-mine] .mine-message-bubble .message-meta,
+        .elelany-lato[data-bubble-theirs] .other-message-bubble .message-meta {
+          color: rgb(var(--slate-600));
+        }
+
         /* Words in the message box keep the colour that is sent. Here they only look lighter, as in messageColorsOnDark. */
         [data-theme="dark"] .composer-copy [style*="background-color: rgb"] {
           color: #1f2937;
@@ -11723,7 +11884,7 @@ export default function App() {
 
       `}</style>
 
-      <div className={`elelany-lato ${textSizeClass} accent-effect-${monochrome ? "plain" : accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={themeStyle}>
+      <div className={`elelany-lato ${textSizeClass} accent-effect-${monochrome ? "plain" : accentEffect} app-bg min-h-[var(--screen-height)] p-0 sm:p-4 md:p-6`} style={{ ...themeStyle, ...bubbles.style }} {...bubbles.marks}>
       {/* Full bleed on a phone; the floating card look starts at sm. "dvh"
           rather than vh so the browser's own chrome doesn't crop the composer.
           Nor may the page around it be any taller, or the keyboard would push
@@ -12772,6 +12933,7 @@ export default function App() {
             className={`message-flow-surface relative min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-2 pt-5 sm:px-6 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onScroll={handleMessagesScroll}
             onTouchStart={() => messagesScrollRef.current && reachTop(messagesScrollRef.current)}
+            onTouchMove={() => (scrolledByHandRef.current = Date.now())}
             onClick={(event) => {
               // Ctrl/Cmd-click keeps its usual meaning: open outside the app.
               if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -12789,6 +12951,12 @@ export default function App() {
             {isAttachmentDragOver ? (
               <div className="pointer-events-none absolute inset-4 z-20 flex items-center justify-center rounded-3xl border-2 border-dashed border-emerald-300 bg-white/85 text-center text-[18px] font-semibold text-emerald-700 shadow-sm">
                 {t("Drop photos or files here — upload starts immediately")}
+              </div>
+            ) : null}
+            {/* Takes no room, so the chat does not move when it comes and goes. */}
+            {phoneLayout ? (
+              <div className="pointer-events-none !sticky -top-5 !z-20 h-0 text-center [overflow-anchor:none]" aria-hidden="true">
+                <span ref={dayLabelRef} className="chat-day chat-day-floating" />
               </div>
             ) : null}
             <div data-messages className="relative z-10 flex min-h-full w-full flex-col gap-2 pb-5">
@@ -12820,8 +12988,13 @@ export default function App() {
                     </div>
                   ) : null}
 
-                  {shownMessages.map((message) => (
+                  {shownMessages.map((message, index) => (
                     <Fragment key={(message as MessageRow & { local_client_id?: string }).local_client_id || message.id}>
+                      {phoneLayout && (index === 0 || !isSameDay(shownMessages[index - 1].created_at, message.created_at)) ? (
+                        <div data-day={dayText(message.created_at)} className="my-2 text-center">
+                          <span className="chat-day">{dayText(message.created_at)}</span>
+                        </div>
+                      ) : null}
                       {displayedUnreadSeparatorMessageId === message.id ? (
                         <div className={`elelany-unread-separator my-4 flex items-center gap-3 ${unreadSeparatorLeaving ? "elelany-unread-separator-exit" : "elelany-unread-separator-enter"}`} aria-label={t("Unread messages start here")}>
                           <div className="h-px flex-1 bg-[var(--accent-200)]" />
@@ -12905,7 +13078,9 @@ export default function App() {
           </div>
 
           <div
-            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 max-md:pt-2 sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
+            ref={composerShellRef}
+            data-full={composerIsFull || undefined}
+            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 sm:px-6 sm:pb-20 ${composerIsFull ? "z-30 bg-white max-md:pt-3" : "bg-white/80 max-md:pt-2"} ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onDragEnter={handleAttachmentDragEnter}
             onDragOver={handleAttachmentDragOver}
             onDragLeave={handleAttachmentDragLeave}
@@ -12960,7 +13135,7 @@ export default function App() {
 
             {/* Toolbar sits BELOW the editor (order-2), on the same line as the
                 Send button but outside the white composer box. */}
-            <div className="order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3">
+            <div className={`order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3 ${composerIsFull ? "relative z-10 -mb-1 bg-white pb-1" : ""}`}>
               {/* Wraps to a second row on a phone rather than overflowing.
                   Wrapping (not overflow-x) keeps overflow-visible intact, which
                   the emoji, colour and sticker popups need to escape the bar. */}
@@ -13043,7 +13218,7 @@ export default function App() {
                 {showRichTextTools ? (
                   <button
                     type="button"
-                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden ${phoneTextToolsOpen ? "rich-editor-active" : ""}`}
+                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden max-md:order-last ${phoneTextToolsOpen ? "rich-editor-active" : "max-md:ml-auto"}`}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
                       setRichTextPicker(null);
@@ -13600,20 +13775,23 @@ export default function App() {
                 )}
               </div>
 
+              {phoneLayout ? microphone : null}
+
               <button
                 disabled={!activeConversation}
+                hidden={canSpeak && phoneLayout}
                 // The keyboard stays open for the next message.
                 onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
                 onClick={sendMessage}
                 className="shrink-0 rounded-2xl bg-emerald-400 px-4 py-3 text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-300"
                 type="button"
               >
-                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden sm:inline">{editingMessage ? t("Save") : t("Send")}</span></span>
+                <span className="flex items-center gap-2"><span>{editingMessage ? "✓" : "➤"}</span><span className="hidden lg:inline">{editingMessage ? t("Save") : t("Send")}</span></span>
               </button>
             </div>
 
-            <div className="order-1 flex items-end gap-2 sm:gap-3">
-              <div className="min-w-0 flex-1">
+            <div className={`order-1 flex gap-2 sm:gap-3 ${composerIsFull ? "min-h-0 flex-1" : "items-end"}`}>
+              <div className={`min-w-0 flex-1 ${composerIsFull ? "flex flex-col" : ""}`}>
                 {composerContext ? (
                   <div className="composer-action-banner mb-2 flex items-start justify-between gap-3 rounded-2xl border px-3 py-2">
                     <div className="flex min-w-0 items-start gap-2.5">
@@ -13644,7 +13822,7 @@ export default function App() {
                 ) : null}
 
                 <div
-                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl max-md:h-auto max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
+                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl ${composerIsFull ? "max-md:h-0 max-md:flex-1" : "max-md:h-auto"} max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
                   style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}
                 >
                   <div
@@ -13657,6 +13835,7 @@ export default function App() {
                       const content = messagesEndRef.current?.parentElement;
                       if (content) getReadyToSlide(content);
                       syncEditorState();
+                      newestRef.current?.written();
                     }}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
@@ -13672,8 +13851,22 @@ export default function App() {
                       }
                     }}
                     data-placeholder={editingMessage ? t("Edit your message") : activeConversation ? t("Type a message") : t("Select a chat first")}
-                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px] max-md:py-2 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    className={`composer-copy h-full w-full overflow-y-auto px-4 py-3 ${composerIsFull ? "overscroll-contain" : "max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px]"} max-md:py-2 max-md:pr-11 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5`}
                   />
+                  {phoneLayout ? null : microphone}
+                  {phoneLayout && activeConversation ? (
+                    <button
+                      type="button"
+                      className="absolute right-0 top-0 flex h-[46px] w-11 items-center justify-center text-slate-400"
+                      // The keyboard stays.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={toggleFullComposer}
+                      aria-label={composerIsFull ? t("Make the message box small") : t("Write on the whole screen")}
+                      aria-expanded={composerIsFull}
+                    >
+                      <FullScreenIcon back={composerIsFull} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -13773,47 +13966,40 @@ export default function App() {
         ) : null}
 
         {forwardingMessage ? (
-          <div className="message-forward-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-900/20 p-4">
-            <div ref={forwardWindowRef} className="message-forward-dialog w-full max-w-lg rounded-3xl border p-5 shadow-2xl">
-              <div className="mb-1 text-[20px] font-semibold text-slate-900">{t("Forward message")}</div>
-              <div className="mb-4 text-[14px] text-slate-500">{t("Choose a chat or group to forward this message to.")}</div>
+          <ForwardWindow
+            preview={getMessagePreviewText(forwardingMessage)}
+            chats={conversations
+              .filter((item) => !hiddenConversationIds.includes(item.conversation.id) && !(item.otherUser && !item.isGroup && blockedUserIds.includes(item.otherUser.id)))
+              .map((item) => ({
+                id: item.conversation.id,
+                name: item.displayName,
+                detail: item.isGroup ? statusOf(item) : "",
+                avatar: <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={!item.isGroup && item.otherUser ? isUserOnline(item.otherUser.id) : undefined} showPresence={!item.isGroup} />,
+              }))}
+            contacts={contactsAtoZ
+              .filter((contact) => !findDirectChat(contact))
+              .map((contact) => ({
+                id: `contact:${contact.id}`,
+                name: contact.display_name || t("User"),
+                detail: "",
+                avatar: <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} online={isUserOnline(contact.id)} showPresence />,
+              }))}
+            onSend={forwardMessageTo}
+            onClose={() => setForwardingMessage(null)}
+          />
+        ) : null}
 
-              <div className="message-forward-preview mb-4 rounded-2xl border px-3 py-2 text-[14px]">
-                {getMessagePreviewText(forwardingMessage)}
-              </div>
-
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-                {conversations.length ? (
-                  conversations.map((item) => (
-                    <button
-                      key={item.conversation.id}
-                      type="button"
-                      onClick={() => forwardMessageToConversation(item.conversation.id)}
-                      className="message-forward-chat flex w-full items-center gap-3 rounded-2xl border bg-white px-3 py-3 text-left transition"
-                    >
-                      <AvatarCircle imageUrl={item.avatarUrl} label={item.displayName} online={!item.isGroup && item.otherUser ? isUserOnline(item.otherUser.id) : undefined} showPresence={!item.isGroup} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[15px] font-semibold text-slate-800">{item.displayName}</div>
-                        <div className="truncate text-[13px] text-slate-500">{statusOf(item)}</div>
-                      </div>
-                    </button>
-                  ))
-                ) : (
-                  <div className="rounded-2xl bg-slate-50 px-3 py-4 text-[14px] text-slate-500">{t("No chats available.")}</div>
-                )}
-              </div>
-
-              <div className="mt-4 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setForwardingMessage(null)}
-                  className="rounded-2xl bg-slate-100 px-4 py-2 text-[14px] font-semibold text-slate-600 transition hover:bg-slate-200"
-                >
-                  {t("Cancel")}
-                </button>
-              </div>
-            </div>
-          </div>
+        {infoMessage ? (
+          <MessageInfo
+            message={infoMessage.message}
+            bubble={infoMessage.bubble}
+            members={activeMembers.filter(({ id }) => id !== currentUserId)}
+            inGroup={activeIsGroup}
+            news={`${statusOfMessage(infoMessage.message)} ${getSeenLabel(infoMessage.message) || ""}`}
+            renderTicks={(status) => <MessageTicks status={status} toAll={activeIsGroup} onPhoto={false} />}
+            renderAvatar={(person) => <AvatarCircle imageUrl={getAvatarUrl(person)} label={person.display_name} size="sm" />}
+            onClose={closeMessageInfo}
+          />
         ) : null}
 
         {openAttachmentKey ? (

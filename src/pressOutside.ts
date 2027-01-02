@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 /** The tap that closes a menu does nothing else: a chat or photo under the finger stays closed. */
-function ignoreTap(event: PointerEvent) {
+export function ignoreTap(event: PointerEvent) {
   const target = event.target as Element;
   const onEnd = (end: Event) => {
     if (end.type === "touchend" && end.cancelable) end.preventDefault();
