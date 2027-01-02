@@ -20,6 +20,14 @@ final class KeyboardLinesWalk: SwipeWalk {
         film("long") { app.typeText("This is a longer sentence that goes on and on until it needs a second and a third line") }
         film("send") { press("send", rest: 3) }
         shot("sent")
+        app.typeText("One")
+        for round in 1...2 {
+            if let box = page()?.places["composer"] { film("high-\(round)") { at(page()!.width - 32, box[1]).tap(); sleep(2) } }
+            shot("high-\(round)")
+            app.typeText("\nMore")
+            film("low-\(round)") { at(page()!.width - 32, 95).tap(); sleep(2) }
+            shot("low-\(round)")
+        }
         say("the end")
     }
 }
