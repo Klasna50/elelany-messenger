@@ -49,7 +49,7 @@ import { hasMacNotifications, openMacNotificationSettings, tellMissedCall, useMa
 import { notificationsText, openNotificationSettings, stopPhoneNotifications, usePhoneNotifications, type PhoneNews } from "./phoneNotifications";
 import { usePaneSlide } from "./paneSlide";
 import { smallSticker } from "./smallStickers";
-import { letDown, reachTop } from "./pickerSlide";
+import { drawnUp, letDown, reachTop } from "./pickerSlide";
 import { ChatSwipe } from "./ChatSwipe";
 import { PhonePicker, type PickerItem, type PickerSection, type PickerTab } from "./PhonePicker";
 import { PhoneTabBar, type PhoneTab } from "./PhoneTabBar";
@@ -61,6 +61,7 @@ import { keepMenuInList, placeReactionPanel, scrollSideways } from "./reactionPa
 import { usePressAndHold } from "./pressAndHold";
 import { MessageHoldMenu } from "./MessageHoldMenu";
 import { ActionIcon, actionSign, type MessageAction } from "./messageActions";
+import { COMPOSER_STEP, useFullComposer } from "./fullComposer";
 import { INFO_STEP, MessageInfo } from "./MessageInfo";
 import { ForwardWindow } from "./ForwardWindow";
 import { VoiceMessage } from "./VoiceMessage";
@@ -457,6 +458,15 @@ function RichToolbarMenuIcon() {
   );
 }
 
+
+/** Two arrows that point out of the corners, or back. */
+function FullScreenIcon({ back }: { back: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={back ? "M20 4l-6.500 6.500M13.500 5v5.500H19M4 20l6.500-6.500M10.500 19v-5.500H5" : "M13.500 10.500 20 4M14.500 4H20v5.500M10.500 13.500 4 20M9.500 20H4v-5.500"} />
+    </svg>
+  );
+}
 
 function PaperclipModernIcon() {
   return (
@@ -4519,8 +4529,11 @@ export default function App() {
 
   const phonePickerOpen = phoneLayout && openPicker !== null;
   // On phones the microphone stands where "Send" comes as soon as something is written, as in WhatsApp.
-  const canSpeak = Boolean(activeConversation) && composerIsEmpty && !editingMessage && !composerContext && callStatus === "idle" && canRecord();
   const composerShellRef = useRef<HTMLDivElement | null>(null);
+  const fullComposer = useFullComposer(composerShellRef);
+  const composerIsFull = fullComposer.full;
+  const canSpeak = Boolean(activeConversation) && composerIsEmpty && !composerIsFull && !editingMessage && !composerContext && callStatus === "idle" && canRecord();
+  useEffect(() => fullComposer.close(false), [activeConversation?.id, phoneLayout]);
   usePressOutside(composerWindowOpen && !phonePickerOpen, (target) => pickerToolbarRef.current?.contains(target), closeFloatingWindows);
   // On a phone the picker is no window over the chat but part of writing, like the keyboard.
   usePressOutside(phonePickerOpen, (target) => target.closest(".composer-shell, .phone-picker"), closeFloatingWindows, { alsoTaps: true });
@@ -5875,7 +5888,7 @@ export default function App() {
     if (!activeConversation || !messagesScrollRef.current) return;
     if (phoneLayout && Date.now() - scrolledByHandRef.current < 2500) showDayWhileScrolling(messagesScrollRef.current, dayLabelRef.current);
 
-    messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop;
+    messageScrollPositionsRef.current[activeConversation.id] = messagesScrollRef.current.scrollTop + drawnUp(messagesEndRef.current!.parentElement!);
     const { scrollHeight, scrollTop, clientHeight } = messagesScrollRef.current;
     leftAtEndRef.current[activeConversation.id] = scrollHeight - scrollTop - clientHeight < 60;
     const list = messagesScrollRef.current;
@@ -7189,6 +7202,13 @@ export default function App() {
     setComposerIsEmpty(!hasMeaningfulComposerContent(html));
   };
 
+  const toggleFullComposer = () => {
+    if (composerIsFull) return fullComposer.close();
+    fullComposer.open();
+    // For writing. With the emoji picker open it is writing already.
+    if (!openPicker && document.activeElement !== editorRef.current) openKeyboard(focusEditor);
+  };
+
   const clearEditor = () => {
     setEditorContent("");
     setEditingMessage(null);
@@ -7200,6 +7220,7 @@ export default function App() {
     setRichTextPicker(null);
     setStickerManagerOpen(false);
     setNewStickerPackStatus("");
+    fullComposer.close(false);
   };
 
   const openConversation = async (item: ChatListItem, options?: { keepLeftPanelMode?: boolean; suppressAutoScroll?: boolean }) => {
@@ -9928,7 +9949,8 @@ export default function App() {
       if (page) return setSettingsOpen(true);
     }
 
-    if (step?.[INFO_STEP]) {
+    if (!step?.[COMPOSER_STEP]) fullComposer.left();
+    if (step?.[INFO_STEP] || (step?.[COMPOSER_STEP] && !composerIsFull)) {
       // Forward to a page that was closed.
       window.history.back();
     } else if (step?.[VIEWER_STEP]) {
@@ -13020,7 +13042,8 @@ export default function App() {
 
           <div
             ref={composerShellRef}
-            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 bg-white/80 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 max-md:pt-2 sm:px-6 sm:pb-20 ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
+            data-full={composerIsFull || undefined}
+            className={`composer-shell relative flex shrink-0 flex-col border-t border-slate-100 px-4 pt-4 pb-5 transition max-md:px-3 max-md:pb-1 sm:px-6 sm:pb-20 ${composerIsFull ? "z-30 bg-white max-md:pt-3" : "bg-white/80 max-md:pt-2"} ${isAttachmentDragOver ? "bg-emerald-50/40" : ""}`}
             onDragEnter={handleAttachmentDragEnter}
             onDragOver={handleAttachmentDragOver}
             onDragLeave={handleAttachmentDragLeave}
@@ -13075,7 +13098,7 @@ export default function App() {
 
             {/* Toolbar sits BELOW the editor (order-2), on the same line as the
                 Send button but outside the white composer box. */}
-            <div className="order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3">
+            <div className={`order-2 mt-2 flex items-center gap-2 max-md:mt-1 max-md:items-end sm:gap-3 ${composerIsFull ? "relative z-10 bg-white" : ""}`}>
               {/* Wraps to a second row on a phone rather than overflowing.
                   Wrapping (not overflow-x) keeps overflow-visible intact, which
                   the emoji, colour and sticker popups need to escape the bar. */}
@@ -13158,7 +13181,7 @@ export default function App() {
                 {showRichTextTools ? (
                   <button
                     type="button"
-                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden ${phoneTextToolsOpen ? "rich-editor-active" : ""}`}
+                    className={`rich-editor-tool inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-semibold text-slate-600 transition md:hidden max-md:order-last ${phoneTextToolsOpen ? "rich-editor-active" : "max-md:ml-auto"}`}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
                       setRichTextPicker(null);
@@ -13722,7 +13745,7 @@ export default function App() {
                   place={() => composerShellRef.current}
                   className={
                     phoneLayout
-                      ? "flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-full bg-emerald-400 text-white"
+                      ? "my-1 -ml-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 [&_svg]:h-[23px] [&_svg]:w-[23px]"
                       : "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-slate-600 transition hover:bg-shade/5"
                   }
                   onSend={(recording) => void sendVoiceMessage(recording)}
@@ -13743,8 +13766,8 @@ export default function App() {
               </button>
             </div>
 
-            <div className="order-1 flex items-end gap-2 sm:gap-3">
-              <div className="min-w-0 flex-1">
+            <div className={`order-1 flex gap-2 sm:gap-3 ${composerIsFull ? "min-h-0 flex-1" : "items-end"}`}>
+              <div className={`min-w-0 flex-1 ${composerIsFull ? "flex flex-col" : ""}`}>
                 {composerContext ? (
                   <div className="composer-action-banner mb-2 flex items-start justify-between gap-3 rounded-2xl border px-3 py-2">
                     <div className="flex min-w-0 items-start gap-2.5">
@@ -13775,7 +13798,7 @@ export default function App() {
                 ) : null}
 
                 <div
-                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl max-md:h-auto max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
+                  className={`composer-surface relative h-[var(--composer-height)] overflow-hidden rounded-xl ${composerIsFull ? "max-md:h-0 max-md:flex-1" : "max-md:h-auto"} max-md:rounded-3xl border border-slate-200 bg-white ${isAttachmentDragOver ? "ring-2 ring-emerald-200/70" : ""}`}
                   style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}
                 >
                   <div
@@ -13788,6 +13811,7 @@ export default function App() {
                       const content = messagesEndRef.current?.parentElement;
                       if (content) getReadyToSlide(content);
                       syncEditorState();
+                      newestRef.current?.written();
                     }}
                     onPaste={handleComposerPaste}
                     onMouseUp={refreshEditorActiveFormats}
@@ -13803,8 +13827,21 @@ export default function App() {
                       }
                     }}
                     data-placeholder={editingMessage ? t("Edit your message") : activeConversation ? t("Type a message") : t("Select a chat first")}
-                    className="composer-copy h-full w-full overflow-y-auto px-4 py-3 max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px] max-md:py-2 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                    className={`composer-copy h-full w-full overflow-y-auto px-4 py-3 ${composerIsFull ? "overscroll-contain" : "max-md:h-auto max-md:max-h-[136px] max-md:min-h-[46px]"} max-md:py-2 max-md:pr-11 text-[18px] leading-[30px] text-slate-700 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] [&_b]:font-bold [&_strong]:font-bold [&_i]:italic [&_em]:italic [&_u]:underline [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5`}
                   />
+                  {phoneLayout && activeConversation ? (
+                    <button
+                      type="button"
+                      className="absolute right-0 top-0 flex h-[46px] w-11 items-center justify-center text-slate-400"
+                      // The keyboard stays.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={toggleFullComposer}
+                      aria-label={composerIsFull ? t("Make the message box small") : t("Write on the whole screen")}
+                      aria-expanded={composerIsFull}
+                    >
+                      <FullScreenIcon back={composerIsFull} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>

@@ -1,4 +1,5 @@
 import { canMove, slideUp } from "./messageMotion";
+import { drawUp, drawnUp, endOf } from "./pickerSlide";
 import { onTouchScreen } from "./platform";
 
 /** Nearer to the end than this counts as reading the newest message. */
@@ -7,6 +8,8 @@ const OWN_MS = 400;
 /** The list has come to rest when it has not moved for so long. A smooth scroll may take a while to set out. */
 const REST_MS = 150;
 const SET_OUT_MS = 600;
+/** After a finger has pushed the list it goes on by itself, no longer than this. */
+const SWING_MS = 3000;
 
 /** Resolves as soon as it is `ready`, and after `atMost` milliseconds in any case. */
 const once = (ready: () => boolean, atMost = Infinity) =>
@@ -24,7 +27,7 @@ const once = (ready: () => boolean, atMost = Infinity) =>
  * emoji picker or the message box itself takes room. And whoever reads the newest message goes on seeing
  * it when pictures turn up late: only the reader, or a jump to another message, leads away from there.
  */
-export function followNewest(list: HTMLElement, content: Element) {
+export function followNewest(list: HTMLElement, content: HTMLElement) {
   const end = () => list.scrollHeight - list.clientHeight;
   const fromEnd = () => end() - list.scrollTop;
   const since = Date.now();
@@ -42,6 +45,39 @@ export function followNewest(list: HTMLElement, content: Element) {
   let patience = REST_MS;
   let rest = 0;
   let stopped = false;
+
+  const box = list.parentElement?.querySelector<HTMLElement>(".composer-shell");
+  // As high as the screen it lies over the chat, which notices nothing of it (fullComposer.ts).
+  const boxHeight = () => (box ? box.offsetHeight + (parseFloat(box.style.marginTop) || 0) : 0);
+  let boxWas = boxHeight();
+  let topWas = list.scrollTop;
+
+  /**
+   * The message box has got a line more or less. Scrolling would make up for that too late on an iPhone (pickerSlide.ts):
+   * with every new line the chat stood too low for a moment and then jumped. So its messages are drawn up instead.
+   */
+  const makeWay = () => {
+    const grown = boxHeight() - boxWas;
+    boxWas += grown;
+    // Never while the emoji picker slides.
+    if (!grown || list.style.marginBottom) return;
+    const drawn = drawnUp(content);
+    // The bare ground below the last message, or less than none.
+    const bare = list.clientHeight - parseFloat(getComputedStyle(list).paddingBottom) - (endOf(content) - topWas);
+    let by = grown;
+    if (grown > 0) {
+      // A chat that does not fill the screen makes way only as far as it has to.
+      if (bare + grown > 1) by = Math.max(0, Math.min(-bare, grown));
+    } else {
+      // What was just sent may fill the room already.
+      if (follows && bare < -grown - 1) by = -Math.max(0, bare);
+      by = Math.max(by, -drawn);
+    }
+    if (!by) return;
+    drawUp(content, drawn + by);
+    // With a line less the list was too high for its place for an instant, and the browser has moved it.
+    if (list.scrollTop !== topWas) list.scrollTop = topWas;
+  };
 
   const own = (ms = OWN_MS) => {
     ownUntil = Date.now() + ms;
@@ -72,6 +108,7 @@ export function followNewest(list: HTMLElement, content: Element) {
 
   const onScroll = () => {
     lastMove = Date.now();
+    if (list.clientHeight === height) topWas = list.scrollTop;
     patience = REST_MS;
     // The observer below hears of a new size later than this.
     if (Date.now() < ownUntil || list.clientHeight !== height) {
@@ -95,17 +132,21 @@ export function followNewest(list: HTMLElement, content: Element) {
     ownUntil = 0;
   };
 
-  const sizes = new ResizeObserver(() => {
+  const onSizes = () => {
     const before = height;
     height = list.clientHeight;
     // It has none while the phone shows the list of chats.
     if (!height) return;
     own();
+    if (!before) boxWas = boxHeight();
+    else if (height !== before) makeWay();
     if (height === before) away = fromEnd();
     // At once, so that nobody sees it move.
     else goBack();
+    topWas = list.scrollTop;
     onceAtRest();
-  });
+  };
+  const sizes = new ResizeObserver(onSizes);
   sizes.observe(list);
   sizes.observe(content);
 
@@ -138,11 +179,12 @@ export function followNewest(list: HTMLElement, content: Element) {
     },
     /** Goes to the newest message, and resolves once it is there. */
     toEnd: (gently = true) => {
-      const way = fromEnd();
       follows = true;
       own(1000);
       // The message box may have changed its size in the same moment, which must not end a smooth scroll.
+      if (height && list.clientHeight && height !== list.clientHeight) makeWay();
       height = list.clientHeight;
+      const way = fromEnd();
       if (way > 0 && goal !== end()) {
         const smooth = gently && canMove() && way < height * 3;
         goal = smooth ? end() : null;
@@ -153,6 +195,14 @@ export function followNewest(list: HTMLElement, content: Element) {
       return once(() => stopped || fromEnd() <= 1, 1000);
     },
     atRest,
+    /** Something was written into the message box. To be called at once, before the browser draws the next picture. */
+    written: () => {
+      if (!height) return;
+      if (list.clientHeight !== height) onSizes();
+      // For the first or last letter of a line Safari takes the line away and puts it back. In between the list is too high
+      // for its place and is moved down a line, and nothing but this moves it back.
+      else if (list.scrollTop !== topWas && !fingers && goal === null && Date.now() - lastTouch > SWING_MS) list.scrollTop = topWas;
+    },
     /** `added` pixels of older messages have come in above, and the list was moved on by as much. */
     olderCame: async (added: number) => {
       const place = list.scrollTop;
@@ -242,6 +292,7 @@ export function watchNewest(list: HTMLElement, content: HTMLElement): ReturnType
       return arrived.then(() => once(() => fromEnd() <= 1, 1000));
     },
     atRest: () => Promise.resolve(),
+    written: () => undefined,
     olderCame: () => Promise.resolve(),
     stop: () => {
       window.clearTimeout(rest);

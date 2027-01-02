@@ -796,6 +796,8 @@ const words: Words = {
   Today: "今天",
   "The recording failed. Please try again.": "录音失败。请重试。",
   "Please allow the microphone for Elelany in the settings of your device.": "请在设备设置中允许 Elelany 使用麦克风。",
+  "Write on the whole screen": "全屏输入",
+  "Make the message box small": "缩小输入框",
   "Record a voice message": "录制语音消息",
   "Slide to cancel": "滑动取消",
   "Delete recording": "删除录音",

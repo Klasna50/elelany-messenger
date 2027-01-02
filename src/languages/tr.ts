@@ -796,6 +796,8 @@ const words: Words = {
   Today: "Bugün",
   "The recording failed. Please try again.": "Kayıt başarısız oldu. Lütfen tekrar dene.",
   "Please allow the microphone for Elelany in the settings of your device.": "Lütfen cihazının ayarlarından Elelany için mikrofona izin ver.",
+  "Write on the whole screen": "Tam ekranda yaz",
+  "Make the message box small": "Mesaj kutusunu küçült",
   "Record a voice message": "Sesli mesaj kaydet",
   "Slide to cancel": "İptal için kaydır",
   "Delete recording": "Kaydı sil",

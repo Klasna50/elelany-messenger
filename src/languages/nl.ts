@@ -796,6 +796,8 @@ const words: Words = {
   Today: "Vandaag",
   "The recording failed. Please try again.": "De opname is mislukt. Probeer het opnieuw.",
   "Please allow the microphone for Elelany in the settings of your device.": "Sta de microfoon voor Elelany toe in de instellingen van je apparaat.",
+  "Write on the whole screen": "Op het hele scherm schrijven",
+  "Make the message box small": "Berichtveld verkleinen",
   "Record a voice message": "Spraakbericht opnemen",
   "Slide to cancel": "Veeg om te annuleren",
   "Delete recording": "Opname verwijderen",

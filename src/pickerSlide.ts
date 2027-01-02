@@ -10,6 +10,7 @@ import { canMove } from "./messageMotion";
  * The chat must not be scrolled for that: an iPhone shows a new `scrollTop` a few pictures later than everything else
  * (messageMotion.ts). So as long as the picker is there, the messages are drawn up by a negative margin instead,
  * and `scrollTop` stays as it is. `reachTop` makes a true scroll position of it when somebody reads that far up.
+ * A message box that grows line by line does the same (followNewest.ts).
  */
 
 const MS = 300;
@@ -26,10 +27,16 @@ function partsOf(picker: HTMLElement): Parts | null {
 }
 
 const between = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
-const drawnUp = (content: HTMLElement) => -parseFloat(content.style.marginTop || "0");
-const drawUp = (content: HTMLElement, by: number) => {
+export const drawnUp = (content: HTMLElement) => -parseFloat(content.style.marginTop || "0");
+export const drawUp = (content: HTMLElement, by: number) => {
   content.style.marginTop = by > 0 ? `${-by}px` : "";
 };
+
+/** Where the messages end, seen from the list's upper edge before it is scrolled. */
+export function endOf(content: HTMLElement) {
+  const last = content.lastElementChild as HTMLElement | null;
+  return last ? content.offsetTop + last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(content).paddingBottom) : 0;
+}
 
 /** Another chat, or none: its messages stand where they belong. */
 export function letDown(list: HTMLElement | null) {
@@ -59,7 +66,8 @@ export function settleHeight(element: HTMLElement) {
  */
 export function slidePicker(picker: HTMLElement, opens: boolean, from: number, whenThere: () => void): (() => number) | null {
   const parts = partsOf(picker);
-  if (!parts || !canMove()) return null;
+  // A message box as high as the screen would uncover the chat behind it.
+  if (!parts || !canMove() || parts.box.hasAttribute("data-full")) return null;
   const { list, content, box } = parts;
 
   // Closed, it still is as high as the phone's own bar at the bottom.
@@ -73,10 +81,8 @@ export function slidePicker(picker: HTMLElement, opens: boolean, from: number, w
   let lift: number;
   if (opens) {
     // A chat that does not fill the screen makes way only as far as it has to.
-    const last = content.lastElementChild as HTMLElement | null;
-    const end = last ? content.offsetTop + last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(content).paddingBottom) : 0;
     const room = list.clientHeight - way - parseFloat(getComputedStyle(list).paddingBottom);
-    lift = between(end - place - room, 0, way);
+    lift = between(endOf(content) - place - room, 0, way);
   } else {
     lift = Math.min(way, place + before);
     drawUp(content, before - lift);

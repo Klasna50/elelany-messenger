@@ -796,6 +796,8 @@ const words: Words = {
   Today: "今日",
   "The recording failed. Please try again.": "録音に失敗しました。もう一度お試しください。",
   "Please allow the microphone for Elelany in the settings of your device.": "デバイスの設定でElelanyにマイクの使用を許可してください。",
+  "Write on the whole screen": "全画面で入力",
+  "Make the message box small": "入力欄を小さくする",
   "Record a voice message": "ボイスメッセージを録音",
   "Slide to cancel": "スライドしてキャンセル",
   "Delete recording": "録音を削除",

@@ -796,6 +796,8 @@ const words: Words = {
   Today: "Oggi",
   "The recording failed. Please try again.": "Registrazione non riuscita. Riprova.",
   "Please allow the microphone for Elelany in the settings of your device.": "Consenti il microfono a Elelany nelle impostazioni del dispositivo.",
+  "Write on the whole screen": "Scrivi a tutto schermo",
+  "Make the message box small": "Riduci il campo del messaggio",
   "Record a voice message": "Registra un messaggio vocale",
   "Slide to cancel": "Scorri per annullare",
   "Delete recording": "Elimina registrazione",

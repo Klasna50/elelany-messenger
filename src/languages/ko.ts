@@ -796,6 +796,8 @@ const words: Words = {
   Today: "오늘",
   "The recording failed. Please try again.": "녹음에 실패했습니다. 다시 시도해 주세요.",
   "Please allow the microphone for Elelany in the settings of your device.": "기기 설정에서 Elelany의 마이크 사용을 허용해 주세요.",
+  "Write on the whole screen": "전체 화면으로 쓰기",
+  "Make the message box small": "입력창 작게 하기",
   "Record a voice message": "음성 메시지 녹음",
   "Slide to cancel": "밀어서 취소",
   "Delete recording": "녹음 삭제",
