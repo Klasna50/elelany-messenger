@@ -137,26 +137,39 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build | tee xcodebuild.log | grep -E "error:|warning: .*App/|BUILD"
 
       - name: Open it on a simulated iPhone
+        timeout-minutes: 20
         run: |
+          # A simulated phone can stop answering. Then this says at which step, instead of waiting for the whole job to end.
+          within() {
+            echo "$(date -u +%T) ${*:2}" | cut -c1-120
+            perl -e 'alarm shift; exec @ARGV' "$@" || { echo "::error::No success within $1 s: ${*:2:3}"; return 1; }
+          }
           phone=$(xcrun simctl list devices available -j | node -e '
             const { devices } = JSON.parse(require("fs").readFileSync(0));
             console.log(Object.values(devices).flat().find((d) => /^iPhone/.test(d.name)).udid)')
-          xcrun simctl boot "$phone"
-          xcrun simctl bootstatus "$phone"
-          xcrun simctl install "$phone" build-ios/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$phone" com.elelany.messenger
+          within 120 xcrun simctl boot "$phone"
+          within 480 xcrun simctl bootstatus "$phone"
+          within 180 xcrun simctl install "$phone" build-ios/Build/Products/Debug-iphonesimulator/App.app
+          within 120 xcrun simctl launch "$phone" com.elelany.messenger
           sleep 25
-          xcrun simctl io "$phone" screenshot ios.png
-          xcrun simctl spawn "$phone" launchctl list | grep com.elelany.messenger
+          within 60 xcrun simctl io "$phone" screenshot ios.png
+          within 60 xcrun simctl spawn "$phone" launchctl list | grep com.elelany.messenger
           # A small copy in the log, to look at without downloading anything.
           sips -s format jpeg -s formatOptions 60 --resampleWidth 360 ios.png --out small.jpg > /dev/null
           echo "SCREEN $(base64 -i small.jpg | tr -d '\n')"
           # The phone turns dark while the app is open, and the app has to follow.
-          xcrun simctl ui "$phone" appearance dark
+          within 60 xcrun simctl ui "$phone" appearance dark
           sleep 6
-          xcrun simctl io "$phone" screenshot ios-dark.png
+          within 60 xcrun simctl io "$phone" screenshot ios-dark.png
           sips -s format jpeg -s formatOptions 60 --resampleWidth 360 ios-dark.png --out small.jpg > /dev/null
           echo "DARK $(base64 -i small.jpg | tr -d '\n')"
+
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          xcrun simctl list devices booted || true
+          ps -Ao pcpu,etime,comm -r | head -15
+          perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process == "App"' | tail -40 | cut -c1-240 || true
 
       - uses: actions/upload-artifact@v4
         if: always()
