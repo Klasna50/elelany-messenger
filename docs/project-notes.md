@@ -491,9 +491,9 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - The addresses are kept on the device until signing out, so that the browser does not load a photo again at every start. An app that stays open for days renews the links in the chat by itself and leaves the photos on screen alone.
 - Without an answer from the server the plain address is used.
 
-## 2027-01-02 — chats more like WhatsApp: days, photos, press and hold, info, forwarding, links, voice, colors (not released yet)
+## 2027-01-02 — chats more like WhatsApp: days, photos, press and hold, info, forwarding, links, voice, colors (v1.1.77)
 
-Before the release, `supabase/message-info.sql` has to be run once in Supabase (it may run twice; it ends with "ready"). Without it "Info" still shows who has read a message and when, but not when it arrived.
+`supabase/message-info.sql` was run on the live database on 2027-01-02 (it may run twice; it ends with "ready"). Without it "Info" still shows who has read a message and when, but not when it arrived.
 
 - **Days between the messages, phones only** (`chatDays.ts`): the bubble has the time, a chip between the messages has the day. Chips are siblings of the messages and never wrap them, because the movement code reads `previousElementSibling` and `[data-messages]`. While a finger scrolls, the day stays at the top; `.message-flow-surface > *` sets position and z-index, so that label needs `!sticky !z-20`.
 - **Photos** (`AttachmentViewer.tsx`, `pictureGestures.ts`): the photos on both sides are in the page already and move with the finger. The change to the next one is drawn with `flushSync` after the slide has ended, so nothing flickers. The corners get round while the photo is dragged, and land as round as the one in the chat.
