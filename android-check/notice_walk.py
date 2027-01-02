@@ -434,10 +434,13 @@ def behind():
 
 def closed():
     start()
+    early = len(requests())
     close()
     check("shows while the app is closed", send("message", MIRA, "Mira", text="Have a look at this 🙂"))
     time.sleep(3)
-    told = [line for line in requests() if "/rpc/message_arrived" in line]
+    told = [line for line in requests()[early:] if "/rpc/message_arrived" in line]
+    say("   asked before: " + str([line[:150] for line in requests()[:early]]))
+    say("   asked now: " + str([line[:150] for line in told]))
     check("the sender is told that it has arrived", len(told) == 1 and "00000000-0000-4000-8000-00000000" in told[0] and address()[:20] in told[0], str(len(told)))
     check("the app stays closed", APP not in front(), front())
     shot("4-01-closed")
@@ -463,7 +466,11 @@ def decline():
     check("still rings after 20 s", rings())
     shot("5-02-ring-later")
     check("has the button Decline", tap_banner("Decline"))
-    time.sleep(3)
+    for _ in range(20):
+        time.sleep(1)
+        if len(requests()) > before:
+            break
+    say(f"   told after the tap: {before} before, now " + str([line[:150] for line in requests()]))
     check("the server was told", len(requests()) == before + 1 and CALL in requests()[-1] and address()[:20] in requests()[-1], str(len(requests())))
     check("silent and gone", not rings() and not shown(), str(shown()))
     check("the app stays closed", APP not in front(), front())
