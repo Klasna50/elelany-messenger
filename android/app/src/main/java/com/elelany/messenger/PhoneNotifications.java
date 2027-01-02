@@ -23,11 +23,17 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.firebase.messaging.FirebaseMessaging;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Notifications for messages, reactions and calls, as far as the page has to do with them: src/phoneNotifications.ts is its
@@ -56,6 +62,24 @@ public class PhoneNotifications extends Plugin {
 
     static SharedPreferences saved(Context context) {
         return context.getSharedPreferences("notifications", Context.MODE_PRIVATE);
+    }
+
+    /** Calls a function of the database without the page. This phone's address says whose phone it is. */
+    static void tellServer(Context context, String function, String name, String value) throws IOException, JSONException {
+        SharedPreferences saved = saved(context);
+        String body = new JSONObject().put(name, value).put("device_token", saved.getString(PHONE, "")).toString();
+        URL address = new URL(saved.getString(SERVER, "") + "/rest/v1/rpc/" + function);
+        HttpURLConnection connection = (HttpURLConnection) address.openConnection();
+        connection.setConnectTimeout(4_000);
+        connection.setReadTimeout(4_000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("apikey", saved.getString(SERVER_KEY, ""));
+        connection.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream to = connection.getOutputStream()) {
+            to.write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        connection.getResponseCode(); // waits until it has arrived
+        connection.disconnect();
     }
 
     // What the page calls

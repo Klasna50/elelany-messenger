@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
+import android.util.Log;
 import androidx.core.app.NotificationChannelCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationCompat.CallStyle;
@@ -22,7 +23,9 @@ import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.io.IOException;
 import java.util.List;
+import org.json.JSONException;
 
 /**
  * Google hands over what happened, also while the app is closed, and this shows it. netlify/functions/push sends it and
@@ -98,10 +101,33 @@ public class NotificationService extends FirebaseMessagingService {
 
         createChannels(this);
         switch (kind) {
-            case "message" -> showMessage(news);
+            case "message" -> {
+                showMessage(news);
+                tellSender(news.getString("message"));
+            }
             case "reaction" -> showLine(REACTIONS, REACTION, news);
             case "incoming-call" -> ring(news);
             case "missed-call" -> showLine(MISSED_CALLS, MISSED_CALL, news);
+        }
+    }
+
+    /**
+     * The message has arrived, which gives the sender the second tick (supabase/message-ticks.sql). Android may put the phone
+     * back to sleep once this is over, so it waits, but not for long: a call could be next.
+     */
+    private void tellSender(String message) {
+        Thread telling = new Thread(() -> {
+            try {
+                PhoneNotifications.tellServer(this, "message_arrived", "target_message_id", message);
+            } catch (IOException | JSONException error) {
+                Log.w("Elelany", "The sender does not know yet that the message has arrived", error);
+            }
+        });
+        telling.start();
+        try {
+            telling.join(2_500);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
         }
     }
 
