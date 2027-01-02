@@ -1,3 +1,4 @@
+import { openFileUrl, plainFileUrl } from "./chatFiles";
 import type { MessageRow } from "./types";
 
 export type AttachmentKind = "image" | "video" | "audio" | "pdf";
@@ -13,10 +14,10 @@ export function attachmentKind(fileName: string): AttachmentKind | undefined {
   return KIND_BY_EXTENSION[fileName.split(".").pop()?.toLowerCase() || ""];
 }
 
-/** The plain address of a file in the chat's own storage, or "" for any other. A message can point anywhere. */
+/** The address a file is known by, or "" if it does not lie in the app's own storage. A message can point anywhere. */
 export function storedFileUrl(href: string): string {
   try {
-    const url = new URL(href);
+    const url = new URL(plainFileUrl(href));
     if (url.protocol !== "https:" || !url.pathname.includes("/storage/v1/object/public/")) return "";
     url.searchParams.delete("download");
     return url.href;
@@ -28,7 +29,8 @@ export function storedFileUrl(href: string): string {
 function readLink(link: Element): Pick<AttachmentItem, "kind" | "url" | "name" | "poster"> | null {
   const picture = link.querySelector("img[data-attachment-image]")?.getAttribute("src");
   if (picture) {
-    return { kind: "image", url: picture, name: link.closest("[data-file-name]")?.getAttribute("data-file-name") || "Photo" };
+    // While a photo's address is on its way only the link knows it.
+    return { kind: "image", url: plainFileUrl((picture.startsWith("data:") && link.getAttribute("href")) || picture), name: link.closest("[data-file-name]")?.getAttribute("data-file-name") || "Photo" };
   }
 
   if (link.getAttribute("data-attachment") !== "file") return null;
@@ -45,7 +47,7 @@ export function attachmentItems(message: MessageRow, html: string): AttachmentIt
   template.innerHTML = html;
   return Array.from(template.content.querySelectorAll("a")).flatMap((link) => {
     const found = readLink(link);
-    return found ? [{ ...found, key: `${message.id} ${found.url}`, message }] : [];
+    return found ? [{ ...found, url: openFileUrl(found.url), poster: found.poster && openFileUrl(found.poster), key: `${message.id} ${found.url}`, message }] : [];
   });
 }
 

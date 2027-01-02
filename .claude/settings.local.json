@@ -123,7 +123,6 @@
       "Bash(git rm *)",
       "Bash(git -C landing init -q)",
       "Bash(git -C landing add -A)",
-      "Bash(git -C landing -c user.name=\"Klasna50\" -c user.email=\"klasna50@gmail.com\" commit -q -m \"Landing page \\(separated from the app repo\\)\")",
       "Bash(git -C landing log --oneline -1)",
       "Bash(git -C landing status --short)",
       "Bash(git -C landing remote -v)",

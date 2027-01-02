@@ -23,6 +23,7 @@ import { sanitizeMessageHtml } from "./messageHtml";
 import { attachedFileName, displayFileName, enhanceMessageHtml, firstLink, withDownloadName } from "./messageLinks";
 import { LinkPreviewCard, linkPreviewsLoaded } from "./LinkPreviewCard";
 import { attachmentItems, attachmentKeyFromClick, attachmentKind } from "./attachmentItems";
+import { CHAT_UPLOAD_BUCKET, openFilesIn, openFileUrl, useOpenFiles, withOpenFiles, withPlainFiles } from "./chatFiles";
 import { AttachmentViewer, VIEWER_STEP } from "./AttachmentViewer";
 import { CallPhoneIcon, CallVideoIcon } from "./callIcons";
 import { CallScreen } from "./CallScreen";
@@ -820,7 +821,6 @@ const REACTION_EMOJI_CHOICES = [
   "😢", "😭", "😮", "😱", "😡", "😴", "🤗", "🤯",
 ];
 const DELETE_MESSAGE_WINDOW_MS = 60 * 60 * 1000; // market standard: longer delete-for-everyone window
-const CHAT_UPLOAD_BUCKET = "chat-uploads";
 const MAX_ATTACHMENT_SIZE_BYTES = 20 * 1024 * 1024;
 const FULL_EMOJIS = [
   "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "🥲", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍",
@@ -1035,7 +1035,8 @@ function textToHtml(value: string): string {
 }
 
 function cleanComposerHtml(html: string): string {
-  return html
+  // A copied message brings addresses that work for a day only.
+  return withPlainFiles(html)
     .replace(/\u200B/g, "")
     .replace(/<span([^>]*)>\s*<\/span>/gi, "")
     .replace(/<font([^>]*)>/gi, "<span>")
@@ -2272,7 +2273,7 @@ const MessageBubble = memo(function MessageBubble({
   const copyMessageToClipboard = () => {
     const source = message.body_html || textToHtml(message.body_text);
     const text = htmlToText(source).trim() || message.body_text || "";
-    const html = safeMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(source)));
+    const html = safeMessageHtml(withOpenFiles(renderTwemojiHtml(resolveBuiltinStickerSrc(source))));
     return writeToClipboard(html, text);
   };
 
@@ -2314,12 +2315,13 @@ const MessageBubble = memo(function MessageBubble({
   const senderName = message.profiles?.display_name || t("User");
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
+  const filesVersion = useOpenFiles(rawMessageHtml);
   const messageHtml = useMemo(
     () => {
-      const html = enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml))));
+      const html = withOpenFiles(enhanceMessageHtml(renderTwemojiHtml(resolveBuiltinStickerSrc(translateSavedHtml(rawMessageHtml)))));
       return safeMessageHtml(dark ? messageColorsOnDark(html) : html);
     },
-    [rawMessageHtml, language, videoPreviewVersion, dark]
+    [rawMessageHtml, language, videoPreviewVersion, filesVersion, dark]
   );
   const linkUrl = useMemo(() => firstLink(messageHtml), [messageHtml]);
   const isStickerMessage = isStickerMessageRow(message);
@@ -8356,7 +8358,9 @@ export default function App() {
       (wrapper || image).replaceWith(attachment.content);
     }
 
-    return container.innerHTML;
+    const sent = container.innerHTML;
+    await openFilesIn([sent]);
+    return sent;
   };
 
   const sendMessage = async () => {
@@ -8555,7 +8559,7 @@ export default function App() {
     setMessageActionStatus("");
     setOpenPicker(null);
     setStickerManagerOpen(false);
-    setEditorContent(safeMessageHtml(message.body_html || textToHtml(message.body_text)));
+    setEditorContent(safeMessageHtml(withOpenFiles(message.body_html || textToHtml(message.body_text))));
 
     window.setTimeout(
       () =>
@@ -9777,18 +9781,25 @@ export default function App() {
       .filter((message) => (message.body_html || "").includes("data-attachment="))
       .flatMap((message) => attachmentItems(message, safeMessageHtml(enhanceMessageHtml(message.body_html))));
 
-  const openViewerItems = useMemo(() => {
+  const viewerRows = useMemo(() => {
     if (!openAttachmentKey) return [];
     const byId = new Map([...olderAttachmentMessages, ...messages].map((message) => [String(message.id), message]));
     const rows = Array.from(byId.values())
       .filter((message) => message.conversation_id === activeConversation?.id && !deletedMessageIdsRef.current.has(String(message.id)))
       .sort((a, b) => getMessageCreatedMs(a) - getMessageCreatedMs(b));
-    return viewerItems(rows);
+    return rows;
   }, [openAttachmentKey, olderAttachmentMessages, messages, activeConversation?.id]);
+  const viewerHtml = useMemo(() => viewerRows.map((message) => message.body_html || "").join(""), [viewerRows]);
+  const viewerFilesVersion = useOpenFiles(viewerHtml);
+  const openViewerItems = useMemo(() => viewerItems(viewerRows), [viewerRows, viewerFilesVersion]);
 
   const openAttachmentViewer = async (key: string) => {
     const conversationId = activeConversation?.id;
     if (!conversationId) return;
+
+    // At once, unless the app has been open for so long that the addresses have ended.
+    await openFilesIn(messages.map((message) => message.body_html || ""));
+    if (activeConversationIdRef.current !== conversationId) return;
 
     lastAttachmentKeyRef.current = key;
     setOlderAttachmentMessages([]);
@@ -9803,6 +9814,7 @@ export default function App() {
       .order("created_at", { ascending: false })
       .limit(VIEWER_FILE_LIMIT);
 
+    await openFilesIn(((data || []) as unknown as MessageRow[]).map((message) => message.body_html || ""));
     setOlderAttachmentsLoading(false);
     // The files already on screen still work without the older ones.
     if (error) console.warn("Older files could not be loaded", error);
@@ -13607,7 +13619,7 @@ export default function App() {
                     <div className="flex min-w-0 items-start gap-2.5">
                       {composerContext.previewImageUrl ? (
                         <img
-                          src={composerContext.previewImageUrl}
+                          src={openFileUrl(composerContext.previewImageUrl)}
                           alt=""
                           className="h-10 w-10 shrink-0 rounded-lg object-cover"
                         />
