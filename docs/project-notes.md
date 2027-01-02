@@ -490,3 +490,18 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - `src/chatFiles.ts`: to show or open a file of a chat, the app asks the server for an address that works for 24 hours. MESSAGES ARE SAVED WITH THE PLAIN ADDRESS, which never changes: whatever comes out of the page goes through `withPlainFiles` first (`cleanComposerHtml` does it for the message box).
 - The addresses are kept on the device until signing out, so that the browser does not load a photo again at every start. An app that stays open for days renews the links in the chat by itself and leaves the photos on screen alone.
 - Without an answer from the server the plain address is used.
+
+## 2027-01-02 — chats more like WhatsApp: days, photos, press and hold, info, forwarding, links, voice, colors (not released yet)
+
+Before the release, `supabase/message-info.sql` has to be run once in Supabase (it may run twice; it ends with "ready"). Without it "Info" still shows who has read a message and when, but not when it arrived.
+
+- **Days between the messages, phones only** (`chatDays.ts`): the bubble has the time, a chip between the messages has the day. Chips are siblings of the messages and never wrap them, because the movement code reads `previousElementSibling` and `[data-messages]`. While a finger scrolls, the day stays at the top; `.message-flow-surface > *` sets position and z-index, so that label needs `!sticky !z-20`.
+- **Photos** (`AttachmentViewer.tsx`, `pictureGestures.ts`): the photos on both sides are in the page already and move with the finger. The change to the next one is drawn with `flushSync` after the slide has ended, so nothing flickers. The corners get round while the photo is dragged, and land as round as the one in the chat.
+- **Press and hold, phones only** (`pressAndHold.ts`, `MessageHoldMenu.tsx`, `BubbleCopy.tsx`): a copy of the bubble comes forward and the chat behind it blurs. A tap opens nothing any more. The actions for phones and computers are in `messageActions.tsx`. The overlay is a child of `.app-bg`, whose `> div` rule paints a ground; it is left out there.
+- **Info** (`MessageInfo.tsx`, `messageInfo.ts`): only for one's own messages, and the database checks that too. `chat_deliveries` keeps one time for each chat, so the table `delivery_times` notes each arrival. For messages from before the script the time of arrival is not known, and the window says so.
+- **Forwarding** (`ForwardWindow.tsx`): up to five chats. The arrow beside photos, files and voice messages opens it, and so does the menu. Plain addresses are saved, so it works with closed files too.
+- **Link previews** (`LinkPreviewCard.tsx`): at the top of the bubble, or below the words where an answered message stands above them. A wide picture fills the card, others are a square.
+- **Voice messages** (`voiceRecorder.ts`, `VoiceComposer.tsx`, `VoiceMessage.tsx`, `voiceMessages.ts`): hold to record, slide left to cancel, slide up to record without holding; a tap or a click also records without holding. AAC where the device can write it, otherwise WAV, because iPhones do not play what Android's browser records by itself. A voice message is a file card with two more attributes, so older versions show a sound file.
+- **Bubble colors** (`bubbleColors.ts`): a hue and a saturation for one's own and for received messages, kept on the device. The lightness comes from the theme, so the text stays readable.
+
+Checked with a made-up server in Chromium, phone and computer, light and dark. Not checked: real phones, above all a voice message recorded on Android and played on an iPhone.

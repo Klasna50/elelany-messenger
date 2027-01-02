@@ -14,6 +14,7 @@ const ALLOWED_ATTR = [
   "data-twemoji", "data-fallback-src", "data-animated-emoji", "data-sticker", "data-plain-emoji",
   "data-attachment", "data-attachment-image", "data-attachment-icon", "data-file-name",
   "data-video-poster", "data-video-size", "data-video-seconds", "data-video-label",
+  "data-voice-seconds", "data-voice-wave",
   "data-message-context", "data-source-message-id", "data-forwarded-message",
 ];
 

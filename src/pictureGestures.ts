@@ -1,8 +1,8 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 // Fingers on an open photo, as in WhatsApp: two zoom, one moves a photo that is zoomed, a double tap zooms in
-// and out. At its normal size a swipe to the side shows the next photo, and one up or down takes the photo
-// along and lets it fly back to its place in the chat.
+// and out. At its normal size a swipe to the side draws in the next photo, which lies beside this one, and one up
+// or down takes the photo along and lets it fly back to its place in the chat.
 
 const MOST = 6;
 const DOUBLE_TAP = 2.5;
@@ -11,6 +11,10 @@ const DOUBLE_TAP_MS = 300;
 const SCREEN_EDGE = 24;
 const MOVE_MS = 240;
 const EASE = "cubic-bezier(0.25, 0.8, 0.3, 1)";
+/** Between two photos lying side by side. */
+export const PHOTO_GAP = 24;
+/** The corners of a photo in the chat, if it cannot be seen there. */
+const CORNER = 20;
 
 type Point = { x: number; y: number };
 type Place = Point & { scale: number };
@@ -25,35 +29,41 @@ export function usePictureGestures({
   active,
   pictureKey,
   area,
+  track,
   picture,
   around,
+  hasSide,
   onSide,
   onClose,
   findOrigin,
 }: {
   active: boolean;
-  /** Another photo starts at its normal size. */
+  /** Another photo starts at its normal size, and the row with its neighbours back in the middle. */
   pictureKey: string;
   /** Where the fingers are felt. */
   area: RefObject<HTMLElement>;
+  /** The row in which the photos lie side by side. */
+  track: RefObject<HTMLElement>;
   /** What moves: a box around the photo. */
   picture: RefObject<HTMLElement>;
   /** What fades while the photo is taken away: the ground and the bars. */
   around: () => HTMLElement[];
-  /** 1 is the next photo, -1 the one before. Answers whether there is one. */
-  onSide: (step: 1 | -1) => boolean;
+  /** 1 is the next file, -1 the one before. */
+  hasSide: (step: 1 | -1) => boolean;
+  /** Has to draw at once, or the old photo would be seen again for a moment. */
+  onSide: (step: 1 | -1) => void;
   onClose: () => void;
   /** The same photo in the chat, if it can be seen there. */
   findOrigin: () => HTMLElement | null;
 }): RefObject<PictureGestures> {
-  const latest = useRef({ around, onSide, onClose, findOrigin });
-  latest.current = { around, onSide, onClose, findOrigin };
+  const latest = useRef({ around, hasSide, onSide, onClose, findOrigin });
+  latest.current = { around, hasSide, onSide, onClose, findOrigin };
   const api = useRef<PictureGestures>({ zoomBy: () => undefined });
+  const reset = useRef<() => void>(() => undefined);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const field = area.current;
-    const box = picture.current;
-    if (!active || !field || !box) return;
+    if (!active || !field) return;
 
     let at = HOME;
     let isGone = false;
@@ -65,10 +75,32 @@ export function usePictureGestures({
     let moves: Array<Point & { time: number }> = [];
     let tookPart = 0;
 
+    /** How far the row is pulled to the side, and what is left to do when it slides on by itself. */
+    let pulled = 0;
+    let arrive: (() => void) | null = null;
+    let arrival = 0;
+    let corner = CORNER;
+
     const put = (next: Place, slowly = false) => {
       at = next;
+      const box = picture.current;
+      if (!box) return;
       box.style.transition = slowly && !calm() ? `transform ${MOVE_MS}ms ${EASE}` : "none";
       box.style.transform = next.scale === 1 && !next.x && !next.y ? "" : `translate3d(${next.x}px, ${next.y}px, 0) scale(${next.scale})`;
+    };
+    const pull = (x: number, ms = 0) => {
+      pulled = x;
+      const row = track.current;
+      if (!row) return;
+      row.style.transition = ms && !calm() ? `transform ${ms}ms ${EASE}` : "none";
+      row.style.transform = x ? `translate3d(${x}px, 0, 0)` : "";
+    };
+    /** Corners as in the chat, as large as they look there. `part` is how much of them is there already. */
+    const round = (part: number, scale: number, slowly = false) => {
+      const image = picture.current?.querySelector("img");
+      if (!image) return;
+      image.style.transition = slowly && !calm() ? `border-radius ${MOVE_MS}ms ${EASE}` : "none";
+      image.style.borderRadius = part ? `${(corner * part) / scale}px` : "";
     };
     const fade = (opacity: number, slowly = false) => {
       for (const part of latest.current.around()) {
@@ -83,7 +115,7 @@ export function usePictureGestures({
     };
     /** No further than to the photo's own edges. */
     const inside = ({ x, y, scale }: Place): Place => {
-      const image = box.querySelector("img");
+      const image = picture.current?.querySelector("img");
       if (!image || scale <= 1) return HOME;
       const size = [image.offsetWidth, image.offsetHeight];
       if (image.dataset.sideways) size.reverse();
@@ -108,6 +140,8 @@ export function usePictureGestures({
     };
 
     const leave = (speed: number) => {
+      const box = picture.current;
+      if (!box) return;
       isGone = true;
       const origin = latest.current.findOrigin()?.getBoundingClientRect();
       const shape = box.querySelector("img")?.getBoundingClientRect();
@@ -119,6 +153,7 @@ export function usePictureGestures({
         const x = at.x + origin.left + origin.width / 2 - (shape.left + shape.width / 2);
         const y = at.y + origin.top + origin.height / 2 - (shape.top + shape.height / 2);
         box.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+        round(1, scale, true);
       } else {
         const way = (at.y || speed) < 0 ? -1 : 1;
         box.style.transform = `translate3d(${at.x}px, ${way * window.innerHeight}px, 0) scale(${at.scale})`;
@@ -130,6 +165,8 @@ export function usePictureGestures({
     const doubleTap = (point: Point) => put(at.scale > 1 ? HOME : inside(zoomAround(at, fromMiddle(point), DOUBLE_TAP)), true);
 
     const onDown = (event: PointerEvent) => {
+      // Whoever swipes on quickly does not wait for the photo to arrive.
+      arrive?.();
       if (isGone || event.button || fingers.size > 1 || (event.target as Element).closest("button, a")) return;
       if (!fingers.size && event.pointerType !== "mouse" && at.scale === 1 && (event.clientX < SCREEN_EDGE || event.clientX > window.innerWidth - SCREEN_EDGE)) return;
       field.setPointerCapture(event.pointerId);
@@ -137,7 +174,11 @@ export function usePictureGestures({
       tookPart = fingers.size === 1 ? 1 : 2;
       moves = [{ x: event.clientX, y: event.clientY, time: event.timeStamp }];
       if (fingers.size === 2) {
-        if (doing === "away") fade(1, true);
+        if (doing === "away") {
+          fade(1, true);
+          round(0, 1, true);
+        }
+        if (doing === "side") pull(0, MOVE_MS);
         doing = "pinch";
       } else doing = "";
       start(event.timeStamp);
@@ -159,12 +200,18 @@ export function usePictureGestures({
 
       const now = fromMiddle(a);
       const [x, y] = [now.x - begin.middle.x, now.y - begin.middle.y];
-      if (!doing && Math.hypot(x, y) > 8) doing = at.scale > 1 ? "move" : Math.abs(y) > Math.abs(x) ? "away" : "side";
+      if (!doing && Math.hypot(x, y) > 8) {
+        doing = at.scale > 1 ? "move" : Math.abs(y) > Math.abs(x) ? "away" : "side";
+        const origin = doing === "away" && latest.current.findOrigin();
+        if (origin) corner = parseFloat(getComputedStyle(origin).borderTopLeftRadius) || 0;
+      }
       if (doing === "move") put(inside({ x: begin.at.x + x, y: begin.at.y + y, scale: at.scale }));
-      if (doing === "side") put({ x, y: 0, scale: 1 });
+      // Where nothing follows, the photo only gives way a little.
+      if (doing === "side") pull(latest.current.hasSide(x < 0 ? 1 : -1) ? x : x * 0.3);
       if (doing === "away") {
         const gone = Math.min(1, Math.abs(y) / (field.clientHeight * 0.7));
         put({ x, y, scale: 1 - gone * 0.35 });
+        round(Math.min(1, Math.abs(y) / 60), at.scale);
         fade(1 - Math.min(1, gone * 1.5));
       }
     };
@@ -180,6 +227,8 @@ export function usePictureGestures({
       doing = "";
       if (event.type === "pointercancel") {
         fade(1, true);
+        round(0, 1, true);
+        if (pulled) pull(0, MOVE_MS);
         return put(inside(at), true);
       }
       const first = moves[0];
@@ -191,12 +240,24 @@ export function usePictureGestures({
       if (was === "away") {
         if (Math.abs(at.y) > field.clientHeight * 0.16 || (Math.abs(speed.y) > 0.5 && Math.abs(at.y) > 24)) return leave(speed.y);
         fade(1, true);
+        round(0, 1, true);
         return put(HOME, true);
       }
       if (was === "side") {
-        const step = at.x < 0 ? 1 : -1;
-        if ((Math.abs(at.x) > 60 || Math.abs(speed.x) > 0.5) && latest.current.onSide(step)) return;
-        return put(HOME, true);
+        const step = pulled < 0 ? 1 : -1;
+        const turnsBack = Math.abs(speed.x) > 0.3 && Math.sign(speed.x) === step;
+        if (turnsBack || !latest.current.hasSide(step) || (Math.abs(pulled) < field.clientWidth * 0.3 && Math.abs(speed.x) < 0.3)) return pull(0, MOVE_MS);
+        const goal = -step * (field.clientWidth + PHOTO_GAP);
+        // On with about the speed of the finger.
+        const ms = calm() ? 0 : between(Math.abs(goal - pulled) / Math.max(Math.abs(speed.x), 1.4), 140, 300);
+        pull(goal, ms);
+        arrive = () => {
+          window.clearTimeout(arrival);
+          arrive = null;
+          latest.current.onSide(step);
+        };
+        arrival = window.setTimeout(arrive, ms);
+        return;
       }
       if (was === "pinch") {
         // What was pinched too far comes back to where it may be, without a jump under the fingers.
@@ -221,8 +282,13 @@ export function usePictureGestures({
     };
 
     api.current = { zoomBy: (factor) => put(inside(zoomAround(at, { x: 0, y: 0 }, between(at.scale * factor, 1, MOST))), true) };
-    put(HOME);
-    fade(1);
+    reset.current = () => {
+      window.clearTimeout(arrival);
+      arrive = null;
+      pull(0);
+      put(HOME);
+      fade(1);
+    };
     field.addEventListener("pointerdown", onDown);
     field.addEventListener("pointermove", onMove);
     field.addEventListener("pointerup", onUp);
@@ -232,6 +298,7 @@ export function usePictureGestures({
     const keepPage = (event: TouchEvent) => event.cancelable && event.preventDefault();
     field.addEventListener("touchmove", keepPage, { passive: false });
     return () => {
+      window.clearTimeout(arrival);
       field.removeEventListener("pointerdown", onDown);
       field.removeEventListener("pointermove", onMove);
       field.removeEventListener("pointerup", onUp);
@@ -239,7 +306,9 @@ export function usePictureGestures({
       field.removeEventListener("wheel", onWheel);
       field.removeEventListener("touchmove", keepPage);
     };
-  }, [active, pictureKey]);
+  }, [active]);
+
+  useLayoutEffect(() => reset.current(), [active, pictureKey]);
 
   return api;
 }
