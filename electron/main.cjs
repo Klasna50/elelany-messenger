@@ -162,7 +162,7 @@ function scheduleWindowStateSave() {
 function isChatFile(url) {
   try {
     const { protocol, hostname, pathname } = new URL(url);
-    return protocol === "https:" && hostname.endsWith(".supabase.co") && pathname.startsWith("/storage/v1/object/public/chat-uploads/");
+    return protocol === "https:" && hostname.endsWith(".supabase.co") && /^\/storage\/v1\/object\/(public|sign)\/chat-uploads\//.test(pathname);
   } catch {
     return false;
   }

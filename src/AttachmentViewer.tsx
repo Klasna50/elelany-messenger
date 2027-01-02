@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AttachmentItem } from "./attachmentItems";
+import { plainFileUrl } from "./chatFiles";
 import { t } from "./language";
 import { withDownloadName } from "./messageLinks";
 import { usePressOutside } from "./pressOutside";
@@ -190,7 +191,7 @@ export function AttachmentViewer(props: Props) {
     onClose: close,
     findOrigin: () => {
       const inChat = document.querySelector(`[data-message-id="${CSS.escape(String(item?.message.id))}"]`);
-      const photo = [...(inChat?.querySelectorAll<HTMLElement>("img[data-attachment-image]") || [])].find((image) => image.getAttribute("src") === item?.url);
+      const photo = [...(inChat?.querySelectorAll<HTMLElement>("img[data-attachment-image]") || [])].find((image) => plainFileUrl(image.getAttribute("src") || "") === plainFileUrl(item?.url || ""));
       const place = photo?.getBoundingClientRect();
       return photo && place && place.bottom > 60 && place.top < window.innerHeight - 60 ? photo : null;
     },

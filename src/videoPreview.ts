@@ -1,5 +1,6 @@
 import { useEffect, useReducer, type RefObject } from "react";
 import { attachmentKind, storedFileUrl } from "./attachmentItems";
+import { openFilesIn, openFileUrl } from "./chatFiles";
 
 // The picture that a video shows in the chat. The sender's device takes it from the video and sends it along,
 // as "data-video-..." on the usual file card. Older versions do not know these and show the card.
@@ -139,7 +140,8 @@ function takeOnce(url: string): Promise<void> {
   const known = waiting.get(url);
   if (known) return known;
   queue = queue.then(async () => {
-    const preview = await takeVideoPreview(url);
+    await openFilesIn([`<a href="${url}"></a>`]);
+    const preview = await takeVideoPreview(openFileUrl(url));
     const poster = preview && (await new Promise<string>((done) => {
       const reader = new FileReader();
       reader.onload = () => done(String(reader.result));

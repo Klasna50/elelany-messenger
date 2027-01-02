@@ -15,7 +15,7 @@ export function displayFileName(name: string): string {
 export function withDownloadName(fileUrl: string, fileName: string): string {
   try {
     const url = new URL(fileUrl);
-    if (!url.pathname.includes("/storage/v1/object/public/")) return fileUrl;
+    if (!/\/storage\/v1\/object\/(public|sign)\//.test(url.pathname)) return fileUrl;
     url.searchParams.set("download", displayFileName(fileName));
     return url.href;
   } catch {
