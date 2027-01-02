@@ -19,6 +19,12 @@ final class SwipingViewController: CAPBridgeViewController {
         Appearance.apply(to: self)
         webView?.backgroundColor = Appearance.background
         webView?.scrollView.backgroundColor = Appearance.background
+
+        // When the keyboard goes, the page is not drawn yet where it was. What shows there from now on is the
+        // page's own ground (src/index.css): with no colour from here, the web view looks for it by itself.
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.webView?.scrollView.backgroundColor = nil
+        }
     }
 
     /// Only now there is a window, which the keyboard goes by.

@@ -324,6 +324,15 @@ body {
     background: rgb(var(--ground));
   }
 
+  /* In the iPhone app this is also what shows where the keyboard was, until the page is drawn there. */
+  html[data-iphone-app]:has([data-phone-view="chat"]) {
+    background: rgb(var(--surface));
+  }
+
+  html[data-iphone-app][data-theme="light"]:not(:has([data-phone-view])) {
+    background: rgb(var(--orange-50)); /* signing in */
+  }
+
   /* The website's "Install Elelany" banner stands above the menu bar, and never covers a chat's message box. */
   body:has([data-phone-view]) .install-prompt {
     display: none;
@@ -397,9 +406,18 @@ body {
   visibility: hidden;
 }
 
+/* As high as its panel, so nothing has to be cut off, not even the outline there. */
+.phone-picker[data-open] {
+  overflow: visible;
+}
+
+/* An iPhone draws what lies behind the keyboard only if it is a layer of its own that reaches into the window. So the
+   unseen outline goes above the keyboard's edge. Without it, all but the emojis came after the keyboard had gone. */
 .phone-picker[data-open] > .phone-picker-panel {
   opacity: 1;
   visibility: visible;
+  will-change: transform;
+  outline: 2px solid transparent;
 }
 
 /* The second tap of a double tap on the smiley must not pick an emoji. */
@@ -526,6 +544,43 @@ body {
   @keyframes settings-page-in {
     from {
       transform: translateX(28px);
+      opacity: 0;
+    }
+  }
+}
+
+/* The window behind the "+" on phones comes up from the bottom and goes back there (NewChatSheet.tsx). */
+.new-chat[data-leaving] {
+  pointer-events: none;
+}
+
+.new-chat[data-leaving] .new-chat-sheet {
+  transform: translateY(100%) !important;
+}
+
+.new-chat[data-leaving] .new-chat-shade {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .new-chat-sheet {
+    transition: transform 0.22s ease-in;
+    animation: new-chat-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .new-chat-shade {
+    transition: opacity 0.22s ease-in;
+    animation: new-chat-shade 0.25s ease-out;
+  }
+
+  @keyframes new-chat-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes new-chat-shade {
+    from {
       opacity: 0;
     }
   }

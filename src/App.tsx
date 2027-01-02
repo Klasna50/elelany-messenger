@@ -29,6 +29,9 @@ import { CallScreen } from "./CallScreen";
 import { CallWindow } from "./CallWindow";
 import { askForScreen, openCallMedia, playOnChosenSpeaker, rememberDevice, type CallDeviceKind } from "./callDevices";
 import { shortTimeText, useCalls } from "./calls";
+import { useDeliveries, type MessageStatus } from "./deliveries";
+import { NewChatSheet, type NewChatPage } from "./NewChatSheet";
+import { SearchResults } from "./SearchResults";
 import { usePhoneCall } from "./phoneCall";
 import { CallsPanel } from "./CallsPanel";
 import { ContactsList } from "./ContactsList";
@@ -37,7 +40,7 @@ import { useUnreadMarks } from "./unreadMarks";
 import { loadContactDetails, saveContactDetails, type ContactDetails } from "./contactDetails";
 import { deleteBefore, insertHtmlAt, putCursorAtEnd } from "./composerCaret";
 import { followNewest, watchNewest } from "./followNewest";
-import { afterKeyboardCame, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
+import { afterKeyboardCame, closeKeyboard, makesRoomForKeyboard, openKeyboard } from "./keyboardSpace";
 import { appear, fly, getReadyToSlide, showSoftly, takeOff, whenLanded } from "./messageMotion";
 import MacNotificationsHint from "./MacNotificationsHint";
 import { XiaomiHint, XiaomiSwitches } from "./XiaomiSwitches";
@@ -775,7 +778,8 @@ function AvatarCircle({
     <div className={`relative flex shrink-0 items-center justify-center overflow-visible rounded-full bg-slate-50 font-semibold text-slate-600 ${sizeClass}`}>
       <div className="h-full w-full overflow-hidden rounded-full">
         {imageUrl ? (
-          <img src={imageUrl} alt={label || t("Avatar")} className="h-full w-full object-cover" />
+          // Decoded with the rest: a picture that is drawn anew would be missing for a moment otherwise.
+          <img src={imageUrl} alt={label || t("Avatar")} decoding="sync" className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center">{initials(label)}</div>
         )}
@@ -798,7 +802,8 @@ const SETTINGS_SAVE = "min-h-[40px] shrink-0 rounded-full bg-[var(--accent-700)]
 
 /** Fetches what is saved each time the page is opened. */
 function ProfileSettings({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
-  useEffect(onOpen, []);
+  // Before anything is drawn, or the name would come into its field a moment later.
+  useLayoutEffect(onOpen, []);
   return children;
 }
 
@@ -2132,14 +2137,28 @@ function useSteady<T extends Record<string, (...given: never[]) => unknown>>(lat
   );
 }
 
+/** As in WhatsApp: one tick once it is sent, two when it has arrived, two green ones when it has been read. */
+function MessageTicks({ status, toAll, onPhoto }: { status: MessageStatus; toAll: boolean; onPhoto: boolean }) {
+  const label = status === "read" ? (toAll ? t("Seen by all") : t("Seen")) : status === "delivered" ? t("Delivered") : t("Sent");
+  const color = status === "read" ? (onPhoto ? "text-[#4ade80]" : "text-[#15a34a] dark:text-[#34d06f]") : "";
+  return (
+    <span className={`inline-flex ${color}`} role="img" title={label} aria-label={label} data-status={status}>
+      <svg viewBox="0 0 18 12" aria-hidden="true" className="h-[13px] w-[19px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        {/* The same place for both, so that the second tick comes and nothing moves. */}
+        <path d="M6.4 7.1 9.2 9.9 16.8 1.9" />
+        {status === "sent" ? null : <path d="M1.4 6.9 4.4 9.9 10.9 2.5" />}
+      </svg>
+    </span>
+  );
+}
+
 const MessageBubble = memo(function MessageBubble({
   message,
   reactions,
   currentUserId,
   senderAvatarUrl,
   senderOnline,
-  seenByOther,
-  seenComplete,
+  status,
   seenLabel,
   inGroup,
   onReact,
@@ -2159,8 +2178,8 @@ const MessageBubble = memo(function MessageBubble({
   currentUserId: string;
   senderAvatarUrl?: string | null;
   senderOnline?: boolean;
-  seenByOther: boolean;
-  seenComplete?: boolean;
+  /** How far a sent message has come. */
+  status: MessageStatus;
   seenLabel?: string;
   inGroup: boolean;
   onReact: (messageId: string, emoji: string) => void;
@@ -2293,7 +2312,6 @@ const MessageBubble = memo(function MessageBubble({
   const language = useLanguage();
   const dark = useDark();
   const senderName = message.profiles?.display_name || t("User");
-  const seenIconColor = seenComplete || seenByOther ? "#22c55e" : "#94a3b8";
   const rawMessageHtml = message.body_html || textToHtml(message.body_text);
   const videoPreviewVersion = useMissingVideoPreview(rawMessageHtml, messageRootRef);
   const messageHtml = useMemo(
@@ -2318,13 +2336,61 @@ const MessageBubble = memo(function MessageBubble({
   const localPending = (message as LocalPendingMessage).is_local_pending;
   const localStatus = (message as LocalPendingMessage).local_status;
 
-  // The tick only rides up onto the bubble when it is alone on the meta row —
-  // otherwise it would detach from the labels beside it.
-  const tickStraddlesBubble =
-    mine &&
-    !seenLabel &&
-    !editedAt &&
-    !(localPending && localStatus === "failed");
+  const reactionChips = reactions.map((reaction) => {
+    const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
+    const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
+
+    return (
+      <button
+        key={`${reaction.message_id}-${reaction.user_id}`}
+        type="button"
+        className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
+        onClick={() => {
+          if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
+          else if (onTouchScreen()) toggleTapped(reaction.user_id);
+        }}
+        aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
+        title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
+      >
+        <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
+
+        <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
+          <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
+          <span className="min-w-0">
+            <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
+            <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
+          </span>
+        </span>
+      </button>
+    );
+  });
+  const phone = usePhoneLayout();
+  const failed = localPending && localStatus === "failed";
+  // There "Seen by ..." stands below the bubble too, so the reactions stand beside it.
+  const reactionsInRow = phone && mine && inGroup;
+  const inBubble = !isAnimatedEmojiOnlyMessage && !isStickerMessage && !isAttachmentMessage && !isPlainEmojiOnlyMessage;
+  // On a photo of its own, as in WhatsApp. What else has no bubble has it below.
+  const onPhoto = isAttachmentMessage && /data-attachment="image"/.test(messageHtml) && !htmlToText(messageHtml).trim();
+
+  // Inside the bubble: on phones the date and time, and on sent messages the ticks. In a bubble it lies in the gap
+  // below the text, so the bubble is as high as without it, and only so wide that it fits.
+  const meta = mine || phone || editedAt ? (
+    <div
+      className={`message-meta flex h-[14px] items-center justify-end gap-1 whitespace-nowrap text-[12px] leading-none ${
+        inBubble
+          ? "-mb-7 mt-3.5 text-slate-500 max-md:-mb-[18px] max-md:mt-1"
+          : onPhoto
+            ? "pointer-events-none absolute bottom-2 right-2 h-[20px] rounded-full bg-slate-950/60 px-2 text-white"
+            : "mb-1.5 mt-0.5 text-slate-500"
+      }`}
+    >
+      <span className={`flex items-center gap-1 ${inBubble || onPhoto ? "" : "chat-note"}`}>
+        {editedAt ? <span>{t("Edited")}</span> : null}
+        {phone ? <span>{formatDateTime(message.created_at)}</span> : null}
+        {mine && !failed ? <MessageTicks status={localPending ? "sent" : status} toAll={inGroup} onPhoto={onPhoto} /> : null}
+      </span>
+    </div>
+  ) : null;
 
   return (
     <div
@@ -2343,7 +2409,7 @@ const MessageBubble = memo(function MessageBubble({
       }}
     >
       {/* Soft pale olive, about half as intense as the old slate tone. */}
-      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872]">
+      <div className="w-full text-center text-[12px] leading-none text-[#c3c7ac] dark:text-[#7f8872] max-md:hidden">
         <span className="chat-note">{formatDateTime(message.created_at)}</span>
       </div>
 
@@ -2356,6 +2422,7 @@ const MessageBubble = memo(function MessageBubble({
       <div ref={bubbleColumnRef} className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`} onContextMenu={openContextMenu}>
         {!mine ? <div className="mb-1 pl-3 text-[13px] font-semibold text-slate-500"><span className="chat-note">{senderName}</span></div> : null}
 
+        <div className={`relative flex max-w-full flex-col ${mine ? "items-end" : "items-start"}`}>
         {isAnimatedEmojiOnlyMessage ? (
           <div className={`animated-emoji-message-content mx-5 max-w-[320px] bg-transparent py-5 px-0 shadow-none ${highlighted ? "activity-message-highlight rounded-3xl" : ""}`}>
             <div
@@ -2397,71 +2464,34 @@ const MessageBubble = memo(function MessageBubble({
               dangerouslySetInnerHTML={{ __html: messageHtml }}
             />
             {linkUrl ? <LinkPreviewCard url={linkUrl} /> : null}
+            {meta}
           </div>
         )}
+        {inBubble ? null : meta}
+        </div>
 
         {/* As high with reactions as without, so that nothing below moves when somebody
-            reacts. They lie on the bubble's edge, beside the tick on a sent message, and
-            further rows grow up into the bubble. */}
+            reacts. They lie on the bubble's edge, on phones a little below it to leave the
+            time free, and further rows grow up into the bubble. */}
         <div data-reactions className="relative z-10 h-1 self-stretch">
-          {reactions.length ? (
-            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 ${mine ? "right-[38px] justify-end" : "left-4 justify-start"}`}>
-              {reactions.map((reaction) => {
-                const reactorName = reaction.user_id === currentUserId ? t("Me") : reaction.profiles?.display_name || t("User");
-                const reactorAvatarUrl = getAvatarUrl(reaction.profiles as ProfileWithAvatar | null);
-
-                return (
-                  <button
-                    key={`${reaction.message_id}-${reaction.user_id}`}
-                    type="button"
-                    className={`group/reaction relative inline-flex items-center rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[15px] leading-none text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${reaction.user_id === currentUserId ? "cursor-pointer" : "cursor-default"}`}
-                    onClick={() => {
-                      if (reaction.user_id === currentUserId) onRemoveReaction(message.id);
-                      else if (onTouchScreen()) toggleTapped(reaction.user_id);
-                    }}
-                    aria-label={reaction.user_id === currentUserId ? t("Remove your reaction") : t("Reacted by {name}", { name: reactorName })}
-                    title={reaction.user_id === currentUserId ? undefined : t("Reacted by {name}", { name: reactorName })}
-                  >
-                    <TwemojiImage emoji={reaction.emoji} className="h-[18px] w-[18px] shrink-0" />
-
-                    <span className={`pointer-events-none absolute bottom-full z-40 mb-2 ${tapped === reaction.user_id ? "flex" : "hidden"} min-w-[150px] items-center gap-2 rounded-2xl border border-slate-100 bg-white px-3 py-2 text-left shadow-xl group-hover/reaction:flex ${mine ? "right-0" : "left-0"}`}>
-                      <AvatarCircle imageUrl={reactorAvatarUrl} label={reactorName} size="sm" />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-bold text-slate-700">{reactorName}</span>
-                        <span className="flex items-center gap-1 truncate text-[12px] font-medium text-slate-400"><TwemojiImage emoji={reaction.emoji} className="h-[14px] w-[14px] shrink-0" /></span>
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
+          {reactions.length && !reactionsInRow ? (
+            <div className={`absolute -bottom-1 flex w-max max-w-[min(280px,70vw)] flex-wrap-reverse items-center gap-x-1.5 gap-y-0.5 max-md:-bottom-[18px] ${mine ? "right-4 justify-end" : "left-4 justify-start"}`}>
+              {reactionChips}
             </div>
           ) : null}
         </div>
 
         {/* On sent messages the row is reversed and spread, so the hover action
-            bar sits at the left edge of the bubble while the ticks stay right.
+            bar sits at the left edge of the bubble while the labels stay right.
             The bar takes no room: it only lies over what is below for as long as it
-            shows. A tick alone takes none either. In a group the row keeps the room
-            for "Seen by ...", or the chat would move whenever somebody reads. */}
+            shows. In a group the row keeps the room for "Seen by ...", or the chat
+            would move whenever somebody reads. */}
         <div className={`mt-0.5 flex ${mine && inGroup ? "min-h-4" : ""} items-center gap-1.5 text-[12px] leading-none text-slate-400 ${mine ? "w-full flex-row-reverse justify-between pr-3 text-right" : "justify-start pl-3 text-left"}`}>
           {mine ? (
-            <>
-              <span
-                // Alone, the tick straddles the bubble's bottom edge.
-                className={`chat-tick inline-flex items-center ${tickStraddlesBubble ? "relative -top-[13px] z-10 -mb-3.5 self-start" : ""}`}
-                style={{ color: seenIconColor }}
-                title={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
-                aria-label={seenComplete ? t("Seen by all") : seenByOther ? t("Seen") : t("Sent")}
-              >
-                <svg viewBox="0 0 18 12" className="h-[14px] w-[20px]" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M1.4 6.9 4.4 9.9 10.9 2.5" />
-                  <path d="M6.4 7.1 9.2 9.9 16.8 1.9" />
-                </svg>
-              </span>
-
+            <div className="flex min-w-0 flex-row-reverse items-center gap-1.5">
               {seenLabel ? (
                 <span
-                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[12px] font-semibold ${seenComplete ? "bg-[var(--accent-50)] text-slate-600" : "bg-slate-100 text-slate-600"}`}
+                  className={`min-w-0 truncate rounded-full px-1.5 py-0.5 text-[12px] font-semibold ${status === "read" ? "bg-[var(--accent-50)] text-slate-600" : "bg-slate-100 text-slate-600"}`}
                   title={seenLabel}
                   aria-label={seenLabel}
                 >
@@ -2469,14 +2499,17 @@ const MessageBubble = memo(function MessageBubble({
                 </span>
               ) : null}
 
-              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
+              {failed ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
 
-              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
-            </>
+              {reactions.length && reactionsInRow ? (
+                <div data-reactions className="relative z-10 h-0 shrink-0 self-start">
+                  <div className="-mt-2.5 flex items-center gap-1.5">{reactionChips}</div>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <>
-              {editedAt ? <span className="chat-note text-[12px] text-slate-400">{t("Edited")}</span> : null}
-              {localPending && localStatus === "failed" ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
+              {failed ? <span className="chat-note text-[12px] font-semibold text-rose-400">{t("Failed")}</span> : null}
             </>
           )}
 
@@ -2807,7 +2840,6 @@ export default function App() {
   const [activeMembers, setActiveMembers] = useState<Profile[]>([]);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [messageFlowLoading, setMessageFlowLoading] = useState(false);
-  const [messageCache, setMessageCache] = useState<Record<string, MessageRow[]>>({});
   const [messagesFullyLoaded, setMessagesFullyLoaded] = useState<Record<string, boolean>>({});
   const [messagesLoadingOlder, setMessagesLoadingOlder] = useState<Record<string, boolean>>({});
   const loadingOlderRef = useRef(new Set<string>());
@@ -2852,6 +2884,8 @@ export default function App() {
   const [chatSearchResults, setChatSearchResults] = useState<MessageRow[]>([]);
   const [chatSearchLoading, setChatSearchLoading] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  /** The page of the window behind the "+" on phones, or null. */
+  const [newChatPage, setNewChatPage] = useState<NewChatPage | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteStatus, setInviteStatus] = useState("");
   const [callStatus, setCallStatus] = useState<CallStatus>("idle");
@@ -2956,7 +2990,8 @@ export default function App() {
   const [contactSearch, setContactSearch] = useState("");
   const [profileContactId, setProfileContactId] = useState("");
   // The own contact info while it is being edited. Null while it cannot be.
-  const [ownDetails, setOwnDetails] = useState<ContactDetails | null>(null);
+  // Undefined until they are loaded for the first time, null if they cannot be.
+  const [ownDetails, setOwnDetails] = useState<ContactDetails | null | undefined>(undefined);
   const [composerHeight, setComposerHeight] = useState(160);
   const [otherUserTyping, setOtherUserTyping] = useState(false);
   const [typingUserName, setTypingUserName] = useState("");
@@ -3048,6 +3083,8 @@ export default function App() {
   const conversationsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageLoadRequestIdRef = useRef(0);
   const localOutgoingMessagesRef = useRef<Record<string, LocalPendingMessage[]>>({});
+  // The messages of each chat. Not a state: that would come only with the next drawing, and an answer or a live update
+  // in between would go by what was there before. A sent sticker's local copy came back that way and stood there twice.
   const messageCacheRef = useRef<Record<string, MessageRow[]>>({});
   // Reactions per conversation, so re-opening a chat can show them together with
   // the (cached) messages instead of popping in a moment later and shifting the
@@ -3062,10 +3099,6 @@ export default function App() {
   useEffect(() => {
     activeConversationIdRef.current = activeConversation?.id || null;
   }, [activeConversation?.id]);
-
-  useEffect(() => {
-    messageCacheRef.current = messageCache;
-  }, [messageCache]);
 
   useEffect(() => {
     callIdRef.current = callId;
@@ -3197,7 +3230,7 @@ export default function App() {
   const showPane = (pane: "list" | "chat", { slides = true } = {}) => {
     if (pane !== mobilePaneRef.current && onPhoneLayout()) {
       // Whoever was writing here is leaving: put the keyboard or the emoji picker away.
-      (document.activeElement as HTMLElement | null)?.blur();
+      closeKeyboard();
       setOpenPicker(null);
       if (slides) slideTo(pane);
       else stopSlide();
@@ -3239,6 +3272,10 @@ export default function App() {
     showPane("list", options);
     if (window.history.state?.[CHAT_STEP]) window.history.back();
   };
+
+  // The keyboard goes first, because an iPhone slides the whole page after a cursor that leaves with its chat. Then all
+  // is drawn at once, or the step back in the history would take the chat away before it slides.
+  const backToList = () => closeKeyboard(() => flushSync(() => showListPane()));
 
   // Leave the current chat and go back to the empty "pick a chat" state.
   const closeActiveChat = () => {
@@ -3925,7 +3962,7 @@ export default function App() {
   const resetChatWorkspace = () => {
     setContacts([]);
     setProfileContactId("");
-    setOwnDetails(null);
+    setOwnDetails(undefined);
     setIncomingContactRequests([]);
     setOutgoingContactRequests([]);
     setContactRequestBusyId("");
@@ -3938,7 +3975,6 @@ export default function App() {
     setActiveOtherUser(null);
     setActiveMembers([]);
     setMessages([]);
-    setMessageCache({});
     setMessagesFullyLoaded({});
     setMessagesLoadingOlder({});
     setReactions([]);
@@ -4364,6 +4400,8 @@ export default function App() {
   useEffect(() => {
     if (!session) return;
 
+    void loadContactDetails(session.user.id).then(setOwnDetails);
+
     const boot = async () => {
       await ensureProfile();
       await fetchContacts();
@@ -4647,6 +4685,12 @@ export default function App() {
       }),
     [calls, conversations, hiddenConversationIds]
   );
+  const newestReceived = useMemo(
+    () => conversations.reduce((newest, { lastMessage }) => (lastMessage && lastMessage.sender_id !== currentUserId && lastMessage.created_at > newest ? lastMessage.created_at : newest), ""),
+    [conversations, currentUserId]
+  );
+  const isDelivered = useDeliveries(currentUserId, activeConversation?.id || "", newestReceived);
+
   // On a phone the Calls and Contacts pages take the place of the chat list.
   const messagesPageOnly = phoneTab === "messages" ? "" : "max-md:hidden";
   // Contacts is a tab of the list on a computer and a page of its own on a phone.
@@ -4988,7 +5032,7 @@ export default function App() {
     showChatPane();
 
     const conversationId = chat.conversation.id;
-    const cachedMessages = messageCache[conversationId] || [];
+    const cachedMessages = messageCacheRef.current[conversationId] || [];
     const instantActivityMessage = item?.target_message || null;
     const targetAlreadyVisible =
       activeConversationIdRef.current === conversationId &&
@@ -5036,7 +5080,7 @@ export default function App() {
     if (instantActivityMessage && !cachedMessages.some((message) => String(message.id) === messageId)) {
       instantMessages = mergeMessages(cachedMessages, [instantActivityMessage]);
       loadedConversationIdsRef.current.add(conversationId);
-      setMessageCache((current) => ({ ...current, [conversationId]: instantMessages }));
+      messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: instantMessages };
     }
 
     if (instantMessages.length) {
@@ -5160,7 +5204,6 @@ export default function App() {
     });
 
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: cleaned };
-    setMessageCache((current) => ({ ...current, [conversationId]: cleaned }));
 
     if (activeConversationIdRef.current === conversationId) {
       setMessages(renderMessagesForConversation(conversationId, cleaned));
@@ -5169,6 +5212,9 @@ export default function App() {
 
   const reconcileServerMessageWithPending = (conversationId: string, serverMessage: MessageRow): MessageRow => {
     if (serverMessage.sender_id !== currentUserId) return serverMessage;
+    // Sent from here and in its place already, it is only seen or edited now. The next one on its way may have the same words.
+    const known = (messageCacheRef.current[conversationId] || []).find(({ id }) => String(id) === String(serverMessage.id));
+    if ((known as LocalPendingMessage | undefined)?.local_client_id) return serverMessage;
 
     const serverCreatedAt = new Date(serverMessage.created_at).getTime();
     const matchingPending = (localOutgoingMessagesRef.current[conversationId] || []).find((pending) => {
@@ -5211,10 +5257,10 @@ export default function App() {
 
     setLocalOutgoingMessages(conversationId, nextPending);
 
-    setMessageCache((current) => ({
-      ...current,
-      [conversationId]: (current[conversationId] || []).map(markFailed),
-    }));
+    messageCacheRef.current = {
+      ...messageCacheRef.current,
+      [conversationId]: (messageCacheRef.current[conversationId] || []).map(markFailed),
+    };
 
     if (activeConversationIdRef.current === conversationId) {
       setMessages((current) => current.map(markFailed));
@@ -5359,7 +5405,6 @@ export default function App() {
     const visibleMessages = renderMessagesForConversation(conversationId, merged);
 
     messageCacheRef.current = { ...messageCacheRef.current, [conversationId]: visibleMessages };
-    setMessageCache((current) => ({ ...current, [conversationId]: visibleMessages }));
 
     if (activeConversationIdRef.current === conversationId && openingConversationRef.current !== conversationId) {
       setMessages(visibleMessages);
@@ -5398,7 +5443,6 @@ export default function App() {
       ...messageCacheRef.current,
       [conversationId]: drop(messageCacheRef.current[conversationId] || []),
     };
-    setMessageCache((current) => ({ ...current, [conversationId]: drop(current[conversationId] || []) }));
 
     // Drop any lingering optimistic copy too, or renderMessagesForConversation
     // would re-inject it once the server row is gone from the source list.
@@ -5494,7 +5538,7 @@ export default function App() {
   };
 
   const ensureActivityMessageLoaded = async (conversationId: string, messageId: string, knownTargetMessage?: MessageRow | null) => {
-    const cached = messageCache[conversationId] || [];
+    const cached = messageCacheRef.current[conversationId] || [];
 
     if (cached.some((message) => String(message.id) === String(messageId))) {
       return cached;
@@ -6019,15 +6063,6 @@ export default function App() {
     return t("Seen by {names}", { names: `${visibleNames} +${remainingCount}` });
   };
 
-  const hasMessageBeenSeenByOther = (message: MessageRow) => {
-    if (message.sender_id !== currentUserId) return false;
-
-    const summary = seenSummaries[message.id];
-    if (summary && summary.seen_count > 0) return true;
-
-    return Boolean((message as MessageRow & { seen_at?: string | null }).seen_at);
-  };
-
   const isSeenComplete = (message: MessageRow) => {
     if (message.sender_id !== currentUserId) return false;
 
@@ -6040,7 +6075,15 @@ export default function App() {
       return summary.seen_count > 0;
     }
 
-    return Boolean((message as MessageRow & { seen_at?: string | null }).seen_at);
+    // In a group the first who reads it sets this.
+    return !activeIsGroup && Boolean((message as MessageRow & { seen_at?: string | null }).seen_at);
+  };
+
+  // In a group all have to have it, or to have read it, as in WhatsApp.
+  const statusOfMessage = (message: MessageRow): MessageStatus => {
+    if (message.sender_id !== currentUserId) return "sent";
+    if (isSeenComplete(message)) return "read";
+    return isDelivered(message.created_at, activeMembers.map(({ id }) => id).filter((id) => id !== currentUserId)) ? "delivered" : "sent";
   };
 
   useEffect(() => {
@@ -7107,7 +7150,7 @@ export default function App() {
     }
     keepPickerRef.current();
     showPhonePicker(lastPhonePickerTabRef.current);
-    (document.activeElement as HTMLElement | null)?.blur();
+    closeKeyboard();
   };
   const closePickerForKeyboard = ({ relatedTarget }: React.FocusEvent) => {
     if (!phonePickerOpen) return;
@@ -7292,7 +7335,7 @@ export default function App() {
 
     const requestId = messageLoadRequestIdRef.current + 1;
     messageLoadRequestIdRef.current = requestId;
-    const cachedMessages = messageCache[conversation.id] || [];
+    const cachedMessages = messageCacheRef.current[conversation.id] || [];
     setMessages(cachedMessages.length ? visibleMessagesForConversation(conversation.id) : []);
     setMessageFlowLoading(!cachedMessages.length);
     setReactions(reactionsCacheRef.current[conversation.id] || []);
@@ -7316,8 +7359,8 @@ export default function App() {
     setProfileNameDraft(currentProfile?.display_name || session?.user.email?.split("@")[0] || "User");
     setProfileNameStatus("");
     setAvatarStatus("");
-    setOwnDetails(null);
-    void loadContactDetails(currentUserId).then(setOwnDetails);
+    // What was loaded before stays until the answer is there. Fields that go and come back make the window flicker.
+    void loadContactDetails(currentUserId).then((loaded) => setOwnDetails((current) => loaded || (current ? current : null)));
   };
 
   const startEditingProfileName = () => {
@@ -7812,6 +7855,7 @@ export default function App() {
     setGroupTitle("");
     setSelectedGroupMemberIds([]);
     setGroupComposerOpen(false);
+    setNewChatPage(null);
     setGroupStatus("");
     setGroupNameDraft((conversation as Conversation).title || title);
     setGroupEditOpen(false);
@@ -8692,28 +8736,8 @@ export default function App() {
 
     addPendingTextMessage(activeConversationId, optimisticMessage);
 
-    // Reliability rule: the sender must see their own outgoing message immediately,
-    // and it must remain visible even if the chat list refreshes while the insert is in flight.
-    setMessageCache((current) => {
-      const cleaned = (current[activeConversationId] || []).filter(
-        (message) =>
-          String(message.id) !== String(tempId) &&
-          String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-      );
-      return { ...current, [activeConversationId]: mergeMessages(cleaned, [optimisticMessage]) };
-    });
-
-    if (activeConversationIdRef.current === activeConversationId) {
-      setMessages((current) => {
-        const cleaned = current.filter(
-          (message) =>
-            String(message.id) !== String(tempId) &&
-            String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-        );
-        return mergeMessages(cleaned, [optimisticMessage]);
-      });
-    }
-
+    // The sender sees it at once, and it stays in sight while it is on its way.
+    setConversationMessages(activeConversationId, [optimisticMessage]);
     scrollToConversationBottom("smooth");
 
     registerRecentSticker(sticker.id);
@@ -8739,32 +8763,14 @@ export default function App() {
       return;
     }
 
-    const nextMessage = createdMessage as unknown as MessageRow;
-    const confirmedMessage = ({ ...(nextMessage as MessageRow), local_client_id: tempId } as MessageRow & { local_client_id?: string });
+    await whenLanded();
     removePendingTextMessage(activeConversationId, tempId);
-
-    // Reliability rule: server-confirmed messages replace the temporary local copy,
-    // but if the temporary copy was already removed by a refresh, the confirmed one is appended.
-    setMessageCache((current) => {
-      const cleaned = (current[activeConversationId] || []).filter(
-        (message) =>
-          String(message.id) !== String(tempId) &&
-          String(message.id) !== String(nextMessage.id) &&
-          String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-      );
-      return { ...current, [activeConversationId]: mergeMessages(cleaned, [confirmedMessage]) };
-    });
+    removeLocalPendingFromMessageCache(activeConversationId, tempId);
+    setConversationMessages(activeConversationId, [
+      { ...(createdMessage as unknown as MessageRow), local_client_id: tempId, is_local_pending: false } as MessageRow,
+    ]);
 
     if (activeConversationIdRef.current === activeConversationId) {
-      setMessages((current) => {
-        const cleaned = current.filter(
-          (message) =>
-            String(message.id) !== String(tempId) &&
-            String(message.id) !== String(nextMessage.id) &&
-            String((message as MessageRow & { local_client_id?: string }).local_client_id || "") !== String(tempId)
-        );
-        return mergeMessages(cleaned, [confirmedMessage]);
-      });
       window.setTimeout(() => {
         if (activeConversationIdRef.current === activeConversationId) scrollToConversationBottom("smooth");
       }, 30);
@@ -10179,6 +10185,49 @@ export default function App() {
     </div>
   );
 
+  const groupComposer = (
+    <>
+      <input
+        className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-[15px] outline-none focus:border-orange-200"
+        placeholder={t("Group name")}
+        value={groupTitle}
+        onChange={(event) => setGroupTitle(event.target.value)}
+      />
+
+      <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Members")}</div>
+      <div className="max-h-[170px] space-y-1 overflow-y-auto pr-1">
+        {contacts.length ? contacts.map((contact) => {
+          const selected = selectedGroupMemberIds.includes(contact.id);
+
+          return (
+            <button
+              key={contact.id}
+              type="button"
+              className={`flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-[15px] transition ${selected ? "bg-emerald-50 text-emerald-800" : "hover:bg-slate-50"}`}
+              onClick={() => toggleGroupMember(contact.id)}
+            >
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[13px] ${selected ? "border-emerald-400 bg-emerald-400 text-white" : "border-slate-300 text-transparent"}`}>✓</span>
+              <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} size="sm" online={isUserOnline(contact.id)} showPresence />
+              <span className="min-w-0 truncate">{contact.display_name || t("User")}</span>
+            </button>
+          );
+        }) : (
+          <div className="rounded-xl bg-slate-50 p-3 text-[15px] text-slate-500">{t("No contacts yet. Contacts appear after you already share a chat with someone.")}</div>
+        )}
+      </div>
+
+      {groupStatus ? <div className="mt-2 text-[15px] text-red-500">{groupStatus}</div> : null}
+
+      <button
+        type="button"
+        className="mt-3 w-full rounded-xl bg-slate-800 px-3 py-2 text-[15px] font-semibold text-white transition hover:bg-slate-700"
+        onClick={createGroupChat}
+      >
+        {t("Create group")}
+      </button>
+    </>
+  );
+
   const contactRequestsBand = incomingContactRequests.length ? (
     <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-3">
       <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-700">
@@ -10231,7 +10280,7 @@ export default function App() {
     <ContactsList
       contacts={contactsAtoZ}
       waiting={outgoingContactRequests.map((request) => ({ id: request.id, profile: request.recipient as Profile | null }))}
-      search={phoneLayout ? contactSearch : query}
+      search={phoneLayout ? contactSearch : ""}
       activeId={!phoneLayout && activeConversation?.type === "direct" ? activeOtherUser?.id : undefined}
       calling={callStatus !== "idle"}
       isOnline={(contact) => isUserOnline(contact.id)}
@@ -10329,7 +10378,7 @@ export default function App() {
         autoFocus={profileNameEditing && !onTouchScreen()}
       />
 
-      {ownDetails ? (
+      {ownDetails !== null ? (
         <div className="mb-3 border-t border-slate-100 pt-3">
           <div className="text-[13px] font-semibold text-slate-500">{t("Contact info (optional)")}</div>
           <p className="mb-2 text-[12px] text-slate-500">{t("People you share a chat or group with can see what you enter here.")}</p>
@@ -10345,8 +10394,9 @@ export default function App() {
               placeholder={label}
               aria-label={label}
               className="mb-2 w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] outline-none focus:border-emerald-300"
-              value={ownDetails[field]}
-              onChange={(event) => setOwnDetails({ ...ownDetails, [field]: event.target.value })}
+              value={ownDetails?.[field] || ""}
+              disabled={!ownDetails}
+              onChange={(event) => ownDetails && setOwnDetails({ ...ownDetails, [field]: event.target.value })}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return; // Enter and Escape belong to the Japanese, Korean or Chinese keyboard
                 if (event.key === "Enter") saveProfileName();
@@ -11775,29 +11825,44 @@ export default function App() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px]" onClick={signOut}>
+                {/* On phones it is in the settings, as it always was there too. */}
+                <button className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[15px] max-md:hidden" onClick={signOut}>
                   {t("Sign out")}
                 </button>
               </div>
+              <button
+                type="button"
+                className="flex h-11 w-11 shrink-0 items-center justify-center self-start rounded-full bg-[var(--accent-700)] text-white transition active:opacity-80 dark:text-[rgb(var(--ground))] md:hidden"
+                onClick={() => setNewChatPage("start")}
+                aria-label={t("New chat")}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5.500v13M5.500 12h13" /></svg>
+              </button>
             </div>
 
             <div className="relative">
+              {query ? (
+                <button type="button" className="absolute right-0 top-0 flex h-full w-11 items-center justify-center text-[15px] text-slate-500 hover:text-slate-800" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} aria-label={t("Clear search")}>
+                  ✕
+                </button>
+              ) : (
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                 <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="11" cy="11" r="7" />
                   <path d="m20 20-3.2-3.2" />
                 </svg>
               </span>
+              )}
               <input
                 className="w-full rounded-2xl border border-slate-200 bg-white pl-3 pr-10 py-2 outline-none focus:border-orange-200"
-                placeholder=""
+                placeholder={t("Search")}
                 aria-label={t("Search chats")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
 
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 flex items-center gap-2 max-md:hidden">
               <button
                 type="button"
                 className="flex min-w-0 flex-1 items-center justify-between gap-1 rounded-2xl bg-slate-50/95 px-3 py-2 text-[14px] font-semibold text-slate-500 transition hover:bg-white/70"
@@ -11825,52 +11890,11 @@ export default function App() {
               </button>
             </div>
 
-            {groupComposerOpen ? (
-              <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-3">
-                <input
-                  className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-[15px] outline-none focus:border-orange-200"
-                  placeholder={t("Group name")}
-                  value={groupTitle}
-                  onChange={(event) => setGroupTitle(event.target.value)}
-                />
-
-                <div className="mb-2 text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-400">{t("Members")}</div>
-                <div className="max-h-[170px] space-y-1 overflow-y-auto pr-1">
-                  {contacts.length ? contacts.map((contact) => {
-                    const selected = selectedGroupMemberIds.includes(contact.id);
-
-                    return (
-                      <button
-                        key={contact.id}
-                        type="button"
-                        className={`flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-[15px] transition ${selected ? "bg-emerald-50 text-emerald-800" : "hover:bg-slate-50"}`}
-                        onClick={() => toggleGroupMember(contact.id)}
-                      >
-                        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[13px] ${selected ? "border-emerald-400 bg-emerald-400 text-white" : "border-slate-300 text-transparent"}`}>✓</span>
-                        <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} size="sm" online={isUserOnline(contact.id)} showPresence />
-                        <span className="min-w-0 truncate">{contact.display_name || t("User")}</span>
-                      </button>
-                    );
-                  }) : (
-                    <div className="rounded-xl bg-slate-50 p-3 text-[15px] text-slate-500">{t("No contacts yet. Contacts appear after you already share a chat with someone.")}</div>
-                  )}
-                </div>
-
-                {groupStatus ? <div className="mt-2 text-[15px] text-red-500">{groupStatus}</div> : null}
-
-                <button
-                  type="button"
-                  className="mt-3 w-full rounded-xl bg-slate-800 px-3 py-2 text-[15px] font-semibold text-white transition hover:bg-slate-700"
-                  onClick={createGroupChat}
-                >
-                  {t("Create group")}
-                </button>
-              </div>
-            ) : null}
+            {groupComposerOpen ? <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-3 max-md:hidden">{groupComposer}</div> : null}
           </div>
 
           {newChatOpen ? (
-            <div className={`border-b border-slate-200 p-4 ${messagesPageOnly}`}>
+            <div className="border-b border-slate-200 p-4 max-md:hidden">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="text-[13px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t("New message")}</div>
                 <button
@@ -11987,6 +12011,21 @@ export default function App() {
 
             <div className="relative min-h-0 flex-1 overflow-hidden">
               {listMode === "contacts" ? <div className="absolute inset-0 z-10 overflow-y-auto pb-1 pr-1">{contactsList}</div> : null}
+              {query.trim() ? (
+                <div className="absolute inset-0 z-20 overflow-y-auto bg-ground pb-3 pr-1 max-md:-inset-x-4 max-md:pb-[var(--below-tab-bar)] max-md:pl-4 max-md:pr-5">
+                  <SearchResults
+                    search={query}
+                    chats={sortedConversations}
+                    contacts={contactsAtoZ}
+                    currentUserId={currentUserId}
+                    renderChatAvatar={(chat) => <AvatarCircle imageUrl={chat.avatarUrl} label={chat.displayName} online={isUserOnline(chat.otherUser?.id)} showPresence={!chat.isGroup} />}
+                    renderContactAvatar={(contact) => <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} online={isUserOnline(contact.id)} showPresence />}
+                    onChat={(chat) => closeKeyboard(() => void openConversation(chat, { keepLeftPanelMode: true }))}
+                    onContact={(contact) => closeKeyboard(() => void openContact(contact))}
+                    onMessage={(chat, messageId) => closeKeyboard(() => void openChatAtMessage(chat, messageId))}
+                  />
+                </div>
+              ) : null}
               <div
                 className={`absolute inset-0 overflow-y-auto pr-1 max-md:pb-[var(--below-tab-bar)] ${listMode === "activity" ? "opacity-100" : "pointer-events-none opacity-0"}`}
                 aria-hidden={listMode !== "activity"}
@@ -12331,6 +12370,26 @@ export default function App() {
             />
           ) : null}
 
+          {newChatPage && phoneLayout ? (
+            <NewChatSheet
+              page={newChatPage}
+              contacts={contactsAtoZ}
+              addContact={addContactCard}
+              createGroup={<div className="rounded-2xl bg-white p-4 shadow-sm">{groupComposer}</div>}
+              renderAvatar={(contact) => <AvatarCircle imageUrl={getAvatarUrl(contact)} label={contact.display_name} online={isUserOnline(contact.id)} showPresence />}
+              onPage={(page) => {
+                setInviteStatus("");
+                setGroupStatus("");
+                setNewChatPage(page);
+              }}
+              onContact={(contact) => {
+                setNewChatPage(null);
+                void openContact(contact);
+              }}
+              onClose={() => setNewChatPage(null)}
+            />
+          ) : null}
+
           <PhoneTabBar
             tab={phoneTab}
             unreadMessages={totalUnreadCount - incomingContactRequests.length}
@@ -12379,7 +12438,9 @@ export default function App() {
                 <button
                   type="button"
                   className="relative z-30 -ml-1 shrink-0 rounded-full p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
-                  onClick={() => showListPane()}
+                  // `backToList` puts the keyboard away, once what lies behind it has been drawn.
+                  onMouseDown={(event) => onTouchScreen() && event.preventDefault()}
+                  onClick={backToList}
                   aria-label={t("Back to chats")}
                   title={t("Back to chats")}
                 >
@@ -12765,8 +12826,7 @@ export default function App() {
                         currentUserId={currentUserId}
                         senderAvatarUrl={message.sender_id === currentUserId ? getAvatarUrl(currentProfile) : getAvatarUrl(message.profiles as ProfileWithAvatar)}
                         senderOnline={isUserOnline(message.sender_id)}
-                        seenByOther={hasMessageBeenSeenByOther(message)}
-                        seenComplete={isSeenComplete(message)}
+                        status={statusOfMessage(message)}
                         seenLabel={getSeenLabel(message)}
                         inGroup={activeIsGroup}
                         reactionEmojis={reactionEmojis}

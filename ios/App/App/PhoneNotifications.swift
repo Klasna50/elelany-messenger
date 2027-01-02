@@ -137,10 +137,14 @@ final class PhoneNotifications: CAPInstancePlugin, CAPBridgedPlugin {
         answerStart(["allowed": true])
     }
 
-    /// Something was read, answered or declined on another device. Apple wakes the app
-    /// for a moment, unless it was swiped away.
+    /// A message has arrived, or something was read, answered or declined on another device.
+    /// Apple wakes the app for a moment, unless it was swiped away.
     func woken(by userInfo: [AnyHashable: Any], then done: @escaping () -> Void) {
         let news = News(userInfo)
+        if news.kind == "message" {
+            // Gives the sender the second tick, see supabase/message-ticks.sql.
+            return tellServer("message_arrived", ["target_message_id": news.message], then: done)
+        }
         if news.kind == "read" {
             remove { shown, _ in shown.isAbout(chat: news.chat) }
             notifyListeners("arrived", data: news.forPage)
@@ -182,21 +186,27 @@ final class PhoneNotifications: CAPInstancePlugin, CAPBridgedPlugin {
     }
 
     private func decline(_ call: String, then done: @escaping () -> Void) {
+        tellServer("decline_call", ["target_call_id": call]) { self.silence(call, then: done) }
+    }
+
+    /// Calls a function of the database without the page. This phone's address says whose
+    /// phone it is.
+    private func tellServer(_ function: String, _ about: [String: String], then done: @escaping () -> Void) {
         let saved = UserDefaults.standard
         guard let server = saved.string(forKey: Saved.server),
               let key = saved.string(forKey: Saved.serverKey),
               let phone = saved.string(forKey: Saved.phone),
-              let address = URL(string: "\(server)/rest/v1/rpc/decline_call")
+              let address = URL(string: "\(server)/rest/v1/rpc/\(function)")
         else { return done() }
 
         var request = URLRequest(url: address, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "apikey")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(["target_call_id": call, "device_token": phone])
+        request.httpBody = try? JSONEncoder().encode(about.merging(["device_token": phone]) { $1 })
         URLSession.shared.dataTask(with: request) { _, _, error in
-            if let error { CAPLog.print("The call could not be declined: \(error.localizedDescription)") }
-            DispatchQueue.main.async { self.silence(call, then: done) }
+            if let error { CAPLog.print("The server could not be told (\(function)): \(error.localizedDescription)") }
+            DispatchQueue.main.async(execute: done)
         }.resume()
     }
 

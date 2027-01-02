@@ -1,5 +1,5 @@
 import { t } from "./language";
-import { isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
+import { isAndroidApp, isPhoneApp, onPhoneLayout, onTouchScreen } from "./platform";
 
 /** Where the phone's keyboard lies, so that the emoji picker can take exactly its place. */
 
@@ -153,6 +153,90 @@ if (!isPhoneApp && onTouchScreen()) {
   });
 }
 
+/**
+ * An iPhone tells the app at once how much of the page the keyboard takes or leaves, but `100dvh` follows a quarter of
+ * a second later. Until then the page was too high for the keyboard and slid up, top bar included, or too low without
+ * it, over bare ground. So for that time the page asks the window for its height.
+ */
+const heightComesLate = isPhoneApp && !isAndroidApp;
+const LATE_MS = 1500;
+let late = 0;
+/** The keyboard goes, and the page has its full height already. */
+let isLeaving = false;
+/** The room for the phone's home bar. The window names none while the keyboard is up, and again only after it has gone. */
+let homeBar = "";
+
+function takeHeight(height: number) {
+  const root = document.documentElement;
+  root.style.setProperty("--screen-height", `${height}px`);
+  if (isLeaving && homeBar) root.style.setProperty("--phone-bottom", homeBar);
+  else root.style.removeProperty("--phone-bottom");
+  window.clearTimeout(late);
+  late = window.setTimeout(() => {
+    isLeaving = false;
+    root.style.removeProperty("--screen-height");
+    root.style.removeProperty("--phone-bottom");
+    root.removeAttribute("data-makes-room");
+  }, LATE_MS);
+}
+
+function followWindow() {
+  // While the keyboard goes, the window can still name the height that it had with it, and not call again.
+  if (isZoomedIn() || (isLeaving && window.innerHeight < fullHeight)) return;
+  takeHeight(window.innerHeight);
+}
+
+/** The keyboard uncovers what lies behind it. So that this is drawn by then, the page takes its full height before. */
+function growBehindKeyboard(field: Element | null) {
+  if (!heightComesLate || !isKeyboardUp()) return false;
+  // Asked for first, because the answer lays out the page: with only half of what follows, the chat is too high for
+  // its scroll position, and an iPhone moves that at once.
+  const covered = fullHeight - visibleHeight();
+  isLeaving = true;
+  takeHeight(fullHeight);
+  // Whoever was writing in the message box sees it stay where it is for now.
+  makeRoom(field?.matches(MESSAGE_BOX) ? covered : 0);
+  return true;
+}
+
+if (heightComesLate) {
+  window.addEventListener("resize", followWindow);
+  window.visualViewport?.addEventListener("resize", followWindow);
+  document.addEventListener("focusout", ({ target, relatedTarget }) => {
+    // The cursor goes on to another field, or stays while the app goes out of sight.
+    if ((relatedTarget as Element | null)?.matches("input, textarea, [contenteditable]") || isTyping()) return;
+    if (!growBehindKeyboard(target as Element)) return;
+    void document.body.offsetHeight;
+    // The message box goes down with the keyboard (index.css).
+    document.documentElement.setAttribute("data-makes-room", "");
+    makeRoom(0);
+  });
+  document.addEventListener("focusin", () => {
+    if (!isTyping()) return;
+    const root = document.documentElement;
+    isLeaving = false;
+    root.removeAttribute("data-makes-room");
+    makeRoom(0);
+    takeHeight(window.innerHeight);
+    const bar = getComputedStyle(root).getPropertyValue("--phone-bottom");
+    if (parseFloat(bar)) homeBar = bar;
+  });
+}
+
+/**
+ * Puts the keyboard away. On an iPhone it waits until what lies behind it has been drawn. `then` is for what takes the
+ * field out of sight: while the cursor is still in it, an iPhone slides the whole page after it.
+ */
+export function closeKeyboard(then?: () => void) {
+  const field = document.activeElement as HTMLElement | null;
+  const goes = () => {
+    if (document.activeElement === field) field?.blur();
+    then?.();
+  };
+  if (growBehindKeyboard(field)) window.requestAnimationFrame(() => window.requestAnimationFrame(goes));
+  else goes();
+}
+
 /** What puts the cursor into the message box. A second tap on the way there replaces the first. */
 let focusBox = () => {};
 
@@ -222,7 +306,8 @@ if (onTouchScreen()) {
 
 // Going on to a field with a lower keyboard, such as the one for email addresses, an iPhone leaves the app's page
 // standing that much below the top. No finger can pull it there, so it goes back at once.
-if (isPhoneApp) window.addEventListener("scroll", () => window.scrollY < 0 && window.scrollTo(0, 0));
+// The same if it follows the cursor out of sight while a chat is left.
+if (isPhoneApp) window.addEventListener("scroll", () => (window.scrollY < 0 || (isLeaving && window.scrollY > 0)) && window.scrollTo(0, 0));
 
 let keyboardIsThere = false;
 

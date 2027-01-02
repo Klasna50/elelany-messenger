@@ -130,7 +130,8 @@ export function forApple(news, { token, unread }) {
         category: rings ? "call" : undefined,
         "thread-id": news.chat,
         "interruption-level": quiet ? "passive" : undefined,
-        "content-available": quiet ? 1 : undefined,
+        // Wakes the app for a moment: it tells the sender that the message has arrived.
+        "content-available": quiet || news.kind === "message" ? 1 : undefined,
       },
       ...about,
     },
