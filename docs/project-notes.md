@@ -485,3 +485,8 @@ GIT AUTH (2026-08-05): the old classic PAT expired. `git ls-remote` SUCCEEDS ano
 - "+" ON PHONES (`src/NewChatSheet.tsx`) takes the place of "Sign out", "Add contact" and "Create group" on the main screen. Signing out is in the settings.
 - PHOTOS (`src/pictureGestures.ts`): two fingers, double tap, swipe up or down to close. It works with pointer events and only where there is a finger.
 - FLICKER IN THE SETTINGS: the contact fields were taken away and came back with the server's answer. They keep their place now.
+
+## 2027-01-02 — addresses of photos and files (v1.1.76)
+- `src/chatFiles.ts`: to show or open a file of a chat, the app asks the server for an address that works for 24 hours. MESSAGES ARE SAVED WITH THE PLAIN ADDRESS, which never changes: whatever comes out of the page goes through `withPlainFiles` first (`cleanComposerHtml` does it for the message box).
+- The addresses are kept on the device until signing out, so that the browser does not load a photo again at every start. An app that stays open for days renews the links in the chat by itself and leaves the photos on screen alone.
+- Without an answer from the server the plain address is used.
