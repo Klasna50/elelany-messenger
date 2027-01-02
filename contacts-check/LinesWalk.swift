@@ -22,10 +22,10 @@ final class KeyboardLinesWalk: SwipeWalk {
         shot("sent")
         app.typeText("One")
         for round in 1...2 {
-            if let box = page()?.places["composer"] { film("high-\(round)") { at(page()!.width - 32, box[1]).tap(); sleep(2) } }
+            if let box = page()?.places["composer"] { film("high-\(round)") { at(app.frame.width - 32, box[1]).tap(); sleep(2) } }
             shot("high-\(round)")
             app.typeText("\nMore")
-            film("low-\(round)") { at(page()!.width - 32, 95).tap(); sleep(2) }
+            film("low-\(round)") { at(app.frame.width - 32, 95).tap(); sleep(2) }
             shot("low-\(round)")
         }
         say("the end")
